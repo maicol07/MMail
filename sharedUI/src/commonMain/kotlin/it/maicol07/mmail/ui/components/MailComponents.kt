@@ -75,7 +75,9 @@ fun SenderAvatar(name: String, index: Int, modifier: Modifier = Modifier, addres
     }
     Surface(modifier = modifier.size(44.dp), shape = CircleShape, color = background, contentColor = foreground) {
         Box(contentAlignment = Alignment.Center) {
-            Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (image == null) {
+                Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
             image?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit) }
         }
     }
