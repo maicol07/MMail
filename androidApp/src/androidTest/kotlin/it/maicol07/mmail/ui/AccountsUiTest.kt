@@ -1,0 +1,99 @@
+package it.maicol07.mmail.ui
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.unit.dp
+import it.maicol07.mmail.App
+import it.maicol07.mmail.data.*
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class AccountsUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun switchesMailboxesAndKeepsDraftsWithTheirAccount() {
+        val provider = MultipleAccountsProvider()
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
+                Box(Modifier.requiredSize(400.dp, 800.dp)) { App(provider, RenderingPreferences(RenderingOptions()) {}) }
+            }
+        }
+        compose.onNodeWithText("Message a").assertIsDisplayed()
+        compose.onNodeWithText("Compose", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Recipient").performTextInput("draft@example.com")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithTag("toolbar-account-switcher").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Open folders").performClick()
+        compose.onNodeWithContentDescription("Switch account").performClick()
+        compose.onNodeWithText("b@example.com").performClick()
+        compose.onNodeWithText("Message b").assertIsDisplayed()
+        compose.onNodeWithText("Message a").assertDoesNotExist()
+        compose.onNodeWithText("Compose", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("draft@example.com").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithContentDescription("Open folders").performClick()
+        compose.onNodeWithContentDescription("Switch account").performClick()
+        compose.onNodeWithText("a@example.com").performClick()
+        compose.onNodeWithText("Compose", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("draft@example.com").assertExists()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithContentDescription("Open folders").performClick()
+        compose.onNodeWithText("Junk email").assertExists()
+        compose.onNodeWithText("Projects").assertDoesNotExist()
+        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        compose.onAllNodesWithText("a@example.com").assertCountEquals(1)
+        compose.onNodeWithText("Other folders").performScrollTo().performClick()
+        compose.onNodeWithText("Projects").assertExists()
+        compose.onNodeWithText("Other folders").performScrollTo().performClick()
+        compose.onNodeWithText("Projects").assertDoesNotExist()
+        compose.onNodeWithText("Other folders").performClick()
+        compose.onNodeWithText("Projects").performScrollTo().performClick()
+        compose.onNodeWithText("Project message a").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Open folders").performClick()
+        compose.onNode(hasText("Projects") and hasClickAction()).assertIsDisplayed()
+        compose.runOnIdle { assertTrue(provider.photos > 0) }
+    }
+}
+
+internal class MultipleAccountsProvider(private val delegate: TestMailProvider = TestMailProvider()) :
+    AccountMailProvider, MailProvider by delegate {
+    override val kind = ProviderKind.Outlook
+    override var accounts = listOf(MailAccount("a", "a@example.com", kind), MailAccount("b", "b@example.com", kind))
+    override var activeAccount: MailAccount? = accounts.first()
+    var photos = 0
+    override suspend fun restoreAccount(): String? = activeAccount?.address
+    override suspend fun signIn(): String = activeAccount!!.address
+    override suspend fun signOut() {
+        accounts = accounts.filterNot { it.id == activeAccount?.id }
+        activeAccount = accounts.firstOrNull()
+    }
+    override suspend fun selectAccount(id: String) { activeAccount = accounts.single { it.id == id } }
+    override suspend fun loadMailbox() = MailboxState(
+        messages = listOf(delegate.message.copy(subject = "Message ${activeAccount!!.id}", unread = false)),
+        loadedFolders = setOf(Folder.Inbox),
+    )
+    override suspend fun loadFolders() = listOf(AccountFolder(Folder("projects"), "Projects"), AccountFolder(Folder.Junk, "Junk email"))
+    override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = if (folder in mailbox.loadedFolders) mailbox else mailbox.copy(
+        messages = mailbox.messages + delegate.message.copy(id = "project", folder = folder, subject = "Project message ${activeAccount!!.id}", unread = false),
+        loadedFolders = mailbox.loadedFolders + folder,
+    )
+    override suspend fun photo(address: String?): ByteArray {
+        photos++
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(if (activeAccount!!.id == "a") Color.RED else Color.BLUE)
+        return ByteArrayOutputStream().use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            bitmap.recycle()
+            stream.toByteArray()
+        }
+    }
+}

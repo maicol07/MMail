@@ -9,6 +9,10 @@ data class RenderingOptions(
     val images: Boolean = false,
     val javaScript: Boolean = false,
     val externalStyles: Boolean = false,
+    val senderPictures: Boolean = true,
+    val directoryPictures: Boolean = true,
+    val gravatar: Boolean = true,
+    val favicons: Boolean = true,
 )
 
 class RenderingPreferences(initial: RenderingOptions, private val save: (RenderingOptions) -> Unit) {

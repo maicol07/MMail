@@ -6,6 +6,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MailboxTest {
+    @Test
+    fun nestedFolderPathsDistinguishFoldersWithTheSameNameAndKeepIdsCaseSensitive() {
+        val root = Folder("Projects")
+        val child = Folder("child")
+        val other = Folder("Child")
+        val folders = listOf(AccountFolder(root, "Projects"), AccountFolder(child, "Invoices", root), AccountFolder(other, "Invoices"))
+        assertEquals("Projects / Invoices", folderPath(child, folders))
+        assertEquals("Invoices", folderPath(other, folders))
+        assertEquals("", folderPath(Folder("unknown"), folders))
+        val message = Mail("id", "Sender", "sender@example.com", "Subject", "Body", "Now", folder = child)
+        assertTrue(MailboxState(listOf(message)).messagesIn(other, "", MailFilter.All).isEmpty())
+    }
+
     private val first = Mail("immutable/1=", "Sender", "sender@example.com", "Subject", "Body", "10:00", unread = true, starred = true, hasAttachments = true)
     private val second = first.copy(id = "immutable/2=", folder = Folder.Sent, recipient = "recipient@example.com", unread = false)
     private val state = MailboxState(listOf(first, second))

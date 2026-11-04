@@ -1,4 +1,23 @@
 <resources>
+    <string name="other_folders">Altre cartelle</string>
+    <string name="expanded">Espanso</string>
+    <string name="collapsed">Compresso</string>
+    <string name="junk">Posta indesiderata</string>
+    <string name="navigate_back">Indietro</string>
+    <string name="settings_app">App</string>
+    <string name="accounts">Account</string>
+    <string name="accounts_description">Gestisci gli account collegati e cambia casella di posta.</string>
+    <string name="switch_account">Cambia account</string>
+    <string name="add_account">Aggiungi account</string>
+    <string name="add_outlook_account">Aggiungi account Microsoft</string>
+    <string name="sender_pictures">Immagini dei mittenti</string>
+    <string name="sender_pictures_description">Mostra le foto dei mittenti, poi Gravatar, le icone dei domini o le iniziali.</string>
+    <string name="directory_pictures">Foto Outlook e della directory</string>
+    <string name="directory_pictures_description">Cerca le foto tramite Microsoft Graph. La disponibilità dipende dall’account e dai permessi dell’organizzazione.</string>
+    <string name="gravatar">Gravatar</string>
+    <string name="gravatar_description">Invia a Gravatar un hash SHA-256 dell’indirizzo email del mittente per cercare una foto.</string>
+    <string name="favicons">Icone dei domini</string>
+    <string name="favicons_description">Invia a Google il dominio del mittente per cercare l’icona del sito quando non è disponibile una foto.</string>
     <string name="loading_mail">Caricamento della posta…</string>
     <string name="load_more">Carica altri messaggi</string>
     <string name="loaded_messages_hint">Conteggi e ricerca riguardano i messaggi caricati e le loro anteprime.</string>

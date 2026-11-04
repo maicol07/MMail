@@ -13,6 +13,72 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 
 class GraphClientTest {
+    @Test
+    fun discoversNestedFoldersAndLoadsTheirMessagesOnDemand() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val standard = Folder.entries.filter { it != Folder.Starred }
+            standard.forEachIndexed { index, _ -> server.enqueue(MockResponse().setBody("{\"id\":\"standard-$index\"}")) }
+            server.enqueue(MockResponse().setBody("""{"value":[
+                {"id":"standard-0","displayName":"Inbox","unreadItemCount":3,"childFolderCount":0},
+                {"id":"custom/id=","displayName":"Projects","unreadItemCount":1,"childFolderCount":1}
+            ],"@odata.nextLink":"${server.url("/v1.0/folder-page2")}"}"""))
+            server.enqueue(MockResponse().setBody("""{"value":[
+                {"id":"child","displayName":"Nested","unreadItemCount":0,"childFolderCount":0}
+            ]}"""))
+            server.enqueue(MockResponse().setBody("{\"value\":[]}"))
+            val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
+            val folders = client.loadFolders()
+            assertEquals(listOf(Folder.Inbox, Folder("custom/id="), Folder("child")), folders.map { it.folder })
+            assertEquals(Folder("custom/id="), folders.last().parent)
+            assertEquals(3, folders.first().unreadCount)
+            assertEquals(8, server.requestCount)
+            repeat(6) { server.takeRequest() }
+            assertTrue(server.takeRequest().path!!.startsWith("/v1.0/me/mailFolders/custom%2Fid=/childFolders"))
+            assertEquals("/v1.0/folder-page2", server.takeRequest().path)
+            server.enqueue(page(message()))
+            val loaded = client.loadFolder(MailboxState(folders = folders), Folder("custom/id="))
+            assertEquals(Folder("custom/id="), loaded.messages.single().folder)
+            assertTrue(server.takeRequest().path!!.startsWith("/v1.0/me/mailFolders/custom%2Fid=/messages"))
+            assertEquals(loaded, client.loadFolder(loaded, Folder("custom/id=")))
+            assertEquals(9, server.requestCount)
+        }
+    }
+
+    @Test
+    fun rejectsForeignFolderPaginationBeforeRequestingTokens() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            repeat(5) { server.enqueue(MockResponse().setBody("{\"id\":\"standard-$it\"}")) }
+            server.enqueue(MockResponse().setBody("""{"value":[],"@odata.nextLink":"https://attacker.example/v1.0/folders"}"""))
+            var tokens = 0
+            val client = GraphClient({ tokens++; "test-token" }, server.url("/v1.0/"))
+            assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> { client.loadFolders() }.failure)
+            assertEquals(6, tokens)
+            assertEquals(6, server.requestCount)
+        }
+    }
+
+    @Test
+    fun loadsOwnerAndDirectoryPhotosAndHandlesMissingPermissions() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
+            server.enqueue(MockResponse().setHeader("Content-Type", "image/png").setBody("photo"))
+            assertEquals("photo", client.photo(null)!!.toString(Charsets.UTF_8))
+            assertEquals("/v1.0/me/photo/\$value", server.takeRequest().path)
+            server.enqueue(MockResponse().setResponseCode(404))
+            assertNull(client.photo("sender@example.com"))
+            assertEquals("/v1.0/users/sender@example.com/photo/\$value", server.takeRequest().path)
+            server.enqueue(MockResponse().setResponseCode(403))
+            assertNull(client.photo("sender@example.com"))
+            server.enqueue(MockResponse().setResponseCode(401))
+            assertEquals(MailFailure.Authentication, assertFailsWith<MailProviderException> { client.photo(null) }.failure)
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("unsupported"))
+            assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> { client.photo(null) }.failure)
+        }
+    }
+
     private fun message(): JSONObject = JSONObject("""{
         "id":"immutable/id=","from":{"emailAddress":{"name":"Sender","address":"sender@example.com"}},
         "toRecipients":[{"emailAddress":{"address":"recipient@example.com"}}],
@@ -45,28 +111,28 @@ class GraphClientTest {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(page(message(), server.url("/v1.0/page2").toString()))
-            repeat(3) { server.enqueue(MockResponse().setBody("{\"value\":[]}")) }
+            repeat(4) { server.enqueue(MockResponse().setBody("{\"value\":[]}")) }
             val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
             val mailbox = client.loadMailbox()
             assertEquals(listOf("immutable/id="), mailbox.messages.map { it.id })
             assertEquals("Preview", mailbox.messages.single().body)
             assertTrue(mailbox.hasMore(Folder.Inbox))
-            assertEquals(4, server.requestCount)
+            assertEquals(5, server.requestCount)
             val request = server.takeRequest(1, TimeUnit.SECONDS)!!
             assertEquals("Bearer test-token", request.getHeader("Authorization"))
             assertTrue(request.getHeader("Prefer")!!.contains("ImmutableId"))
             assertEquals("IdType=\"ImmutableId\"", request.getHeader("Prefer"))
             assertEquals("receivedDateTime desc", request.requestUrl!!.queryParameter("\$orderby"))
             assertTrue("body" !in request.requestUrl!!.queryParameter("\$select")!!.split(","))
-            repeat(3) { server.takeRequest() }
+            repeat(4) { server.takeRequest() }
             server.enqueue(page(message().put("id", "second")))
             val expanded = client.loadMore(mailbox, Folder.Inbox)
             assertEquals(listOf("immutable/id=", "second"), expanded.messages.map { it.id })
             assertTrue(!expanded.hasMore(Folder.Inbox))
             assertEquals("/v1.0/page2", server.takeRequest().path)
-            assertEquals(5, server.requestCount)
+            assertEquals(6, server.requestCount)
             assertEquals(expanded, client.loadMore(expanded, Folder.Inbox))
-            assertEquals(5, server.requestCount)
+            assertEquals(6, server.requestCount)
         }
     }
 
@@ -102,13 +168,13 @@ class GraphClientTest {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(page(message(), "https://attacker.example/v1.0/messages"))
-            repeat(3) { server.enqueue(MockResponse().setBody("{\"value\":[]}")) }
+            repeat(4) { server.enqueue(MockResponse().setBody("{\"value\":[]}")) }
             var tokens = 0
             val client = GraphClient({ tokens++; "test-token" }, server.url("/v1.0/"))
             val mailbox = client.loadMailbox()
             assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> { client.loadMore(mailbox, Folder.Inbox) }.failure)
-            assertEquals(4, tokens)
-            assertEquals(4, server.requestCount)
+            assertEquals(5, tokens)
+            assertEquals(5, server.requestCount)
         }
     }
 
@@ -141,16 +207,16 @@ class GraphClientTest {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
-            repeat(4) { server.enqueue(MockResponse().setBody("{\"value\":[]}")) }
+            repeat(5) { server.enqueue(MockResponse().setBody("{\"value\":[]}")) }
             val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
             assertTrue(client.loadMailbox().messages.isEmpty())
-            assertEquals(5, server.requestCount)
+            assertEquals(6, server.requestCount)
 
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
             assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> {
                 client.send("recipient@example.com", "Subject", "Body", null)
             }.failure)
-            assertEquals(6, server.requestCount)
+            assertEquals(7, server.requestCount)
         }
     }
 

@@ -19,6 +19,12 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,7 +61,12 @@ fun AttachmentChip(filename: String, onClick: () -> Unit, modifier: Modifier = M
 }
 
 @Composable
-fun SenderAvatar(name: String, index: Int, modifier: Modifier = Modifier) {
+fun SenderAvatar(name: String, index: Int, modifier: Modifier = Modifier, address: String = "", owner: Boolean = false) {
+    val loader = LocalAvatarLoader.current
+    val options = LocalAvatarOptions.current
+    val image by key(loader, address, owner, options) {
+        produceState<ImageBitmap?>(null) { value = loader?.load(address, owner, options) }
+    }
     val colors = MaterialTheme.colorScheme
     val (background, foreground) = when (index % 3) {
         0 -> colors.primaryContainer to colors.onPrimaryContainer
@@ -65,6 +76,7 @@ fun SenderAvatar(name: String, index: Int, modifier: Modifier = Modifier) {
     Surface(modifier = modifier.size(44.dp), shape = CircleShape, color = background, contentColor = foreground) {
         Box(contentAlignment = Alignment.Center) {
             Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            image?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit) }
         }
     }
 }

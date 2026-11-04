@@ -187,14 +187,16 @@ class MailboxUiTest(
         val menu = if (languageTag == "it") "Apri cartelle" else "Open folders"
         val settings = if (languageTag == "it") "Impostazioni" else "Settings"
         val images = if (languageTag == "it") "Carica immagini" else "Load images"
-        val close = if (languageTag == "it") "Chiudi" else "Close"
+        val navigateBack = if (languageTag == "it") "Indietro" else "Back"
         val content = if (languageTag == "it") "Opzioni del contenuto" else "Content options"
         showApp()
         compose.onNodeWithContentDescription(menu).performClick()
         compose.onNodeWithText(settings).performScrollTo().performClick()
+        compose.onNodeWithText(content).performClick()
         compose.onNodeWithText(images).performScrollTo().performClick().assertIsOn()
         compose.runOnIdle { assertEquals(RenderingOptions(images = true), renderingPreferences.options) }
-        compose.onNodeWithText(close).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(navigateBack).performClick()
+        compose.onNodeWithContentDescription(navigateBack).performClick()
         compose.onNodeWithText(provider.message.subject).performClick()
         compose.onNodeWithText(content).performClick()
         compose.onNodeWithText(images).performScrollTo().assertIsOn()

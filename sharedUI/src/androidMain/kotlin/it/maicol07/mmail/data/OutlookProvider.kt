@@ -11,13 +11,15 @@ import com.microsoft.identity.client.AuthenticationCallback
 import com.microsoft.identity.client.IAccount
 import com.microsoft.identity.client.IAuthenticationResult
 import com.microsoft.identity.client.IPublicClientApplication
-import com.microsoft.identity.client.ISingleAccountPublicClientApplication
+import com.microsoft.identity.client.IMultipleAccountPublicClientApplication
+import com.microsoft.identity.client.Prompt
 import com.microsoft.identity.client.PublicClientApplication
 import com.microsoft.identity.client.SilentAuthenticationCallback
 import com.microsoft.identity.client.exception.MsalException
 import java.io.File
 import java.io.IOException
 import java.net.SocketException
+import java.lang.ref.WeakReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
@@ -28,26 +30,34 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class OutlookProvider(
-    private val activity: Activity,
+    activity: Activity,
     private val clientId: String,
     private val signatureHash: String,
-) : MailProvider {
+) : AccountMailProvider {
+    private val context = activity.applicationContext
+    private var activityReference = WeakReference(activity)
+    fun attachActivity(activity: Activity) { activityReference = WeakReference(activity) }
+    override val kind = ProviderKind.Outlook
+    private var knownAccounts: List<IAccount> = emptyList()
+    override val accounts: List<MailAccount> get() = knownAccounts.map { MailAccount(it.id, it.username, kind) }
+    override val activeAccount: MailAccount? get() = account?.let { MailAccount(it.id, it.username, kind) }
+    private val preferences = context.getSharedPreferences("mail_accounts", Activity.MODE_PRIVATE)
     override val configured: Boolean = clientId.matches(Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) &&
         signatureHash.matches(Regex("[A-Za-z0-9+/]{27}="))
-    private var application: ISingleAccountPublicClientApplication? = null
+    private var application: IMultipleAccountPublicClientApplication? = null
     private var account: IAccount? = null
-    private val scopes = listOf("https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send")
+    private val scopes = listOf("https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send", "https://graph.microsoft.com/User.Read")
     private val graph = GraphClient(token = { accessToken() })
 
-    private suspend fun application(): ISingleAccountPublicClientApplication {
+    private suspend fun application(): IMultipleAccountPublicClientApplication {
         application?.let { return it }
         if (!configured) throw MailProviderException(MailFailure.Authentication)
         val file = withContext(Dispatchers.IO) {
             try {
-                val redirect = Uri.Builder().scheme("msauth").authority(activity.packageName).appendPath(signatureHash).build()
-                File(activity.cacheDir, "outlook-auth.json").apply {
+                val redirect = Uri.Builder().scheme("msauth").authority(context.packageName).appendPath(signatureHash).build()
+                File(context.cacheDir, "outlook-auth.json").apply {
                     writeText(JSONObject().put("client_id", clientId).put("redirect_uri", redirect.toString())
-                        .put("account_mode", "SINGLE").put("authorization_user_agent", "BROWSER")
+                        .put("account_mode", "MULTIPLE").put("authorization_user_agent", "BROWSER")
                         .put("broker_redirect_uri_registered", false)
                         .put("authorities", JSONArray().put(JSONObject().put("type", "AAD")
                             .put("audience", JSONObject().put("type", "AzureADandPersonalMicrosoftAccount").put("tenant_id", "common"))))
@@ -58,9 +68,9 @@ class OutlookProvider(
             }
         }
         return suspendCancellableCoroutine { continuation ->
-            PublicClientApplication.createSingleAccountPublicClientApplication(activity.applicationContext, file,
-                object : IPublicClientApplication.ISingleAccountApplicationCreatedListener {
-                    override fun onCreated(app: ISingleAccountPublicClientApplication) {
+            PublicClientApplication.createMultipleAccountPublicClientApplication(context, file,
+                object : IPublicClientApplication.IMultipleAccountApplicationCreatedListener {
+                    override fun onCreated(app: IMultipleAccountPublicClientApplication) {
                         application = app
                         if (continuation.isActive) continuation.resume(app)
                     }
@@ -75,13 +85,12 @@ class OutlookProvider(
         if (!configured) return null
         val app = application()
         return suspendCancellableCoroutine { continuation ->
-            app.getCurrentAccountAsync(object : ISingleAccountPublicClientApplication.CurrentAccountCallback {
-                override fun onAccountLoaded(currentAccount: IAccount?) {
-                    account = currentAccount
-                    if (continuation.isActive) continuation.resume(currentAccount?.username)
-                }
-                override fun onAccountChanged(priorAccount: IAccount?, currentAccount: IAccount?) {
-                    account = currentAccount
+            app.getAccounts(object : IPublicClientApplication.LoadAccountsCallback {
+                override fun onTaskCompleted(result: List<IAccount>) {
+                    knownAccounts = result
+                    val id = preferences.getString("outlook", null)
+                    account = result.find { it.id == id } ?: result.firstOrNull()
+                    if (continuation.isActive) continuation.resume(account?.username)
                 }
                 override fun onError(exception: MsalException) {
                     if (continuation.isActive) continuation.resumeWithException(MailProviderException(MailFailure.Authentication, exception))
@@ -93,12 +102,16 @@ class OutlookProvider(
     override suspend fun signIn(): String {
         Log.d("MMail", "operation=signIn state=started")
         val app = application()
+        val activity = activityReference.get() ?: throw MailProviderException(MailFailure.Authentication)
         return suspendCancellableCoroutine { continuation ->
             val parameters = AcquireTokenParameters.Builder().startAuthorizationFromActivity(activity)
+                .withPrompt(Prompt.SELECT_ACCOUNT)
                 .withScopes(scopes).withCallback(object : AuthenticationCallback {
                     override fun onSuccess(result: IAuthenticationResult) {
                         Log.d("MMail", "operation=signIn state=completed")
                         account = result.account
+                        knownAccounts = (knownAccounts.filterNot { it.id == result.account.id } + result.account)
+                        preferences.edit().putString("outlook", result.account.id).apply()
                         if (continuation.isActive) continuation.resume(result.account.username)
                     }
                     override fun onError(exception: MsalException) {
@@ -114,10 +127,13 @@ class OutlookProvider(
 
     override suspend fun signOut() {
         val app = application()
+        val current = account ?: return
         suspendCancellableCoroutine { continuation ->
-            app.signOut(object : ISingleAccountPublicClientApplication.SignOutCallback {
-                override fun onSignOut() {
-                    account = null
+            app.removeAccount(current, object : IMultipleAccountPublicClientApplication.RemoveAccountCallback {
+                override fun onRemoved() {
+                    knownAccounts = knownAccounts.filterNot { it.id == current.id }
+                    account = knownAccounts.firstOrNull()
+                    preferences.edit().putString("outlook", account?.id).apply()
                     if (continuation.isActive) continuation.resume(Unit)
                 }
                 override fun onError(exception: MsalException) {
@@ -127,10 +143,20 @@ class OutlookProvider(
         }
     }
 
-    private suspend fun accessToken(): String {
+    override suspend fun selectAccount(id: String) {
+        account = knownAccounts.find { it.id == id } ?: throw MailProviderException(MailFailure.Authentication)
+        preferences.edit().putString("outlook", id).apply()
+    }
+
+    override suspend fun photo(address: String?): ByteArray? {
+        // Capture the account before suspension so an avatar can never use another account's token.
+        val current = account ?: throw MailProviderException(MailFailure.Authentication)
+        return GraphClient(token = { accessToken(current) }).photo(address)
+    }
+
+    private suspend fun accessToken(current: IAccount = account ?: throw MailProviderException(MailFailure.Authentication)): String {
         Log.d("MMail", "operation=accessToken state=started")
         val app = application()
-        val current = account ?: throw MailProviderException(MailFailure.Authentication)
         return suspendCancellableCoroutine { continuation ->
             val parameters = AcquireTokenSilentParameters.Builder().forAccount(current).fromAuthority(current.authority)
                 .withScopes(scopes).withCallback(object : SilentAuthenticationCallback {
@@ -158,6 +184,8 @@ class OutlookProvider(
         }
     }
     override suspend fun markRead(id: String) = graph.markRead(id)
+    override suspend fun loadFolders(): List<AccountFolder> = graph.loadFolders()
+    override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadFolder(mailbox, folder)
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadMore(mailbox, folder)
     override suspend fun loadMessage(mail: Mail): Mail = graph.loadMessage(mail)
     override suspend fun setStarred(id: String, starred: Boolean) = graph.setStarred(id, starred)
@@ -171,6 +199,7 @@ class OutlookProvider(
             throw MailProviderException(MailFailure.InvalidResponse)
         }
         try {
+            val activity = activityReference.get() ?: throw MailProviderException(MailFailure.Rejected)
             activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
         } catch (exception: ActivityNotFoundException) {
             throw MailProviderException(MailFailure.Rejected, exception)

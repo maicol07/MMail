@@ -1,6 +1,29 @@
 package it.maicol07.mmail.data
 
-enum class Folder { Inbox, Starred, Sent, Archive, Trash }
+data class Folder(val id: String) {
+    init { require(id.isNotBlank()) }
+
+    companion object {
+        val Inbox = Folder("inbox")
+        val Starred = Folder("virtual:starred")
+        val Sent = Folder("sentitems")
+        val Archive = Folder("archive")
+        val Trash = Folder("deleteditems")
+        val Junk = Folder("junkemail")
+        val entries = listOf(Inbox, Starred, Sent, Archive, Trash, Junk)
+    }
+}
+
+data class AccountFolder(
+    val folder: Folder,
+    val name: String,
+    val parent: Folder? = null,
+    val unreadCount: Int = 0,
+)
+
+fun folderPath(folder: Folder, folders: List<AccountFolder>): String =
+    generateSequence(folders.find { it.folder == folder }) { current -> folders.find { it.folder == current.parent } }
+        .map { it.name }.toList().asReversed().joinToString(" / ")
 enum class MailFilter { All, Unread, Attachments }
 
 data class Mail(
@@ -22,6 +45,8 @@ data class Mail(
 data class MailboxState(
     val messages: List<Mail> = emptyList(),
     val nextPages: Map<Folder, String> = emptyMap(),
+    val folders: List<AccountFolder> = emptyList(),
+    val loadedFolders: Set<Folder> = emptySet(),
 ) {
     fun hasMore(folder: Folder): Boolean = if (folder == Folder.Starred) nextPages.keys.any { it != Folder.Trash } else folder in nextPages
 

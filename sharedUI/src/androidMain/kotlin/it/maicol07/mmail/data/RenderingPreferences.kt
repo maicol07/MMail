@@ -12,10 +12,16 @@ internal fun loadRenderingPreferences(context: Context): RenderingPreferences {
             images = storage.getBoolean("images", false),
             javaScript = storage.getBoolean("javascript", false),
             externalStyles = storage.getBoolean("external_styles", false),
+            senderPictures = storage.getBoolean("sender_pictures", true),
+            directoryPictures = storage.getBoolean("directory_pictures", true),
+            gravatar = storage.getBoolean("gravatar", true),
+            favicons = storage.getBoolean("favicons", true),
         ),
         save = { value ->
             storage.edit().putBoolean("images", value.images).putBoolean("javascript", value.javaScript)
-                .putBoolean("external_styles", value.externalStyles).apply()
+                .putBoolean("external_styles", value.externalStyles)
+                .putBoolean("sender_pictures", value.senderPictures).putBoolean("directory_pictures", value.directoryPictures)
+                .putBoolean("gravatar", value.gravatar).putBoolean("favicons", value.favicons).apply()
         },
     )
 }

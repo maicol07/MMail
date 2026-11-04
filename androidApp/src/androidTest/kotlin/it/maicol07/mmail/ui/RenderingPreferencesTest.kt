@@ -37,7 +37,8 @@ class RenderingPreferencesTest {
                     key(generation) { preferences = rememberRenderingPreferences() }
                 }
             }
-            val enabled = RenderingOptions(images = true, javaScript = true, externalStyles = true)
+            val enabled = RenderingOptions(images = true, javaScript = true, externalStyles = true,
+                senderPictures = false, directoryPictures = false, gravatar = false, favicons = false)
             compose.runOnIdle {
                 assertEquals(RenderingOptions(), preferences.options)
                 preferences.update(enabled)

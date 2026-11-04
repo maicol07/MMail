@@ -1,0 +1,120 @@
+package it.maicol07.mmail.ui.views.settings
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
+import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
+import it.maicol07.mmail.PlatformBackHandler
+import it.maicol07.mmail.data.*
+import it.maicol07.mmail.resources.*
+import it.maicol07.mmail.ui.components.MailAction
+import it.maicol07.mmail.ui.components.SenderAvatar
+import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
+import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
+import it.maicol07.mmail.ui.navigation.Destination
+import it.maicol07.mmail.ui.views.mailbox.MailboxUiState
+import it.maicol07.mmail.ui.views.mailbox.RenderingOptionsControls
+import it.maicol07.mmail.ui.views.mailbox.RenderingSwitch
+import it.maicol07.mmail.ui.views.mailbox.title
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SettingsScreen(
+    destination: Destination, preferences: RenderingPreferences, state: MailboxUiState, registry: ProviderRegistry,
+    onNavigate: (Destination) -> Unit, onBack: () -> Unit,
+    onAccount: (String) -> Unit, onAddAccount: () -> Unit, onSignOut: () -> Unit,
+) {
+    PlatformBackHandler(true, onBack)
+    val title = when (destination) {
+        Destination.Content -> Res.string.content_options
+        Destination.SenderPictures -> Res.string.sender_pictures
+        Destination.Accounts -> Res.string.accounts
+        else -> Res.string.settings
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text(stringResource(title)) }, navigationIcon = {
+            MailAction(Icons.ArrowBackW500Rounded, stringResource(Res.string.navigate_back), onBack)
+        })
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (destination) {
+                Destination.Settings -> {
+                    Text(stringResource(Res.string.settings_app), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    SegmentedListLayout {
+                        SettingsLink(Res.string.content_options, Res.string.rendering_defaults, Icons.SecurityW500Rounded, 0, 2) { onNavigate(Destination.Content) }
+                        SettingsLink(Res.string.sender_pictures, Res.string.sender_pictures_description, Icons.ImageW500Rounded, 1, 2) { onNavigate(Destination.SenderPictures) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(Res.string.accounts), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    SettingsLink(Res.string.accounts, Res.string.accounts_description, Icons.PersonW500Rounded, 0, 1) { onNavigate(Destination.Accounts) }
+                }
+                Destination.Content -> {
+                    Text(stringResource(Res.string.rendering_defaults), style = MaterialTheme.typography.bodyMedium)
+                    RenderingOptionsControls(preferences.options, preferences::update)
+                }
+                Destination.SenderPictures -> {
+                    val options = preferences.options
+                    SegmentedListLayout {
+                        RenderingSwitch(Res.string.sender_pictures, Res.string.sender_pictures_description, options.senderPictures, 0, if (options.senderPictures) 4 else 1) {
+                            preferences.update(options.copy(senderPictures = it))
+                        }
+                        if (options.senderPictures) {
+                            RenderingSwitch(Res.string.directory_pictures, Res.string.directory_pictures_description, options.directoryPictures, 1, 4) {
+                                preferences.update(options.copy(directoryPictures = it))
+                            }
+                            RenderingSwitch(Res.string.gravatar, Res.string.gravatar_description, options.gravatar, 2, 4) { preferences.update(options.copy(gravatar = it)) }
+                            RenderingSwitch(Res.string.favicons, Res.string.favicons_description, options.favicons, 3, 4) { preferences.update(options.copy(favicons = it)) }
+                        }
+                    }
+                }
+                Destination.Accounts -> {
+                    SegmentedListLayout {
+                        state.accounts.forEachIndexed { index, account ->
+                            ListItem(
+                                selected = account.id == state.accountId,
+                                onClick = { onAccount(account.id) }, enabled = !state.busy,
+                                supportingContent = { Text(account.provider.name) },
+                                leadingContent = { SenderAvatar(account.address, 0, address = account.address, owner = account.id == state.accountId) },
+                                trailingContent = { RadioButton(account.id == state.accountId, onClick = null, enabled = !state.busy) },
+                                shapes = ListItemDefaults.expressiveSegmentedShapes(index, state.accounts.size),
+                                colors = ListItemDefaults.segmentedColors(),
+                            ) { Text(account.address) }
+                        }
+                    }
+                    Button(onClick = onAddAccount, enabled = !state.busy && registry.provider(ProviderKind.Outlook)?.configured == true,
+                        shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.add_outlook_account)) }
+                    if (state.account != null) TextButton(onClick = onSignOut, enabled = !state.busy, shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(Res.string.sign_out), color = MaterialTheme.colorScheme.error)
+                    }
+                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    state.failure?.let { Text(stringResource(it.title), color = MaterialTheme.colorScheme.error) }
+                }
+                Destination.Mailbox -> Unit
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, index: Int, count: Int, onClick: () -> Unit) {
+    ListItem(
+        onClick = onClick, supportingContent = { Text(stringResource(description)) },
+        leadingContent = {
+            Surface(shape = MaterialShapes.Cookie9Sided.toShape(), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Icon(icon, null, Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        },
+        trailingContent = { Icon(Icons.ChevronRightW500Rounded, null) },
+        shapes = ListItemDefaults.expressiveSegmentedShapes(index, count), colors = ListItemDefaults.segmentedColors(),
+    ) { Text(stringResource(title)) }
+}

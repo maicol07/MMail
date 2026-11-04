@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.symbolCraft)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -33,8 +34,17 @@ kotlin {
             api(libs.compose.material3)
             implementation(libs.compose.resources)
             implementation(libs.materialKolor)
+            implementation(libs.koin.compose)
+            implementation(libs.koin.compose.viewmodel)
+            implementation(libs.lifecycle.viewmodel)
+            implementation(libs.navigation3.runtime)
+            implementation(libs.navigation3.ui)
+            implementation(libs.serialization.core)
         }
-        commonTest.dependencies { implementation(kotlin("test")) }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.coroutines.test)
+        }
         androidMain.dependencies {
             implementation(libs.androidx.activityCompose)
             implementation(libs.msal)
@@ -61,6 +71,6 @@ symbolCraft {
     generatePreview = false
     materialSymbols(
         "mail", "inbox", "star", "send", "archive", "delete", "edit", "search",
-        "close", "arrow_back", "reply", "menu", "filter_list", "attach_file", "settings",
+        "close", "arrow_back", "reply", "menu", "filter_list", "attach_file", "settings", "folder", "report", "add", "expand_more", "person", "image", "security", "chevron_right",
     ) { bothFills(500, SymbolVariant.ROUNDED) }
 }

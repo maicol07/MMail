@@ -32,15 +32,64 @@ internal class GraphClient(
 
     suspend fun loadMailbox(): MailboxState {
         var mailbox = MailboxState()
-        for (folder in listOf(Folder.Inbox, Folder.Sent, Folder.Archive, Folder.Trash)) {
-            val url = baseUrl.newBuilder()
-                .addPathSegments("me/mailFolders/${folder.graphName}/messages")
-                .addQueryParameter("\$select", "id,from,toRecipients,subject,bodyPreview,receivedDateTime,isRead,flag,hasAttachments,webLink")
-                .addQueryParameter("\$orderby", "receivedDateTime desc")
-                .addQueryParameter("\$top", "100").build()
-            mailbox = loadPage(mailbox, folder, url)
+        for (folder in listOf(Folder.Inbox, Folder.Sent, Folder.Archive, Folder.Trash, Folder.Junk)) {
+            mailbox = loadPage(mailbox, folder, messagePage(folder))
         }
         return mailbox
+    }
+
+    private fun folderUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/mailFolders").addPathSegment(id).build()
+
+    private fun messagePage(folder: Folder): HttpUrl = folderUrl(folder.graphName).newBuilder().addPathSegment("messages")
+        .addQueryParameter("\$select", "id,from,toRecipients,subject,bodyPreview,receivedDateTime,isRead,flag,hasAttachments,webLink")
+        .addQueryParameter("\$orderby", "receivedDateTime desc").addQueryParameter("\$top", "100").build()
+
+    suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState =
+        if (folder == Folder.Starred || folder in mailbox.loadedFolders) mailbox else loadPage(mailbox, folder, messagePage(folder))
+
+    suspend fun loadFolders(): List<AccountFolder> {
+        val aliases = mutableMapOf<String, Folder>()
+        val result = mutableListOf<AccountFolder>()
+        try {
+            for (folder in Folder.entries.filter { it != Folder.Starred }) {
+                val value = request("GET", folderUrl(folder.id))
+                aliases[value.getString("id")] = folder
+            }
+            val pending = ArrayDeque<Pair<HttpUrl, Folder?>>()
+            pending.add(baseUrl.newBuilder().addPathSegments("me/mailFolders").addQueryParameter("includeHiddenFolders", "true")
+                .addQueryParameter("\$top", "100").build() to null)
+            val visited = mutableSetOf<String>()
+            val pages = mutableSetOf<String>()
+            while (pending.isNotEmpty()) {
+                val (url, parent) = pending.removeFirst()
+                if (!pages.add(url.toString())) throw MailProviderException(MailFailure.InvalidResponse)
+                val page = request("GET", url)
+                val values = page.getJSONArray("value")
+                for (index in 0 until values.length()) {
+                    val value = values.getJSONObject(index)
+                    val id = value.getString("id")
+                    if (id.isBlank() || !visited.add(id)) throw MailProviderException(MailFailure.InvalidResponse)
+                    val folder = aliases[id] ?: Folder(id)
+                    result.add(AccountFolder(folder, value.getString("displayName"), parent, value.getInt("unreadItemCount")))
+                    if (value.getInt("childFolderCount") > 0) {
+                        pending.add(folderUrl(id).newBuilder().addPathSegment("childFolders")
+                            .addQueryParameter("includeHiddenFolders", "true").addQueryParameter("\$top", "100").build() to folder)
+                    }
+                }
+                if (!page.isNull("@odata.nextLink")) pending.add(page.getString("@odata.nextLink").toHttpUrl() to parent)
+            }
+        } catch (exception: JSONException) {
+            throw MailProviderException(MailFailure.InvalidResponse, exception)
+        } catch (exception: IllegalArgumentException) {
+            throw MailProviderException(MailFailure.InvalidResponse, exception)
+        }
+        return result
+    }
+
+    suspend fun photo(address: String?): ByteArray? {
+        val url = if (address == null) baseUrl.newBuilder().addPathSegments("me/photo/\$value").build()
+        else baseUrl.newBuilder().addPathSegment("users").addPathSegment(address).addPathSegments("photo/\$value").build()
+        return requestBytes("GET", url, optionalPhoto = true)
     }
 
     suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState {
@@ -65,6 +114,7 @@ internal class GraphClient(
             return mailbox.copy(
                 messages = (mailbox.messages + messages).distinctBy { it.id },
                 nextPages = (mailbox.nextPages - folder).let { if (next == null) it else it + (folder to next) },
+                loadedFolders = mailbox.loadedFolders + folder,
             )
         } catch (exception: JSONException) {
             throw MailProviderException(MailFailure.InvalidResponse, exception)
@@ -116,6 +166,18 @@ internal class GraphClient(
     private fun messageUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/messages").addPathSegment(id).build()
 
     private suspend fun request(method: String, url: HttpUrl, body: JSONObject? = null, sending: Boolean = false): JSONObject {
+        val bytes = requestBytes(method, url, body, sending)!!
+        return try {
+            val text = bytes.toString(Charsets.UTF_8)
+            if (text.isBlank()) JSONObject() else JSONObject(text)
+        } catch (exception: JSONException) {
+            throw MailProviderException(MailFailure.InvalidResponse, exception)
+        }
+    }
+
+    private suspend fun requestBytes(
+        method: String, url: HttpUrl, body: JSONObject? = null, sending: Boolean = false, optionalPhoto: Boolean = false,
+    ): ByteArray? {
         // Never send a bearer token to a pagination link outside this Graph endpoint.
         if (url.scheme != baseUrl.scheme || url.host != baseUrl.host || url.port != baseUrl.port ||
             !url.encodedPath.startsWith(baseUrl.encodedPath) || url.username.isNotEmpty() || url.password.isNotEmpty()) {
@@ -130,14 +192,22 @@ internal class GraphClient(
                         .header("Prefer", "IdType=\"ImmutableId\"")
                         .method(method, body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
                     return@withContext client.newCall(request).execute().use { response ->
+                        if (optionalPhoto && response.code in setOf(403, 404)) return@use null
                         if (!response.isSuccessful) throw MailProviderException(when {
                             response.code == 401 -> MailFailure.Authentication
                             response.code == 429 -> MailFailure.Throttled
                             sending && (response.code >= 500 || response.code == 408) -> MailFailure.SendUncertain
                             else -> MailFailure.Rejected
                         })
-                        val text = response.body?.string().orEmpty()
-                        if (text.isBlank()) JSONObject() else JSONObject(text)
+                        if (optionalPhoto) {
+                            if (response.header("Content-Type")?.substringBefore(';') !in setOf("image/jpeg", "image/png", "image/webp")) {
+                                throw MailProviderException(MailFailure.InvalidResponse)
+                            }
+                            val source = response.body?.source() ?: throw MailProviderException(MailFailure.InvalidResponse)
+                            source.request(2_097_153L)
+                            if (source.buffer.size > 2_097_152L) throw MailProviderException(MailFailure.InvalidResponse)
+                            source.readByteArray()
+                        } else response.body?.bytes() ?: byteArrayOf()
                     }
                 } catch (exception: IOException) {
                     if (method != "GET" || attempt == 2) {
@@ -154,12 +224,9 @@ internal class GraphClient(
 }
 
 internal val Folder.graphName: String
-    get() = when (this) {
-        Folder.Inbox -> "inbox"
-        Folder.Sent -> "sentitems"
-        Folder.Archive -> "archive"
-        Folder.Trash -> "deleteditems"
-        Folder.Starred -> error("Starred is a virtual folder")
+    get() {
+        require(this != Folder.Starred) { "Starred is a virtual folder" }
+        return id
     }
 
 internal fun decodeMail(value: JSONObject, folder: Folder, body: String): Mail {
