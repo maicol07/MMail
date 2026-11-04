@@ -25,7 +25,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, onSettings: () -> Unit) {
+fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null) {
     val provider = viewModel.provider
     val state by viewModel.uiState.collectAsState()
     val mailbox = state.mailbox
@@ -68,11 +68,11 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
             Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(Res.string.app_name), style = MaterialTheme.typography.headlineLarge)
                 Spacer(Modifier.height(24.dp))
-                Text(stringResource(if (provider.configured) Res.string.connect_outlook else Res.string.outlook_configuration_required))
+                Text(stringResource(if (onAddAccount != null) Res.string.connect_mail_account else if (provider.configured) Res.string.connect_outlook else Res.string.outlook_configuration_required))
                 failure?.let { Text(stringResource(it.title), color = MaterialTheme.colorScheme.error) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
-                Button(shapes = ButtonDefaults.shapes(), onClick = { perform { viewModel.signIn() } }, enabled = provider.configured && !busy) {
-                    Text(stringResource(Res.string.sign_in_outlook))
+                Button(shapes = ButtonDefaults.shapes(), onClick = { if (onAddAccount != null) onAddAccount() else perform { viewModel.signIn() } }, enabled = provider.configured && !busy) {
+                    Text(stringResource(if (onAddAccount != null) Res.string.add_account else Res.string.sign_in_outlook))
                 }
             }
             return@run
@@ -102,7 +102,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
             scope.launch { drawerState.close(); perform { viewModel.selectAccount(id) } }
         }
         val addAccount: () -> Unit = {
-            scope.launch { drawerState.close(); perform { viewModel.signIn() } }
+            scope.launch { drawerState.close(); if (onAddAccount != null) onAddAccount() else perform { viewModel.signIn() } }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val permanentNavigation = maxWidth >= 1200.dp
@@ -147,6 +147,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                             if (selected != null) {
                                 MessageToolbar(
                                     selected, onBack = { selectedId = null },
+                                    unavailableFolders = mailbox.unavailableFolders,
                                     onStar = { toggleStar(selected.id) },
                                     onMove = { destination ->
                                         val previousFolder = selected.folder
@@ -216,8 +217,8 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                             failure?.let { error ->
                                 Text(stringResource(error.title), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
                                 if (error == MailFailure.Authentication) TextButton(onClick = {
-                                    perform { viewModel.signIn() }
-                                }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.sign_in_outlook)) }
+                                    if (onAddAccount != null) onAddAccount() else perform { viewModel.signIn() }
+                                }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.connect_account)) }
                             }
                             SharedTransitionLayout(Modifier.weight(1f).padding(end = if (twoPanes) 16.dp else 0.dp)) {
                                 val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -324,4 +325,6 @@ val MailFailure.title: org.jetbrains.compose.resources.StringResource
         MailFailure.Rejected -> Res.string.error_rejected
         MailFailure.InvalidResponse -> Res.string.error_response
         MailFailure.SendUncertain -> Res.string.error_send_uncertain
+        MailFailure.DevicePolicy -> Res.string.error_device_policy
+        MailFailure.GoogleConfiguration -> Res.string.error_google_configuration
     }

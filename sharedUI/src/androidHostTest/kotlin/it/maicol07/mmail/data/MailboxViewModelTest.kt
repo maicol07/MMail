@@ -9,6 +9,30 @@ import kotlinx.coroutines.test.*
 @OptIn(ExperimentalCoroutinesApi::class)
 class MailboxViewModelTest {
     @Test
+    fun isolatesIdenticalAccountAndMessageIdsAcrossProviders() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val outlook = AccountsProvider()
+            val google = AccountsProvider(ProviderKind.Google)
+            val combined = CombinedMailProvider(ProviderRegistry(listOf(outlook, google)), { "Google:a" }, {})
+            val viewModel = MailboxViewModel(combined)
+            advanceUntilIdle()
+            assertEquals("Google:a", viewModel.uiState.value.accountId)
+            viewModel.mailbox = viewModel.mailbox.markRead("same-id")
+            viewModel.perform { viewModel.selectAccount("Outlook:a") }
+            advanceUntilIdle()
+            assertTrue(viewModel.mailbox.messages.single().unread)
+            viewModel.perform { viewModel.selectAccount("Google:a") }
+            advanceUntilIdle()
+            assertFalse(viewModel.mailbox.messages.single().unread)
+            viewModel.perform { viewModel.signOut() }
+            advanceUntilIdle()
+            assertEquals(setOf("Outlook:a", "Outlook:b", "Google:b"), viewModel.uiState.value.accounts.map { it.id }.toSet())
+            assertEquals("Google:b", viewModel.uiState.value.accountId)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
     fun switchesAccountsWithoutMixingMessagesAndOnlyRemovesTheSignedOutAccount() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -56,8 +80,7 @@ class MailboxViewModelTest {
         }
     }
 
-    private class AccountsProvider : AccountMailProvider {
-        override val kind = ProviderKind.Outlook
+    private class AccountsProvider(override val kind: ProviderKind = ProviderKind.Outlook) : AccountMailProvider {
         override val configured = true
         override var accounts = listOf(MailAccount("a", "a@example.com", kind), MailAccount("b", "b@example.com", kind))
         override var activeAccount: MailAccount? = accounts.first()

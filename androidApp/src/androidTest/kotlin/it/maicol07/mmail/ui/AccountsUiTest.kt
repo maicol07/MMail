@@ -11,6 +11,9 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import it.maicol07.mmail.App
 import it.maicol07.mmail.data.*
+import it.maicol07.mmail.ui.views.settings.AddAccountDialog
+import it.maicol07.mmail.ui.views.mailbox.MailboxUiState
+import it.maicol07.mmail.ui.theme.AppTheme
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,6 +21,35 @@ import org.junit.Test
 
 class AccountsUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun selectsGoogleAndRequiresValidEasFields() {
+        var selected: ProviderKind? = null
+        var credentials: EasCredentials? = null
+        val registry = ProviderRegistry(listOf(MultipleAccountsProvider(kind = ProviderKind.Google), MultipleAccountsProvider(kind = ProviderKind.ExchangeActiveSync)))
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
+                AppTheme(false) {
+                    AddAccountDialog(registry, MailboxUiState(), {}) { kind, value -> selected = kind; credentials = value }
+                }
+            }
+        }
+        compose.onNodeWithText("Add Google account").performClick()
+        compose.runOnIdle { assertTrue(selected == ProviderKind.Google && credentials == null) }
+        compose.onNodeWithText("Add Exchange ActiveSync account").performClick()
+        compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
+        compose.onNodeWithText("Server URL (HTTPS)").performTextInput("http://exchange.example.com")
+        compose.onNodeWithText("Email address", substring = false).performTextInput("user@example.com")
+        compose.onNodeWithText("Username", substring = false).performTextInput("DOMAIN\\user")
+        compose.onNodeWithText("Password", substring = false).performTextInput("test-password")
+        compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
+        compose.onNodeWithText("Server URL (HTTPS)").performTextReplacement("https://exchange.example.com")
+        compose.onNodeWithText("Connect", substring = false).assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertTrue(selected == ProviderKind.ExchangeActiveSync)
+            assertTrue(credentials?.username == "DOMAIN\\user" && credentials?.address == "user@example.com")
+        }
+    }
 
     @Test
     fun switchesMailboxesAndKeepsDraftsWithTheirAccount() {
@@ -64,9 +96,8 @@ class AccountsUiTest {
     }
 }
 
-internal class MultipleAccountsProvider(private val delegate: TestMailProvider = TestMailProvider()) :
+internal class MultipleAccountsProvider(private val delegate: TestMailProvider = TestMailProvider(), override val kind: ProviderKind = ProviderKind.Outlook) :
     AccountMailProvider, MailProvider by delegate {
-    override val kind = ProviderKind.Outlook
     override var accounts = listOf(MailAccount("a", "a@example.com", kind), MailAccount("b", "b@example.com", kind))
     override var activeAccount: MailAccount? = accounts.first()
     var photos = 0

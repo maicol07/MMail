@@ -59,6 +59,7 @@ fun FolderNavigation(
     onAddAccount: () -> Unit = {},
 ) {
     val otherFolders = mailbox.folders.map { it.folder }.filterNot { it in Folder.entries }
+    val standardFolders = Folder.entries.filterNot { it in mailbox.unavailableFolders }
     var otherFoldersExpanded by rememberSaveable(accountId) { mutableStateOf(selected !in Folder.entries) }
     Column(modifier.padding(horizontal = 16.dp, vertical = 24.dp).verticalScroll(rememberScrollState())
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
@@ -74,8 +75,8 @@ fun FolderNavigation(
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp),
         )
         SegmentedListLayout {
-            Folder.entries.forEachIndexed { index, folder ->
-                FolderItem(mailbox, folder, selected, onSelect, index, Folder.entries.size)
+            standardFolders.forEachIndexed { index, folder ->
+                FolderItem(mailbox, folder, selected, onSelect, index, standardFolders.size)
             }
         }
         if (otherFolders.isNotEmpty()) {

@@ -34,6 +34,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures { compose = true; buildConfig = true }
+    packaging.resources.merges += setOf("META-INF/NOTICE.md", "META-INF/LICENSE.md")
 }
 
 dependencies {

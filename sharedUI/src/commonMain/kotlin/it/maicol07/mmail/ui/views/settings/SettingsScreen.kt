@@ -90,8 +90,8 @@ fun SettingsScreen(
                             ) { Text(account.address) }
                         }
                     }
-                    Button(onClick = onAddAccount, enabled = !state.busy && registry.provider(ProviderKind.Outlook)?.configured == true,
-                        shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.add_outlook_account)) }
+                    Button(onClick = onAddAccount, enabled = !state.busy && registry.providers.any { it.configured },
+                        shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.add_account)) }
                     if (state.account != null) TextButton(onClick = onSignOut, enabled = !state.busy, shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(Res.string.sign_out), color = MaterialTheme.colorScheme.error)
                     }

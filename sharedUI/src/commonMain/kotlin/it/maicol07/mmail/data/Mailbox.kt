@@ -40,6 +40,7 @@ data class Mail(
     val recipient: String = "",
     val webLink: String = "",
     val htmlBody: String? = null,
+    val labels: Set<Folder> = emptySet(),
 )
 
 data class MailboxState(
@@ -47,11 +48,13 @@ data class MailboxState(
     val nextPages: Map<Folder, String> = emptyMap(),
     val folders: List<AccountFolder> = emptyList(),
     val loadedFolders: Set<Folder> = emptySet(),
+    val unavailableFolders: Set<Folder> = emptySet(),
 ) {
     fun hasMore(folder: Folder): Boolean = if (folder == Folder.Starred) nextPages.keys.any { it != Folder.Trash } else folder in nextPages
 
     fun messagesIn(folder: Folder, query: String, filter: MailFilter): List<Mail> = messages.filter { mail ->
-        val inFolder = if (folder == Folder.Starred) mail.starred && mail.folder != Folder.Trash else mail.folder == folder
+        val inFolder = if (folder == Folder.Starred) mail.starred && mail.folder != Folder.Trash
+            else (mail.folder == folder || folder in mail.labels) && (mail.folder != Folder.Trash || folder == Folder.Trash)
         inFolder && (query.isBlank() || listOf(mail.sender, mail.address, mail.subject, mail.body, mail.recipient)
             .any { it.contains(query.trim(), ignoreCase = true) }) && when (filter) {
             MailFilter.All -> true
@@ -62,7 +65,9 @@ data class MailboxState(
 
     fun markRead(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(unread = false) else it })
     fun toggleStar(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(starred = !it.starred) else it })
-    fun move(id: String, folder: Folder): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(folder = folder) else it })
+    fun move(id: String, folder: Folder): MailboxState = copy(messages = messages.map {
+        if (it.id == id) it.copy(folder = folder, labels = if (it.labels.isEmpty()) emptySet() else (it.labels - setOf(Folder.Inbox, Folder.Archive, Folder.Trash, Folder.Junk)) + folder) else it
+    })
 }
 
 fun isValidRecipient(value: String): Boolean = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(value.trim())

@@ -21,6 +21,8 @@ enum class ProviderKind { Outlook, Google, ImapSmtp, ExchangeActiveSync }
 
 data class MailAccount(val id: String, val address: String, val provider: ProviderKind)
 
+class EasCredentials(val server: String, val username: String, val password: String, val address: String)
+
 /** Account discovery and authentication belong to the provider, never to the mailbox UI. */
 interface AccountMailProvider : MailProvider {
     val kind: ProviderKind
@@ -28,6 +30,10 @@ interface AccountMailProvider : MailProvider {
     val activeAccount: MailAccount?
     suspend fun selectAccount(id: String)
     suspend fun photo(address: String?): ByteArray?
+    suspend fun signIn(kind: ProviderKind, credentials: EasCredentials?): String {
+        if (kind != this.kind || credentials != null) throw MailProviderException(MailFailure.Authentication)
+        return signIn()
+    }
 }
 
 class ProviderRegistry(val providers: List<AccountMailProvider>) {
@@ -35,6 +41,6 @@ class ProviderRegistry(val providers: List<AccountMailProvider>) {
     fun provider(kind: ProviderKind): AccountMailProvider? = providers.find { it.kind == kind }
 }
 
-enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain }
+enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration }
 
 class MailProviderException(val failure: MailFailure, cause: Throwable? = null) : Exception(failure.name, cause)

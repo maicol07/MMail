@@ -13,6 +13,7 @@ import it.maicol07.mmail.ui.navigation.Destination
 import it.maicol07.mmail.ui.theme.AppTheme
 import it.maicol07.mmail.ui.views.mailbox.*
 import it.maicol07.mmail.ui.views.settings.SettingsScreen
+import it.maicol07.mmail.ui.views.settings.AddAccountDialog
 import org.koin.compose.KoinIsolatedContext
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -25,7 +26,9 @@ fun App(provider: MailProvider, renderingPreferences: RenderingPreferences = rem
     KoinIsolatedContext(container) {
         val viewModel = koinViewModel<MailboxViewModel>(key = "mailbox:${provider.hashCode()}")
         val registry = koinInject<ProviderRegistry>()
+        var addingAccount by remember { mutableStateOf(false) }
         val state by viewModel.uiState.collectAsState()
+        LaunchedEffect(state.accountId) { if (state.accountId != null) addingAccount = false }
         val backStack = rememberNavBackStack(Destination.Mailbox)
         val savedScreens = rememberSaveableStateHolder()
         val avatarLoader = rememberAvatarLoader(provider, state.accountId)
@@ -41,6 +44,12 @@ fun App(provider: MailProvider, renderingPreferences: RenderingPreferences = rem
             }
         }
         AppTheme(isSystemInDarkTheme()) {
+            if (addingAccount) AddAccountDialog(registry, state, onDismiss = { addingAccount = false }) { kind, credentials ->
+                viewModel.perform {
+                    viewModel.signIn(kind, credentials)
+                    addingAccount = false
+                }
+            }
             CompositionLocalProvider(
                 LocalAvatarLoader provides avatarLoader,
                 LocalAvatarOptions provides renderingPreferences.options,
@@ -52,7 +61,8 @@ fun App(provider: MailProvider, renderingPreferences: RenderingPreferences = rem
                     entryProvider = entryProvider {
                         entry(Destination.Mailbox) {
                             savedScreens.SaveableStateProvider(state.accountId ?: "signed-out") {
-                                MailboxScreen(viewModel, renderingPreferences, onSettings = { backStack.add(Destination.Settings) })
+                                MailboxScreen(viewModel, renderingPreferences, onSettings = { backStack.add(Destination.Settings) },
+                                    onAddAccount = if (registry.providers.isEmpty()) null else { { addingAccount = true } })
                             }
                         }
                         for (destination in Destination.entries.filter { it != Destination.Mailbox }) {
@@ -61,7 +71,7 @@ fun App(provider: MailProvider, renderingPreferences: RenderingPreferences = rem
                                     onNavigate = { backStack.add(it) },
                                     onBack = { if (backStack.size > 1) backStack.removeLast() },
                                     onAccount = { id -> viewModel.perform { viewModel.selectAccount(id) } },
-                                    onAddAccount = { viewModel.perform { viewModel.signIn() } },
+                                    onAddAccount = { addingAccount = true },
                                     onSignOut = { viewModel.perform { viewModel.signOut() } })
                             }
                         }

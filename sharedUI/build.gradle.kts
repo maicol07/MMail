@@ -48,6 +48,9 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activityCompose)
             implementation(libs.msal)
+            implementation(libs.google.auth)
+            implementation(libs.android.mail)
+            implementation(libs.android.activation)
             implementation(libs.okhttp)
             implementation(libs.jsoup)
             implementation(libs.compose.webview)

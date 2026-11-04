@@ -33,8 +33,8 @@ class MailboxUiTest(
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun locales(): List<Array<String>> = listOf(
-            arrayOf("en", "Unread", "Filters", "Show messages", "Filters: Unread", "Back to messages", "Open attachments in Outlook"),
-            arrayOf("it", "Da leggere", "Filtri", "Mostra messaggi", "Filtri: Da leggere", "Torna ai messaggi", "Apri allegati in Outlook"),
+            arrayOf("en", "Unread", "Filters", "Show messages", "Filters: Unread", "Back to messages", "Open attachments with the mail provider"),
+            arrayOf("it", "Da leggere", "Filtri", "Mostra messaggi", "Filtri: Da leggere", "Torna ai messaggi", "Apri allegati con il provider di posta"),
         )
     }
 

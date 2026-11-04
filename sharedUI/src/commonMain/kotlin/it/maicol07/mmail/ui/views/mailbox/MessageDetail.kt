@@ -84,6 +84,7 @@ fun SharedTransitionScope.MessageDetail(
 fun MessageToolbar(
     mail: Mail, onBack: () -> Unit, onStar: () -> Unit,
     onMove: (Folder) -> Unit, onReply: () -> Unit,
+    unavailableFolders: Set<Folder> = emptySet(),
 ) {
     Row(
         Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -92,10 +93,10 @@ fun MessageToolbar(
         MailAction(Icons.ArrowBackW500Rounded, stringResource(Res.string.back), onBack)
         if (mail.folder == Folder.Archive || mail.folder == Folder.Trash) {
             MailAction(Icons.InboxW500Rounded, stringResource(Res.string.restore), { onMove(Folder.Inbox) })
-        } else {
+        } else if (Folder.Archive !in unavailableFolders) {
             MailAction(Icons.ArchiveW500Rounded, stringResource(Res.string.archive_action), { onMove(Folder.Archive) })
         }
-        if (mail.folder != Folder.Trash) {
+        if (mail.folder != Folder.Trash && Folder.Trash !in unavailableFolders) {
             MailAction(Icons.DeleteW500Rounded, stringResource(Res.string.delete_action), { onMove(Folder.Trash) })
         }
         if (mail.folder != Folder.Sent && mail.folder != Folder.Trash) {

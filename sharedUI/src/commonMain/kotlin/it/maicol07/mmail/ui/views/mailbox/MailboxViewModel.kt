@@ -54,6 +54,12 @@ class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiSta
         refresh()
     }
 
+    suspend fun signIn(kind: ProviderKind, credentials: EasCredentials?) {
+        val managed = provider as? AccountMailProvider ?: throw MailProviderException(MailFailure.Authentication)
+        activate(managed.signIn(kind, credentials))
+        refresh()
+    }
+
     suspend fun selectAccount(id: String) {
         val managed = provider as? AccountMailProvider ?: return
         managed.selectAccount(id)

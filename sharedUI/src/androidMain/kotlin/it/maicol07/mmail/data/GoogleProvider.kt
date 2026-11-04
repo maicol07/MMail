@@ -1,0 +1,179 @@
+package it.maicol07.mmail.data
+
+import android.accounts.Account
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Scope
+import java.lang.ref.WeakReference
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+class GoogleProvider(activity: ComponentActivity) : AccountMailProvider {
+    private val context = activity.applicationContext
+    private var activityReference = WeakReference(activity)
+    private var launcher: ActivityResultLauncher<IntentSenderRequest>? = null
+    private var pending: CancellableContinuation<AuthorizationResult>? = null
+    private val preferences = context.getSharedPreferences("google_accounts", 0)
+    private val authorization = Identity.getAuthorizationClient(context)
+    private val scopes = listOf(Scope("https://www.googleapis.com/auth/gmail.modify"))
+    private val tokens = mutableMapOf<String, Pair<String, Long>>()
+    private val tokenMutex = Mutex()
+    private var selected: String? = null
+    override val kind = ProviderKind.Google
+    override val configured = true
+    override val accounts: List<MailAccount> get() = preferences.getStringSet("accounts", emptySet()).orEmpty().sorted().map { MailAccount(it, it, kind) }
+    override val activeAccount: MailAccount? get() = accounts.find { it.id == selected }
+    private val gmail = GmailClient(token = { accessToken(selected ?: throw MailProviderException(MailFailure.Authentication)) }, address = { selected ?: throw MailProviderException(MailFailure.Authentication) })
+
+    private fun requiredToken(result: AuthorizationResult): String {
+        if ("https://www.googleapis.com/auth/gmail.modify" !in result.grantedScopes) throw MailProviderException(MailFailure.Authentication)
+        return result.accessToken ?: throw MailProviderException(MailFailure.Authentication)
+    }
+
+    fun attachActivity(activity: ComponentActivity) {
+        activityReference = WeakReference(activity)
+        launcher = activity.activityResultRegistry.register("google-authorization", activity, ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            val continuation = pending
+            pending = null
+            if (continuation?.isActive == true) {
+                try {
+                    continuation.resume(authorization.getAuthorizationResultFromIntent(result.data))
+                } catch (exception: ApiException) {
+                    Log.w("MMail", "operation=googleAuthorization state=failed code=${exception.statusCode} resultCode=${result.resultCode}")
+                    if (exception.statusCode == CommonStatusCodes.CANCELED) continuation.cancel()
+                    else continuation.resumeWithException(MailProviderException(MailFailure.Authentication, exception))
+                }
+            }
+        }
+    }
+
+    private suspend fun authorize(address: String?): AuthorizationResult = withContext(Dispatchers.Main) {
+        if (pending != null) throw MailProviderException(MailFailure.Authentication)
+        suspendCancellableCoroutine { continuation ->
+            pending = continuation
+            continuation.invokeOnCancellation { if (pending === continuation) pending = null }
+            val request = AuthorizationRequest.builder().setRequestedScopes(scopes).apply {
+                if (address == null) setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT)
+                else setAccount(Account(address, "com.google"))
+            }.build()
+            authorization.authorize(request).addOnSuccessListener { result ->
+                if (pending !== continuation || !continuation.isActive) return@addOnSuccessListener
+                if (result.hasResolution()) {
+                    val intent = result.pendingIntent
+                    val currentLauncher = launcher
+                    if (intent == null || currentLauncher == null) {
+                        pending = null
+                        continuation.resumeWithException(MailProviderException(MailFailure.Authentication))
+                    } else currentLauncher.launch(IntentSenderRequest.Builder(intent).build())
+                } else {
+                    pending = null
+                    continuation.resume(result)
+                }
+            }.addOnFailureListener { exception ->
+                if (pending === continuation && continuation.isActive) {
+                    Log.w("MMail", "operation=googleAuthorization state=failed code=${(exception as? ApiException)?.statusCode} cause=${exception.javaClass.simpleName}")
+                    pending = null
+                    continuation.resumeWithException(MailProviderException(MailFailure.Authentication, exception))
+                }
+            }
+        }
+    }
+
+    private suspend fun accessToken(address: String): String = tokenMutex.withLock {
+        tokens[address]?.let { (token, acquired) -> if (SystemClock.elapsedRealtime() - acquired < 45 * 60_000) return@withLock token }
+        val token = requiredToken(authorize(address))
+        tokens[address] = token to SystemClock.elapsedRealtime()
+        token
+    }
+
+    private suspend fun clearRejectedToken(token: String) {
+        tokens.entries.removeAll { it.value.first == token }
+        suspendCancellableCoroutine { continuation ->
+            authorization.clearToken(ClearTokenRequest.builder().setToken(token).build())
+                .addOnSuccessListener {
+                    Log.d("MMail", "operation=googleTokenCache state=cleared")
+                    if (continuation.isActive) continuation.resume(Unit)
+                }.addOnFailureListener { exception ->
+                    Log.w("MMail", "operation=googleTokenCache state=failed code=${(exception as? ApiException)?.statusCode}")
+                    if (continuation.isActive) continuation.resumeWithException(MailProviderException(MailFailure.Authentication, exception))
+                }
+        }
+    }
+    override suspend fun restoreAccount(): String? {
+        selected = preferences.getString("selected", null)?.takeIf { id -> accounts.any { it.id == id } } ?: accounts.firstOrNull()?.id
+        return selected
+    }
+    override suspend fun signIn(): String {
+        var phase = "authorization"
+        var authorizedToken: String? = null
+        Log.d("MMail", "operation=googleSignIn state=started")
+        try {
+            val token = requiredToken(authorize(null))
+            authorizedToken = token
+            phase = "profile"
+            Log.d("MMail", "operation=googleSignIn state=authorized")
+            val address = GmailClient({ token }, { "" }).profile()
+            if (!isValidRecipient(address)) throw MailProviderException(MailFailure.InvalidResponse)
+            tokens[address] = token to SystemClock.elapsedRealtime()
+            preferences.edit().putStringSet("accounts", accounts.map { it.id }.toSet() + address).putString("selected", address).apply()
+            selected = address
+            Log.d("MMail", "operation=googleSignIn state=completed")
+            return address
+        } catch (exception: MailProviderException) {
+            val http = exception.cause as? MailHttpException
+            Log.w("MMail", "operation=googleSignIn state=failed phase=$phase failure=${exception.failure} code=${(exception.cause as? ApiException)?.statusCode} http=${http?.statusCode} reason=${http?.reason} project=${http?.projectNumber}")
+            if (phase == "profile" && exception.failure in setOf(MailFailure.Authentication, MailFailure.GoogleConfiguration)) {
+                authorizedToken?.let { clearRejectedToken(it) }
+            }
+            throw exception
+        }
+    }
+    override suspend fun selectAccount(id: String) {
+        if (accounts.none { it.id == id }) throw MailProviderException(MailFailure.Authentication)
+        selected = id
+        preferences.edit().putString("selected", id).apply()
+    }
+    override suspend fun signOut() {
+        val remaining = accounts.filterNot { it.id == selected }.map { it.id }.toSet()
+        tokens.remove(selected)
+        selected = remaining.firstOrNull()
+        preferences.edit().putStringSet("accounts", remaining).putString("selected", selected).apply()
+    }
+    override suspend fun photo(address: String?): ByteArray? = null
+    override suspend fun loadMailbox(): MailboxState = gmail.loadMailbox()
+    override suspend fun loadFolders(): List<AccountFolder> = gmail.loadFolders()
+    override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = gmail.loadFolder(mailbox, folder)
+    override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = gmail.loadMore(mailbox, folder)
+    override suspend fun loadMessage(mail: Mail): Mail = gmail.loadMessage(mail)
+    override suspend fun markRead(id: String) = gmail.markRead(id)
+    override suspend fun setStarred(id: String, starred: Boolean) = gmail.setStarred(id, starred)
+    override suspend fun move(id: String, destination: Folder) = gmail.move(id, destination)
+    override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = gmail.send(recipient, subject, body, replyTo)
+    override fun openAttachments(mail: Mail) {
+        val activity = activityReference.get() ?: throw MailProviderException(MailFailure.Rejected)
+        // Gmail selects the signed-in account using authuser rather than the browser's default account.
+        val uri = Uri.parse("https://mail.google.com/mail/").buildUpon().appendQueryParameter("authuser", selected)
+            .fragment("all/${mail.id}").build()
+        try { activity.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        catch (exception: ActivityNotFoundException) { throw MailProviderException(MailFailure.Rejected, exception) }
+    }
+}
