@@ -49,6 +49,7 @@ kotlin {
             implementation(libs.androidx.activityCompose)
             implementation(libs.msal)
             implementation(libs.google.auth)
+            implementation(libs.kxml)
             implementation(libs.android.mail)
             implementation(libs.android.activation)
             implementation(libs.okhttp)

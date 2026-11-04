@@ -27,6 +27,7 @@ androidx-activityCompose = { module = "androidx.activity:activity-compose", vers
 materialKolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 msal = { module = "com.microsoft.identity.client:msal", version.ref = "msal" }
 google-auth = { module = "com.google.android.gms:play-services-auth", version = "22.0.0" }
+kxml = { module = "net.sf.kxml:kxml2", version = "2.3.0" }
 android-mail = { module = "com.sun.mail:android-mail", version = "1.6.7" }
 android-activation = { module = "com.sun.mail:android-activation", version = "1.6.7" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }

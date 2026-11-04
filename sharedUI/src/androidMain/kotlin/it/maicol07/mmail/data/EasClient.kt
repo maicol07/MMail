@@ -1,0 +1,196 @@
+package it.maicol07.mmail.data
+
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
+import java.util.Base64
+import java.util.UUID
+import okhttp3.Credentials
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.jsoup.Jsoup
+
+internal class EasClient(private val credentials: EasCredentials, private val deviceId: String, private val endpoint: HttpUrl = easEndpoint(credentials.server)) {
+    private val http = MailHttp()
+    private var folders: List<AccountFolder> = emptyList()
+    private val folderIds = mutableMapOf<Folder, String>()
+    private val syncKeys = mutableMapOf<Folder, String>()
+    private val locations = mutableMapOf<String, Pair<String, String>>()
+
+    private suspend fun command(name: String, root: EasElement, sending: Boolean = false): EasElement? {
+        val url = endpoint.newBuilder().addQueryParameter("Cmd", name).addQueryParameter("User", credentials.username)
+            .addQueryParameter("DeviceId", deviceId).addQueryParameter("DeviceType", "MMail").build()
+        val bytes = http.execute(Request.Builder().url(url).header("Authorization", Credentials.basic(credentials.username, credentials.password, Charsets.UTF_8))
+            .header("MS-ASProtocolVersion", "14.1").header("X-MS-PolicyKey", "0").header("User-Agent", "MMail/0.1")
+            .post(EasWbxml.encode(root).toRequestBody("application/vnd.ms-sync.wbxml".toMediaType())).build(), sending)
+        if (bytes.isEmpty() && sending) return null
+        val response = EasWbxml.decode(bytes)
+        if (response.tag != root.tag) throw MailProviderException(MailFailure.InvalidResponse)
+        return response
+    }
+    private fun success(value: EasElement, tag: String) {
+        when (value.value(tag)) {
+            "1" -> Unit
+            "141", "142", "143", "144" -> throw MailProviderException(MailFailure.DevicePolicy)
+            else -> throw MailProviderException(MailFailure.Rejected)
+        }
+    }
+    suspend fun loadFolders(): List<AccountFolder> {
+        val root = command("FolderSync", eas("7:FolderSync", eas("7:SyncKey", "0"))) ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(root, "7:Status")
+        val values = root.child("7:Changes")?.children?.filter { it.tag == "7:Add" } ?: throw MailProviderException(MailFailure.InvalidResponse)
+        val aliases = values.associate { value ->
+            val id = value.value("7:ServerId")
+            if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
+            id to when (value.value("7:Type")) { "2" -> Folder.Inbox; "4" -> Folder.Trash; "5" -> Folder.Sent; else -> Folder(id) }
+        }
+        if (aliases.size != values.size) throw MailProviderException(MailFailure.InvalidResponse)
+        val decoded = values.filter { it.value("7:Type") in setOf("1", "2", "3", "4", "5", "6", "12") }.map { value ->
+            val folder = aliases.getValue(value.value("7:ServerId"))
+            val parentId = value.value("7:ParentId")
+            AccountFolder(folder, value.value("7:DisplayName"), if (parentId == "0") null else aliases[parentId])
+        }
+        // Folder paths must never contain a server-provided parent cycle.
+        for (folder in decoded) {
+            val visited = mutableSetOf<Folder>()
+            var parent: AccountFolder? = folder
+            while (parent != null) {
+                if (!visited.add(parent.folder)) throw MailProviderException(MailFailure.InvalidResponse)
+                parent = decoded.find { it.folder == parent?.parent }
+            }
+        }
+        folderIds.clear()
+        aliases.forEach { (id, folder) -> folderIds[folder] = id }
+        folders = decoded
+        return folders
+    }
+    suspend fun loadMailbox(): MailboxState {
+        loadFolders()
+        syncKeys.clear()
+        var state = MailboxState(folders = folders, unavailableFolders = Folder.entries.toSet() - folderIds.keys - Folder.Starred)
+        for (folder in listOf(Folder.Inbox, Folder.Sent, Folder.Trash, Folder.Junk).filter { it in folderIds }) state = loadFolder(state, folder)
+        return state
+    }
+    private fun collection(id: String, key: String, vararg children: EasElement): EasElement =
+        eas("0:Sync", eas("0:Collections", eas("0:Collection", eas("0:SyncKey", key), eas("0:CollectionId", id), *children)))
+    private suspend fun sync(folder: Folder, key: String, vararg children: EasElement): EasElement {
+        val id = folderIds[folder] ?: throw MailProviderException(MailFailure.Rejected)
+        val root = command("Sync", collection(id, key, *children)) ?: throw MailProviderException(MailFailure.InvalidResponse)
+        root.child("0:Status")?.let { success(root, "0:Status") }
+        val result = root.child("0:Collections")?.child("0:Collection") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(result, "0:Status")
+        if (result.value("0:CollectionId") != id) throw MailProviderException(MailFailure.InvalidResponse)
+        return result
+    }
+    suspend fun loadFolder(state: MailboxState, folder: Folder): MailboxState {
+        if (folder == Folder.Starred || folder in state.loadedFolders) return state
+        val initial = sync(folder, "0")
+        syncKeys[folder] = initial.value("0:SyncKey")
+        return page(state, folder, initial.value("0:SyncKey"))
+    }
+    suspend fun loadMore(state: MailboxState, folder: Folder): MailboxState {
+        val source = if (folder == Folder.Starred) state.nextPages.keys.firstOrNull { it != Folder.Trash } ?: return state else folder
+        return page(state, source, state.nextPages[source] ?: return state)
+    }
+    private suspend fun page(state: MailboxState, folder: Folder, cursor: String): MailboxState {
+        // A mutation may advance this collection's key after the list cursor was published.
+        val key = syncKeys[folder] ?: cursor
+        val result = sync(folder, key, eas("0:GetChanges", "1"), eas("0:WindowSize", "100"),
+            eas("0:Options", eas("17:BodyPreference", eas("17:Type", "2"), eas("17:TruncationSize", "512"))))
+        val next = result.value("0:SyncKey")
+        val commands = result.child("0:Commands")?.children.orEmpty()
+        var messages = state.messages
+        for (item in commands) {
+            val id = messageId(folderIds.getValue(folder), item.value("0:ServerId"))
+            when (item.tag) {
+                "0:Add" -> messages = messages.filterNot { it.id == id } + decode(id, folder, item.child("0:ApplicationData") ?: throw MailProviderException(MailFailure.InvalidResponse))
+                "0:Delete", "0:SoftDelete" -> messages = messages.filterNot { it.id == id }
+                "0:Change" -> {
+                    // Fetch complete properties rather than treating a partial delta as a full message.
+                    val old = messages.find { it.id == id }
+                    if (old != null) messages = messages.filterNot { it.id == id } + loadMessage(old)
+                }
+                else -> throw MailProviderException(MailFailure.InvalidResponse)
+            }
+        }
+        val more = result.child("0:MoreAvailable") != null
+        if (more && next == key) throw MailProviderException(MailFailure.InvalidResponse)
+        syncKeys[folder] = next
+        return state.copy(messages = messages, loadedFolders = state.loadedFolders + folder,
+            nextPages = (state.nextPages - folder).let { if (more) it + (folder to next) else it })
+    }
+    suspend fun loadMessage(mail: Mail): Mail {
+        val (folderId, serverId) = locate(mail.id)
+        val root = command("ItemOperations", eas("20:ItemOperations", eas("20:Fetch", eas("20:Store", "Mailbox"),
+            eas("0:CollectionId", folderId), eas("0:ServerId", serverId), eas("20:Options", eas("17:BodyPreference", eas("17:Type", "2"))))))
+            ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(root, "20:Status")
+        val result = root.child("20:Response")?.child("20:Fetch") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(result, "20:Status")
+        if (result.value("0:CollectionId") != folderId || result.value("0:ServerId") != serverId) throw MailProviderException(MailFailure.InvalidResponse)
+        return decode(mail.id, mail.folder, result.child("20:Properties") ?: throw MailProviderException(MailFailure.InvalidResponse))
+    }
+    private suspend fun change(id: String, property: EasElement) {
+        val (folderId, serverId) = locate(id)
+        val folder = folderIds.entries.find { it.value == folderId }?.key ?: throw MailProviderException(MailFailure.Rejected)
+        val key = syncKeys[folder] ?: throw MailProviderException(MailFailure.Rejected)
+        val result = sync(folder, key, eas("0:GetChanges", "0"), eas("0:Commands", eas("0:Change", eas("0:ServerId", serverId), eas("0:ApplicationData", property))))
+        val changed = result.child("0:Responses")?.child("0:Change") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(changed, "0:Status")
+        if (changed.value("0:ServerId") != serverId) throw MailProviderException(MailFailure.InvalidResponse)
+        syncKeys[folder] = result.value("0:SyncKey")
+    }
+    suspend fun markRead(id: String) = change(id, eas("2:Read", "1"))
+    suspend fun setStarred(id: String, starred: Boolean) = change(id, if (starred) eas("2:Flag", eas("2:Status", "2"), eas("2:FlagType", "Follow up")) else eas("2:Flag"))
+    suspend fun move(id: String, destination: Folder) {
+        val (folderId, serverId) = locate(id)
+        val target = folderIds[destination] ?: throw MailProviderException(MailFailure.Rejected)
+        val root = command("MoveItems", eas("5:MoveItems", eas("5:Move", eas("5:SrcMsgId", serverId), eas("5:SrcFldId", folderId), eas("5:DstFldId", target))))
+            ?: throw MailProviderException(MailFailure.InvalidResponse)
+        val result = root.child("5:Response") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        if (result.value("5:Status") != "3") throw MailProviderException(MailFailure.Rejected)
+        locations[id] = target to result.value("5:DstMsgId")
+    }
+    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
+        val source = replyTo?.let { locate(it) }
+        val name = if (source == null) "SendMail" else "SmartReply"
+        val children = mutableListOf(eas("21:ClientId", UUID.randomUUID().toString()), eas("21:SaveInSentItems"))
+        if (source != null) children.add(eas("21:Source", eas("21:FolderId", source.first), eas("21:ItemId", source.second)))
+        children.add(EasElement("21:Mime", opaque = outgoingMime(credentials.address, recipient, subject, body, null)))
+        try {
+            val result = command(name, eas("21:$name", *children.toTypedArray()), sending = true)
+            if (result != null) success(result, "21:Status")
+        } catch (exception: MailProviderException) {
+            if (exception.failure == MailFailure.InvalidResponse) throw MailProviderException(MailFailure.SendUncertain, exception)
+            throw exception
+        }
+    }
+    private fun locate(id: String): Pair<String, String> = locations[id] ?: throw MailProviderException(MailFailure.Rejected)
+    private fun messageId(folder: String, serverId: String): String {
+        if (serverId.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
+        val id = Base64.getUrlEncoder().withoutPadding().encodeToString(folder.toByteArray()) + ":" + serverId
+        locations[id] = folder to serverId
+        return id
+    }
+    internal fun decode(id: String, folder: Folder, value: EasElement): Mail {
+        val from = value.value("2:From")
+        val (sender, address) = senderAddress(from)
+        val body = value.child("17:Body")
+        val content = body?.child("17:Data")?.text.orEmpty()
+        val type = body?.child("17:Type")?.text
+        val html = content.takeIf { type == "2" }
+        val date = value.value("2:DateReceived")
+        try { OffsetDateTime.parse(date) } catch (exception: DateTimeParseException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
+        return Mail(id, sender, address, value.child("2:Subject")?.text.orEmpty(), html?.let { Jsoup.parse(it).wholeText() } ?: content,
+            date.take(10), folder, value.value("2:Read") == "0", value.child("2:Flag")?.child("2:Status")?.text == "2",
+            value.child("17:Attachments")?.children?.isNotEmpty() == true, value.child("2:To")?.text.orEmpty(), htmlBody = html)
+    }
+}
+
+internal fun easEndpoint(server: String): HttpUrl {
+    val url = try { server.toHttpUrl() } catch (exception: IllegalArgumentException) { throw MailProviderException(MailFailure.Rejected, exception) }
+    if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) throw MailProviderException(MailFailure.Rejected)
+    return if (url.encodedPath == "/") url.newBuilder().addPathSegment("Microsoft-Server-ActiveSync").build() else url
+}

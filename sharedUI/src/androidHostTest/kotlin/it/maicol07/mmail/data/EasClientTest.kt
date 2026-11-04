@@ -1,0 +1,78 @@
+package it.maicol07.mmail.data
+
+import kotlin.test.*
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
+
+class EasClientTest {
+    private val credentials = EasCredentials("https://exchange.example.com", "DOMAIN\\user", "test-password", "user@example.com")
+    private fun response(root: EasElement): MockResponse = MockResponse().setBody(Buffer().write(EasWbxml.encode(root)))
+    private fun folders() = eas("7:FolderSync", eas("7:Status", "1"), eas("7:SyncKey", "folders-key"), eas("7:Changes",
+        eas("7:Add", eas("7:ServerId", "Folder/A"), eas("7:ParentId", "0"), eas("7:DisplayName", "Inbox"), eas("7:Type", "2")),
+        eas("7:Add", eas("7:ServerId", "Custom"), eas("7:ParentId", "Folder/A"), eas("7:DisplayName", "Projects"), eas("7:Type", "12"))))
+    private fun sync(key: String, vararg children: EasElement) = eas("0:Sync", eas("0:Collections", eas("0:Collection",
+        eas("0:Status", "1"), eas("0:CollectionId", "Folder/A"), eas("0:SyncKey", key), *children)))
+    private fun message() = eas("0:ApplicationData", eas("2:From", "Alice <alice@example.com>"), eas("2:To", "user@example.com"),
+        eas("2:Subject", "Subject"), eas("2:Read", "0"), eas("2:DateReceived", "2026-11-04T12:00:00.000Z"),
+        eas("17:Body", eas("17:Type", "2"), eas("17:Data", "<b>Hello</b>")))
+
+    @Test fun matchesTheFolderSyncWireFixtureAndHandlesOpaqueUtf8() {
+        val request = eas("7:FolderSync", eas("7:SyncKey", "0"))
+        assertContentEquals(byteArrayOf(3, 1, 106, 0, 0, 7, 0x56, 0x52, 3, 0x30, 0, 1, 1), EasWbxml.encode(request))
+        assertEquals(request, EasWbxml.decode(EasWbxml.encode(request)))
+        val opaque = EasElement("17:Data", opaque = "Città".toByteArray())
+        assertEquals("Città", EasWbxml.decode(EasWbxml.encode(opaque)).text)
+        assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> {
+            EasWbxml.decode(byteArrayOf(3, 1, 106, 0, 0, 17, 0x4b, 0xc3.toByte(), 0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0x7f))
+        }.failure)
+    }
+    @Test fun discoversFoldersPagesMessagesAndChecksMutationStatus() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = EasClient(credentials, "test-device", server.url("/Microsoft-Server-ActiveSync"))
+            server.enqueue(response(folders()))
+            val folders = client.loadFolders()
+            assertEquals(Folder.Inbox, folders.last().parent)
+            val request = server.takeRequest()
+            assertEquals("FolderSync", request.requestUrl!!.queryParameter("Cmd"))
+            assertEquals("14.1", request.getHeader("MS-ASProtocolVersion"))
+            server.enqueue(response(sync("key1")))
+            server.enqueue(response(sync("key2", eas("0:Commands", eas("0:Add", eas("0:ServerId", "Opaque/ID="), message())), eas("0:MoreAvailable"))))
+            val loaded = client.loadFolder(MailboxState(), Folder.Inbox)
+            assertEquals("Hello", loaded.messages.single().body)
+            assertEquals("<b>Hello</b>", loaded.messages.single().htmlBody)
+            assertTrue(loaded.hasMore(Folder.Inbox))
+            server.takeRequest(); server.takeRequest()
+            server.enqueue(response(sync("key3", eas("0:Responses", eas("0:Change", eas("0:ServerId", "Opaque/ID="), eas("0:Status", "1"))))))
+            client.markRead(loaded.messages.single().id)
+            server.takeRequest()
+            server.enqueue(response(sync("key4")))
+            client.loadMore(loaded, Folder.Inbox)
+            val next = EasWbxml.decode(server.takeRequest().body.readByteArray())
+            assertEquals("key3", next.child("0:Collections")!!.child("0:Collection")!!.value("0:SyncKey"))
+            server.enqueue(response(sync("key5", eas("0:Responses", eas("0:Change", eas("0:ServerId", "Opaque/ID="), eas("0:Status", "6"))))))
+            assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> { client.markRead(loaded.messages.single().id) }.failure)
+        }
+    }
+    @Test fun rejectsDevicePoliciesAndNeverRetriesSending() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = EasClient(credentials, "device", server.url("/eas"))
+            server.enqueue(MockResponse().setResponseCode(449))
+            assertEquals(MailFailure.DevicePolicy, assertFailsWith<MailProviderException> { client.loadFolders() }.failure)
+            server.takeRequest()
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> { client.send("to@example.com", "Subject", "Body", null) }.failure)
+            assertEquals(2, server.requestCount)
+        }
+    }
+    @Test fun rejectsInsecureOrCredentialBearingEndpoints() {
+        assertEquals("/Microsoft-Server-ActiveSync", easEndpoint("https://exchange.example.com").encodedPath)
+        for (url in listOf("http://exchange.example.com", "https://user:password@exchange.example.com", "https://exchange.example.com/?redirect=other")) {
+            assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> { easEndpoint(url) }.failure)
+        }
+    }
+}

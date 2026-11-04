@@ -1,0 +1,109 @@
+package it.maicol07.mmail.data
+
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import org.kxml2.wap.WbxmlParser
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
+
+internal data class EasElement(val tag: String, val text: String = "", val children: List<EasElement> = emptyList(), val opaque: ByteArray? = null) {
+    fun child(tag: String): EasElement? = children.find { it.tag == tag }
+    fun value(tag: String): String = child(tag)?.text ?: throw MailProviderException(MailFailure.InvalidResponse)
+}
+internal fun eas(tag: String, vararg children: EasElement): EasElement = EasElement(tag, children = children.toList())
+internal fun eas(tag: String, text: String): EasElement = EasElement(tag, text)
+
+/** MS-ASWBXML token tables; kXML handles decoding. */
+internal object EasWbxml {
+    private val tags = mapOf(
+        0 to mapOf(5 to "Sync", 6 to "Responses", 7 to "Add", 8 to "Change", 9 to "Delete", 10 to "Fetch", 11 to "SyncKey", 12 to "ClientId", 13 to "ServerId", 14 to "Status", 15 to "Collection", 16 to "Class", 18 to "CollectionId", 19 to "GetChanges", 20 to "MoreAvailable", 21 to "WindowSize", 22 to "Commands", 23 to "Options", 24 to "FilterType", 27 to "Conflict", 28 to "Collections", 29 to "ApplicationData", 30 to "DeletesAsMoves", 33 to "SoftDelete"),
+        2 to mapOf(5 to "Attachment", 6 to "Attachments", 15 to "DateReceived", 20 to "Subject", 21 to "Read", 22 to "To", 24 to "From", 58 to "Flag", 59 to "Status", 61 to "FlagType"),
+        5 to mapOf(5 to "MoveItems", 6 to "Move", 7 to "SrcMsgId", 8 to "SrcFldId", 9 to "DstFldId", 10 to "Response", 11 to "Status", 12 to "DstMsgId"),
+        7 to mapOf(7 to "DisplayName", 8 to "ServerId", 9 to "ParentId", 10 to "Type", 12 to "Status", 14 to "Changes", 15 to "Add", 16 to "Delete", 17 to "Update", 18 to "SyncKey", 22 to "FolderSync", 23 to "Count"),
+        17 to mapOf(5 to "BodyPreference", 6 to "Type", 7 to "TruncationSize", 8 to "AllOrNone", 10 to "Body", 11 to "Data", 12 to "EstimatedDataSize", 13 to "Truncated", 14 to "Attachments", 15 to "Attachment", 16 to "DisplayName", 17 to "FileReference", 18 to "Method", 19 to "ContentId", 20 to "ContentLocation", 21 to "IsInline", 24 to "Preview"),
+        20 to mapOf(5 to "ItemOperations", 6 to "Fetch", 7 to "Store", 8 to "Options", 11 to "Properties", 12 to "Data", 13 to "Status", 14 to "Response"),
+        21 to mapOf(5 to "SendMail", 6 to "SmartForward", 7 to "SmartReply", 8 to "SaveInSentItems", 9 to "ReplaceMime", 11 to "Source", 12 to "FolderId", 13 to "ItemId", 15 to "Mime", 16 to "ClientId", 17 to "Status"),
+    )
+    private fun table(page: Int): Array<String> = Array(59) { index -> "$page:${tags[page]?.get(index + 5) ?: "Unknown${index + 5}"}" }
+
+    fun encode(root: EasElement): ByteArray {
+        val output = ByteArrayOutputStream()
+        output.write(byteArrayOf(3, 1, 106, 0))
+        var currentPage = 0
+        fun length(size: Int) {
+            var shift = 28
+            while (shift > 0 && size ushr shift == 0) shift -= 7
+            while (shift >= 0) {
+                output.write((size ushr shift and 127) or if (shift > 0) 128 else 0)
+                shift -= 7
+            }
+        }
+        // kXML's serializer always uses a string table, which MS-ASWBXML forbids.
+        fun write(node: EasElement) {
+            val page = node.tag.substringBefore(':').toInt()
+            val name = node.tag.substringAfter(':')
+            val token = tags.getValue(page).entries.single { it.value == name }.key
+            if (page != currentPage) { output.write(0); output.write(page); currentPage = page }
+            val content = node.text.isNotEmpty() || node.opaque != null || node.children.isNotEmpty()
+            output.write(token or if (content) 64 else 0)
+            if (node.text.isNotEmpty()) {
+                if ('\u0000' in node.text) throw MailProviderException(MailFailure.InvalidResponse)
+                output.write(3); output.write(node.text.toByteArray(Charsets.UTF_8)); output.write(0)
+            }
+            node.opaque?.let { output.write(0xc3); length(it.size); output.write(it) }
+            node.children.forEach(::write)
+            if (content) output.write(1)
+        }
+        write(root)
+        return output.toByteArray()
+    }
+
+    fun decode(bytes: ByteArray): EasElement {
+        try {
+            // MS-ASWBXML requires this header and no string table; validate before kXML allocates it.
+            if (bytes.size < 4 || !bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(3, 1, 106, 0))) throw MailProviderException(MailFailure.InvalidResponse)
+            val input = bytes.inputStream()
+            val parser = object : WbxmlParser() {
+                override fun parseWapExtension(id: Int): Any {
+                    if (id != 0xc3) throw IOException("Unsupported WBXML extension")
+                    var size = 0L
+                    var count = 0
+                    do {
+                        val next = input.read()
+                        if (next < 0 || ++count > 4) throw IOException("Invalid WBXML length")
+                        size = (size shl 7) or (next and 127).toLong()
+                        if (next and 128 == 0) break
+                    } while (true)
+                    if (size > input.available()) throw IOException("Truncated WBXML data")
+                    return ByteArray(size.toInt()).also { if (it.isNotEmpty() && input.read(it) != it.size) throw IOException("Truncated WBXML data") }
+                }
+            }.apply {
+                for (page in 0..24) setTagTable(page, table(page))
+                setInput(input, "UTF-8")
+            }
+            var elements = 0
+            fun read(depth: Int): EasElement {
+                if (depth > 64 || ++elements > 100_000) throw MailProviderException(MailFailure.InvalidResponse)
+                val tag = parser.name
+                val children = mutableListOf<EasElement>()
+                val text = StringBuilder()
+                while (true) {
+                    when (parser.nextToken()) {
+                        XmlPullParser.START_TAG -> children.add(read(depth + 1))
+                        XmlPullParser.TEXT -> text.append(parser.text)
+                        WbxmlParser.WAP_EXTENSION -> text.append((parser.wapExtensionData as ByteArray).toString(Charsets.UTF_8))
+                        XmlPullParser.END_TAG -> return EasElement(tag, text.toString(), children)
+                        XmlPullParser.END_DOCUMENT -> throw MailProviderException(MailFailure.InvalidResponse)
+                    }
+                }
+            }
+            if (parser.nextTag() != XmlPullParser.START_TAG) throw MailProviderException(MailFailure.InvalidResponse)
+            val root = read(0)
+            if (parser.next() != XmlPullParser.END_DOCUMENT) throw MailProviderException(MailFailure.InvalidResponse)
+            return root
+        } catch (exception: IOException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
+        catch (exception: XmlPullParserException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
+        // kXML also reports malformed binary tokens with unchecked parser exceptions.
+        catch (exception: RuntimeException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
+    }
+}

@@ -10,6 +10,7 @@ import it.maicol07.mmail.data.OutlookProvider
 import it.maicol07.mmail.data.CombinedMailProvider
 import it.maicol07.mmail.data.ProviderRegistry
 import it.maicol07.mmail.data.GoogleProvider
+import it.maicol07.mmail.data.EasProvider
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,7 +21,7 @@ class MainActivity : ComponentActivity() {
             val preferences = applicationContext.getSharedPreferences("mail_provider", MODE_PRIVATE)
             val outlook = OutlookProvider(this, BuildConfig.OUTLOOK_CLIENT_ID, BuildConfig.OUTLOOK_SIGNATURE_HASH)
             val google = GoogleProvider(this)
-            CombinedMailProvider(ProviderRegistry(listOf(outlook, google)),
+            CombinedMailProvider(ProviderRegistry(listOf(outlook, google, EasProvider(applicationContext))),
                 savedAccount = { preferences.getString("selected", null) },
                 saveAccount = { preferences.edit().putString("selected", it).apply() })
         }.also { session.provider = it }
