@@ -28,7 +28,7 @@ Android-only email client built with Kotlin 2.5.0, Compose Multiplatform 1.13.0,
 Use Android Studio's bundled JDK. Android SDK 37.2, target 37, minimum 26. Local configuration belongs in `local.properties`, excluded from Git.
 
 ```powershell
-.\gradlew.bat :sharedUI:testAndroidHostTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
+.\gradlew.bat :sharedUI:verifySqlDelightMigration :sharedUI:testAndroidHostTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 ```
 
 Run UI tests on a device or emulator with `:androidApp:connectedDebugAndroidTest`.
