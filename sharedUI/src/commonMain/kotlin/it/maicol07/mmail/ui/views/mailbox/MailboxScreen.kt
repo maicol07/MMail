@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
 import it.maicol07.mmail.data.*
@@ -26,7 +27,10 @@ import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null) {
+fun MailboxScreen(
+    viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null,
+    openRequest: MessageTarget? = null, onOpenRequestHandled: () -> Unit = {},
+) {
     val provider = viewModel.provider
     val state by viewModel.uiState.collectAsState()
     val mailbox = state.mailbox
@@ -56,6 +60,22 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
         if (!busy && failure == null && folder != Folder.Starred && folder !in mailbox.loadedFolders && mailbox.folders.any { it.folder == folder }) {
             perform { viewModel.loadFolder(folder) }
         }
+    }
+    LaunchedEffect(openRequest) {
+        val target = openRequest ?: return@LaunchedEffect
+        onOpenRequestHandled()
+        folderId = Folder.Inbox.id
+        filter = MailFilter.All
+        query = ""
+        perform { viewModel.openMessage(target.messageId)?.let { selectedId = it } }
+    }
+    // Background sync may have changed the server while the app was away; the first resume is covered by startup.
+    var resumedOnce by remember { mutableStateOf(false) }
+    val signedIn by rememberUpdatedState(account != null)
+    LifecycleResumeEffect(Unit) {
+        if (resumedOnce && signedIn) perform { viewModel.syncChanges() }
+        resumedOnce = true
+        onPauseOrDispose {}
     }
     val listScrollState = rememberLazyListState()
     LaunchedEffect(folder, filter, query) { listScrollState.scrollToItem(0) }

@@ -1,6 +1,7 @@
 package it.maicol07.mmail.data
 
 import android.app.Activity
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.microsoft.identity.client.AcquireTokenParameters
@@ -27,13 +28,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Works from any context; interactive sign-in needs an Activity attached through [attachActivity]. */
 class OutlookProvider(
-    activity: Activity,
+    context: Context,
     private val clientId: String,
     private val signatureHash: String,
-) : NativeAttachmentProvider(activity) {
-    private val context = activity.applicationContext
-    private var activityReference = WeakReference(activity)
+) : NativeAttachmentProvider(context) {
+    private val context = context.applicationContext
+    private var activityReference = WeakReference<Activity>(null)
     fun attachActivity(activity: Activity) { activityReference = WeakReference(activity) }
     override val kind = ProviderKind.Outlook
     private var knownAccounts: List<IAccount> = emptyList()

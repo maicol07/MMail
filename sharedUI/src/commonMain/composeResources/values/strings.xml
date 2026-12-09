@@ -121,4 +121,9 @@
     <string name="attachment_share_file">Share %1$s</string>
     <string name="switch_to_account">Switch to %1$s</string>
     <string name="from">From</string>
+    <string name="mark_read_action">Mark as read</string>
+    <plurals name="new_messages">
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
+    </plurals>
 </resources>

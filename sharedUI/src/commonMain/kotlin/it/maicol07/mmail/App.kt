@@ -20,7 +20,17 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.dsl.koinApplication
 
 @Composable
-fun App(provider: MailProvider, cache: MailboxCache, renderingPreferences: RenderingPreferences = rememberRenderingPreferences()) {
+fun App(
+    provider: MailProvider,
+    cache: MailboxCache,
+    renderingPreferences: RenderingPreferences = rememberRenderingPreferences(),
+    /** A message to open, such as a tapped notification; consumed through [onOpenRequestHandled]. */
+    openRequest: MessageTarget? = null,
+    onOpenRequestHandled: () -> Unit = {},
+    /** Called with the restored or changed account list, never with the transient empty list during startup. */
+    onAccountsChanged: (List<MailAccount>) -> Unit = {},
+    onSignedOut: (accountId: String, remaining: List<MailAccount>) -> Unit = { _, _ -> },
+) {
     val container = remember(provider, cache) { koinApplication { modules(appModule(provider, cache)) } }
     DisposableEffect(container) { onDispose { container.close() } }
     KoinIsolatedContext(container) {
@@ -37,6 +47,17 @@ fun App(provider: MailProvider, cache: MailboxCache, renderingPreferences: Rende
             val current = state.accounts.map { it.id }.toSet()
             (knownAccounts - current).forEach { savedScreens.removeState(it) }
             knownAccounts = current
+        }
+        LaunchedEffect(state.accounts, state.busy) { if (!state.busy) onAccountsChanged(state.accounts) }
+        // Switch accounts first; the mailbox screen of the target account opens the message.
+        LaunchedEffect(openRequest, state.accountId, state.busy) {
+            val target = openRequest ?: return@LaunchedEffect
+            if (state.busy || state.accountId == target.accountId) return@LaunchedEffect
+            if (state.accounts.none { it.id == target.accountId }) onOpenRequestHandled()
+            else viewModel.perform {
+                try { viewModel.selectAccount(target.accountId) }
+                finally { if (viewModel.uiState.value.accountId != target.accountId) onOpenRequestHandled() }
+            }
         }
         LaunchedEffect(state.accountId, state.busy) {
             if (state.accountId == null && !state.busy) {
@@ -62,7 +83,8 @@ fun App(provider: MailProvider, cache: MailboxCache, renderingPreferences: Rende
                         entry(Destination.Mailbox) {
                             savedScreens.SaveableStateProvider(state.accountId ?: "signed-out") {
                                 MailboxScreen(viewModel, renderingPreferences, onSettings = { backStack.add(Destination.Settings) },
-                                    onAddAccount = if (registry.providers.isEmpty()) null else { { addingAccount = true } })
+                                    onAddAccount = if (registry.providers.isEmpty()) null else { { addingAccount = true } },
+                                    openRequest = openRequest?.takeIf { it.accountId == state.accountId }, onOpenRequestHandled = onOpenRequestHandled)
                             }
                         }
                         for (destination in Destination.entries.filter { it != Destination.Mailbox }) {
@@ -72,7 +94,13 @@ fun App(provider: MailProvider, cache: MailboxCache, renderingPreferences: Rende
                                     onBack = { if (backStack.size > 1) backStack.removeLast() },
                                     onAccount = { id -> viewModel.perform { viewModel.selectAccount(id) } },
                                     onAddAccount = { addingAccount = true },
-                                    onSignOut = { viewModel.performExclusive { viewModel.signOut() } })
+                                    onSignOut = {
+                                        viewModel.performExclusive {
+                                            val removed = viewModel.uiState.value.accountId
+                                            viewModel.signOut()
+                                            removed?.let { onSignedOut(it, viewModel.uiState.value.accounts) }
+                                        }
+                                    })
                             }
                         }
                     },

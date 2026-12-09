@@ -1,6 +1,7 @@
 package it.maicol07.mmail.data
 
 import android.accounts.Account
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -25,9 +26,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class GoogleProvider(activity: ComponentActivity) : NativeAttachmentProvider(activity) {
-    private val context = activity.applicationContext
-    private var activityReference = WeakReference(activity)
+/** Works from any context; interactive authorization needs an Activity attached through [attachActivity]. */
+class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
+    private val context = context.applicationContext
+    private var activityReference = WeakReference<ComponentActivity>(null)
     private var launcher: ActivityResultLauncher<IntentSenderRequest>? = null
     private var pending: CancellableContinuation<AuthorizationResult>? = null
     private val preferences = context.getSharedPreferences("google_accounts", 0)

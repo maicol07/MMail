@@ -10,6 +10,7 @@ msal = "8.7.1"
 okhttp = "5.5.1"
 koin = "4.2.2"
 lifecycle = "2.11.0"
+work = "2.12.0"
 navigation3 = "1.2.0"
 androidx-navigation3 = "1.2.2"
 serialization = "1.13.0"
@@ -48,6 +49,8 @@ compose-webview = { module = "io.github.kevinnzou:compose-webview", version.ref 
 koin-compose = { module = "io.insert-koin:koin-compose", version.ref = "koin" }
 koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", version.ref = "koin" }
 lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "androidx-navigation3" }
 navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }

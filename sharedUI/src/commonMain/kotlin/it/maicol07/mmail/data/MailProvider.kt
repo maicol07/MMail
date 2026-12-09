@@ -35,6 +35,9 @@ enum class ProviderKind { Outlook, Google, ExchangeActiveSync }
 
 data class MailAccount(val id: String, val address: String, val provider: ProviderKind)
 
+/** A message addressed by its provider-qualified account ID, e.g. from a notification. */
+data class MessageTarget(val accountId: String, val messageId: String)
+
 class EasCredentials(val server: String, val username: String, val password: String, val address: String)
 
 /** Account discovery and authentication belong to the provider, never to the mailbox UI. */

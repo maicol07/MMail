@@ -111,9 +111,12 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         if (state.account != null && (!shown || mailbox.loadedFolders.isEmpty())) refresh()
     }
 
+    /** Applies server changes to loaded folders without enumerating folders again. */
+    suspend fun syncChanges() { mailbox = provider.sync(mailbox).copy(folders = mailbox.folders) }
+
     suspend fun refresh(folder: Folder = Folder.Inbox) {
         // Publish changes before enumerating folders; mailbox navigation remains available.
-        mailbox = provider.sync(mailbox).copy(folders = mailbox.folders)
+        syncChanges()
         mailbox = mailbox.copy(folders = provider.loadFolders())
         if (folder != Folder.Starred && folder in mailbox.folders.map { it.folder }) mailbox = provider.loadFolder(mailbox, folder)
     }
@@ -123,6 +126,12 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val full = if (message.hasAttachments) message.copy(attachments = provider.loadAttachments(message)) else message
         mailbox = mailbox.copy(messages = mailbox.messages.map { if (it.id == full.id) full else it })
         return full
+    }
+
+    /** Opens a message of the active account by ID, syncing once if background sync found it first; null if it is gone. */
+    suspend fun openMessage(id: String): String? {
+        val mail = mailbox.messages.find { it.id == id } ?: run { syncChanges(); mailbox.messages.find { it.id == id } } ?: return null
+        return openMessage(mail).id
     }
 
     suspend fun toggleStar(id: String) {

@@ -1,44 +1,75 @@
 package it.maicol07.mmail
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import it.maicol07.mmail.data.OutlookProvider
 import it.maicol07.mmail.data.CombinedMailProvider
-import it.maicol07.mmail.data.ProviderRegistry
 import it.maicol07.mmail.data.GoogleProvider
-import it.maicol07.mmail.data.EasProvider
-import it.maicol07.mmail.data.MailboxCache
-import it.maicol07.mmail.data.mailboxCache
+import it.maicol07.mmail.data.MailNotifications
+import it.maicol07.mmail.data.MessageTarget
 
 class MainActivity : ComponentActivity() {
+    private lateinit var session: MailSession
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val session = ViewModelProvider(this)[MailSession::class.java]
-        val provider = session.provider ?: run {
-            val preferences = applicationContext.getSharedPreferences("mail_provider", MODE_PRIVATE)
-            val outlook = OutlookProvider(this, BuildConfig.OUTLOOK_CLIENT_ID, BuildConfig.OUTLOOK_SIGNATURE_HASH)
-            val google = GoogleProvider(this)
-            CombinedMailProvider(ProviderRegistry(listOf(outlook, google, EasProvider(applicationContext))),
-                savedAccount = { preferences.getString("selected", null) },
-                saveAccount = { preferences.edit().putString("selected", it).apply() })
-        }.also { session.provider = it }
-        val cache = session.cache ?: mailboxCache(this, "mailbox.db").also { session.cache = it }
+        session = ViewModelProvider(this)[MailSession::class.java]
+        val provider = session.provider ?: MailServices.provider(this) { MailServices.saveSelectedAccount(this, it) }.also { session.provider = it }
+        val cache = MailServices.cache(this)
         provider.registry.providers.forEach {
             when (it) {
                 is OutlookProvider -> it.attachActivity(this)
                 is GoogleProvider -> it.attachActivity(this)
             }
         }
-        setContent { App(provider, cache) }
+        if (savedInstanceState == null) session.openRequest = MailNotifications.target(intent)
+        setContent {
+            App(provider, cache, openRequest = session.openRequest, onOpenRequestHandled = { session.openRequest = null },
+                onAccountsChanged = { accounts ->
+                    if (accounts.isNotEmpty()) {
+                        MailServices.scheduleSync(this)
+                        requestNotificationPermission()
+                    }
+                },
+                onSignedOut = { accountId, remaining ->
+                    MailServices.notifications(this).remove(accountId)
+                    if (remaining.isEmpty()) MailServices.cancelSync(this)
+                })
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        MailNotifications.target(intent)?.let { session.openRequest = it }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && !session.notificationPermissionRequested &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            session.notificationPermissionRequested = true
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }
 
 class MailSession : ViewModel() {
     var provider: CombinedMailProvider? = null
-    var cache: MailboxCache? = null
+    var openRequest by mutableStateOf<MessageTarget?>(null)
+    /** Asks at most once per session; Android stops showing the dialog after repeated denials. */
+    var notificationPermissionRequested = false
 }
