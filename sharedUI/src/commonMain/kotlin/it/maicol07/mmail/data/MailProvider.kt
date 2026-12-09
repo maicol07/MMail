@@ -6,6 +6,11 @@ interface MailProvider {
     suspend fun signIn(): String
     suspend fun signOut()
     suspend fun loadMailbox(): MailboxState
+    /**
+     * Applies server changes since [mailbox]'s sync cursors to its loaded folders; an empty mailbox loads from scratch.
+     * Expired cursors resynchronize only the affected folder or mailbox.
+     */
+    suspend fun sync(mailbox: MailboxState): MailboxState
     suspend fun loadFolders(): List<AccountFolder> = emptyList()
     suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = loadMore(mailbox, folder)
     suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState

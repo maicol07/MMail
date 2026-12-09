@@ -79,4 +79,27 @@ class MailboxTest {
         assertFalse(isValidRecipient("a@example.com,b@example.com"))
         assertFalse(isValidRecipient("a b@example.com"))
     }
+
+    @Test
+    fun changesKeepOpenedContentAndRemoveOnlyMatchingMessages() {
+        val opened = Mail("a", "S", "s@example.com", "Old", "Full", htmlBody = "<p>Full</p>", unread = true)
+        val mailbox = MailboxState(listOf(opened, Mail("b", "S", "s@example.com", "B", "B")))
+        val changed = mailbox.withChanges(listOf(opened.copy(subject = "New", body = "Preview", htmlBody = null, unread = false),
+            Mail("c", "S", "s@example.com", "C", "C"))) { it.id == "b" }
+        assertEquals(listOf("a", "c"), changed.messages.map { it.id })
+        assertEquals(Mail("a", "S", "s@example.com", "New", "Full", htmlBody = "<p>Full</p>"), changed.messages.first())
+    }
+
+    @Test
+    fun newInboxMailIgnoresKnownReadOlderAndOtherFolderMessages() {
+        val previous = MailboxState(listOf(Mail("old", "S", "s@example.com", "S", "B", unread = true, receivedAt = 10)))
+        val current = previous.copy(messages = previous.messages + listOf(
+            Mail("new", "S", "s@example.com", "S", "B", unread = true, receivedAt = 20),
+            Mail("label", "S", "s@example.com", "S", "B", Folder.Archive, unread = true, labels = setOf(Folder.Inbox), receivedAt = 30),
+            Mail("read", "S", "s@example.com", "S", "B", receivedAt = 40),
+            Mail("sent", "S", "s@example.com", "S", "B", Folder.Sent, unread = true, receivedAt = 50),
+            Mail("older", "S", "s@example.com", "S", "B", unread = true, receivedAt = 5),
+        ))
+        assertEquals(listOf("label", "new"), current.newInboxMail(previous).map { it.id })
+    }
 }

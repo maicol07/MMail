@@ -23,6 +23,8 @@ class MailboxCacheTest {
         folders = listOf(AccountFolder(Folder.Inbox, "Inbox", unreadCount = 3), AccountFolder(Folder("Custom/ID"), "Custom", Folder.Inbox)),
         loadedFolders = setOf(Folder.Inbox, Folder("Custom/ID")),
         unavailableFolders = setOf(Folder.Archive),
+        syncCursors = mapOf(Folder.Inbox to "delta", Folder.Sent to "sent-delta"),
+        mailboxSyncCursor = "history",
     )
 
     @Test fun roundTripsTheWholeMailboxWithCaseSensitiveIds() = runTest {

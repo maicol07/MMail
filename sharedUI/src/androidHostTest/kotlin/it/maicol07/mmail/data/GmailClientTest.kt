@@ -72,6 +72,45 @@ class GmailClientTest {
         }
     }
 
+    @Test fun historySyncRefetchesChangedMessagesRemovesDeletedOnesAndReloadsWhenExpired() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/"))
+            val known = client.decode(message()).copy(htmlBody = "<p>Opened</p>")
+            val state = MailboxState(listOf(known, known.copy(id = "deleted")), loadedFolders = setOf(Folder.Inbox), mailboxSyncCursor = "100")
+            server.dispatcher = object : Dispatcher() {
+                private val queued = ArrayDeque(listOf(
+                    """{"history":[{"id":"101","labelsRemoved":[{"message":{"id":"Opaque/ID="},"labelIds":["UNREAD"]}]},{"id":"102","messagesDeleted":[{"message":{"id":"deleted"}}]}],"historyId":"102","nextPageToken":"p2"}""",
+                    """{"history":[{"id":"103","messagesAdded":[{"message":{"id":"gone"}}]}],"historyId":"103"}"""))
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.requestUrl!!.encodedPath.endsWith("/history") -> MockResponse().setBody(queued.removeFirst())
+                    request.requestUrl!!.encodedPath.endsWith("/gone") -> MockResponse().setResponseCode(404)
+                    else -> MockResponse().setBody(message().put("labelIds", org.json.JSONArray(listOf("INBOX"))).toString())
+                }
+            }
+            val synced = client.sync(state)
+            assertEquals(listOf("Opaque/ID="), synced.messages.map { it.id })
+            assertFalse(synced.messages.single().unread)
+            assertEquals("<p>Opened</p>", synced.messages.single().htmlBody)
+            assertEquals("103", synced.mailboxSyncCursor)
+            val history = server.takeRequest().requestUrl!!
+            assertEquals("100", history.queryParameter("startHistoryId"))
+            assertEquals("p2", server.takeRequest().requestUrl!!.queryParameter("pageToken"))
+
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.requestUrl!!.encodedPath.endsWith("/history") -> MockResponse().setResponseCode(404)
+                    request.requestUrl!!.encodedPath.endsWith("/profile") -> MockResponse().setBody("""{"emailAddress":"me@example.com","historyId":"500"}""")
+                    else -> MockResponse().setBody("""{}""")
+                }
+            }
+            val reloaded = client.sync(synced)
+            assertEquals("500", reloaded.mailboxSyncCursor)
+            assertTrue(reloaded.messages.isEmpty())
+            assertEquals(setOf(Folder.Inbox), reloaded.loadedFolders)
+        }
+    }
+
     @Test fun searchCombinesTermsWithTheFolderAndPagesWithItsToken() = runBlocking {
         MockWebServer().use { server ->
             server.start()
@@ -241,6 +280,7 @@ class GmailClientTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val id = request.requestUrl!!.pathSegments.last()
+                    if (id == "profile") return MockResponse().setBody("""{"historyId":"42"}""")
                     if (id == "messages") return MockResponse().setBody(JSONObject().put("messages", org.json.JSONArray(
                         (0 until 8).map { JSONObject().put("id", "message$it") })).toString())
                     val count = active.incrementAndGet()
@@ -257,7 +297,8 @@ class GmailClientTest {
             assertEquals(8, state.messages.size)
             assertEquals(6, peak.get())
             assertEquals(setOf(Folder.Inbox), state.loadedFolders)
-            assertEquals(9, server.requestCount)
+            assertEquals("42", state.mailboxSyncCursor)
+            assertEquals(10, server.requestCount)
         }
     }
 }

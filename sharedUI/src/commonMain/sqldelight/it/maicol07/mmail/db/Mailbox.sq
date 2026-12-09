@@ -18,7 +18,15 @@ CREATE TABLE folder_state (
     next_page TEXT,
     loaded INTEGER AS kotlin.Boolean NOT NULL,
     unavailable INTEGER AS kotlin.Boolean NOT NULL,
+    -- Provider change cursor (Graph delta link, EAS sync key).
+    sync_cursor TEXT,
     PRIMARY KEY (account_id, folder_id)
+);
+
+-- Mailbox-wide state, such as Gmail's history ID.
+CREATE TABLE account_state (
+    account_id TEXT NOT NULL PRIMARY KEY,
+    sync_cursor TEXT
 );
 
 CREATE TABLE message (
@@ -65,6 +73,12 @@ INSERT INTO account_folder VALUES ?;
 insertFolderState:
 INSERT INTO folder_state VALUES ?;
 
+insertAccountState:
+INSERT INTO account_state VALUES ?;
+
+accountState:
+SELECT sync_cursor FROM account_state WHERE account_id = ?;
+
 insertMessage:
 INSERT INTO message VALUES ?;
 
@@ -94,6 +108,9 @@ DELETE FROM account_folder WHERE account_id = ?;
 
 deleteFolderStates:
 DELETE FROM folder_state WHERE account_id = ?;
+
+deleteAccountState:
+DELETE FROM account_state WHERE account_id = ?;
 
 deleteMessages:
 DELETE FROM message WHERE account_id = ?;

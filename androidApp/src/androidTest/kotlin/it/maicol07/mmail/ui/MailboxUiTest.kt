@@ -289,6 +289,7 @@ internal class TestMailProvider : MailProvider {
         mailboxLoads++
         return mailbox
     }
+    override suspend fun sync(mailbox: MailboxState): MailboxState = loadMailbox()
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState {
         pagesLoaded++
         nextPageGate?.await()

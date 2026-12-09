@@ -60,8 +60,51 @@ internal class GmailClient(
         result + AccountFolder(Folder.Archive, "Archive")
     }
 
+    /** Reads the history ID before listing so changes made during the listing are replayed by the next sync. */
     suspend fun loadMailbox(): MailboxState {
-        return page(MailboxState(), Folder.Inbox, null)
+        val history = json { request("GET", listOf("profile")).getString("historyId") }
+        return page(MailboxState(mailboxSyncCursor = history), Folder.Inbox, null)
+    }
+
+    /** Replays mailbox history and refetches every changed message; an expired history ID reloads the Inbox. */
+    suspend fun sync(state: MailboxState): MailboxState = json {
+        val start = state.mailboxSyncCursor ?: return@json loadMailbox()
+        val changed = linkedSetOf<String>()
+        val deleted = mutableSetOf<String>()
+        var cursor: String? = null
+        var latest = start
+        try {
+            do {
+                val page = request("GET", listOf("history"), mapOf("startHistoryId" to start, "maxResults" to "500") + listOfNotNull(cursor?.let { "pageToken" to it }))
+                val records = page.optJSONArray("history") ?: JSONArray()
+                for (i in 0 until records.length()) {
+                    val record = records.getJSONObject(i)
+                    for (key in listOf("messagesAdded", "labelsAdded", "labelsRemoved", "messagesDeleted")) {
+                        val entries = record.optJSONArray(key) ?: continue
+                        for (j in 0 until entries.length()) {
+                            val id = entries.getJSONObject(j).getJSONObject("message").getString("id")
+                            if (key == "messagesDeleted") { deleted.add(id); changed.remove(id) } else if (id !in deleted) changed.add(id)
+                        }
+                    }
+                }
+                latest = page.getString("historyId")
+                val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+                if (next != null && next == cursor) throw MailProviderException(MailFailure.InvalidResponse)
+                cursor = next
+            } while (cursor != null)
+        } catch (exception: MailProviderException) {
+            if ((exception.cause as? MailHttpException)?.statusCode != 404) throw exception
+            return@json loadMailbox()
+        }
+        val updates = coroutineScope {
+            changed.map { id -> async {
+                try { metadata(id).also { if (it.getString("id") != id) throw MailProviderException(MailFailure.InvalidResponse) } }
+                // Deleted after the change was recorded.
+                catch (exception: MailProviderException) { if ((exception.cause as? MailHttpException)?.statusCode == 404) null else throw exception }
+            } }.awaitAll()
+        }
+        val gone = deleted + changed.filterIndexed { index, _ -> updates[index] == null }
+        state.withChanges(updates.filterNotNull().map(::decode)) { it.id in gone }.copy(mailboxSyncCursor = latest)
     }
     suspend fun loadFolder(state: MailboxState, folder: Folder): MailboxState =
         if (folder == Folder.Starred || folder in state.loadedFolders) state else page(state, folder, null)

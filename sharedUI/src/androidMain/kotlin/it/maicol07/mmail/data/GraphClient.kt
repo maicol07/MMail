@@ -31,9 +31,66 @@ internal class GraphClient(
             }
     }
 
+    /** Applies each loaded folder's delta; folders without a delta link start one covering their loaded messages. */
+    suspend fun sync(mailbox: MailboxState): MailboxState {
+        if (mailbox.loadedFolders.isEmpty()) return loadMailbox()
+        val changes = coroutineScope { (mailbox.loadedFolders - Folder.Starred).map { folder -> async { folderChanges(mailbox, folder) } }.awaitAll() }
+        return changes.fold(mailbox) { state, apply -> apply(state) }
+    }
+
+    /** Fetches one folder's changes; the returned function applies them so parallel folders merge in a fixed order. */
+    private suspend fun folderChanges(mailbox: MailboxState, folder: Folder): (MailboxState) -> MailboxState {
+        val cursor = mailbox.syncCursors[folder]
+        // ponytail: the delta covers messages received since the oldest one loaded at its start; later "load more" pages are not tracked until a resync.
+        val since = mailbox.messages.filter { it.folder == folder }.mapNotNull { it.receivedAt }.minOrNull()
+        val start = messages(folder, "messages/delta").apply {
+            since?.let { addQueryParameter("\$filter", "receivedDateTime ge ${java.time.Instant.ofEpochMilli(it)}") }
+        }.build()
+        val upserts = mutableListOf<Mail>()
+        val removed = mutableSetOf<String>()
+        var url = if (cursor == null) start else link(cursor)
+        val visited = mutableSetOf<String>()
+        try {
+            while (true) {
+                if (!visited.add(url.toString())) throw MailProviderException(MailFailure.InvalidResponse)
+                val page = request("GET", url)
+                val values = page.getJSONArray("value")
+                for (index in 0 until values.length()) {
+                    val value = values.getJSONObject(index)
+                    if (value.has("@removed")) removed.add(value.getString("id"))
+                    else upserts.add(decodeMail(value, folder, value.getString("bodyPreview")))
+                }
+                if (!page.isNull("@odata.deltaLink")) {
+                    val delta = page.getString("@odata.deltaLink")
+                    link(delta)
+                    return { state ->
+                        // A baseline lists every message in range, so loaded ones it omits no longer exist in this folder.
+                        val listed = upserts.mapTo(HashSet()) { it.id }
+                        state.withChanges(upserts) { mail ->
+                            mail.folder == folder && (mail.id in removed || cursor == null && mail.id !in listed && (since == null || (mail.receivedAt ?: Long.MIN_VALUE) >= since))
+                        }.copy(syncCursors = state.syncCursors + (folder to delta))
+                    }
+                }
+                url = link(page.getString("@odata.nextLink"))
+            }
+        } catch (exception: JSONException) {
+            throw MailProviderException(MailFailure.InvalidResponse, exception)
+        } catch (exception: MailProviderException) {
+            if ((exception.cause as? MailHttpException)?.statusCode != 410) throw exception
+            // An expired delta token resynchronizes this folder from its first page.
+            val (page, next) = fetchPage(folder, messagePage(folder))
+            return { state ->
+                state.withChanges(page) { it.folder == folder }.copy(
+                    nextPages = (state.nextPages - folder).let { if (next == null) it else it + (folder to next) },
+                    syncCursors = state.syncCursors - folder,
+                )
+            }
+        }
+    }
+
     private fun folderUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/mailFolders").addPathSegment(id).build()
 
-    private fun messages(folder: Folder): HttpUrl.Builder = folderUrl(folder.graphName).newBuilder().addPathSegment("messages")
+    private fun messages(folder: Folder, path: String = "messages"): HttpUrl.Builder = folderUrl(folder.graphName).newBuilder().addPathSegments(path)
         .addQueryParameter("\$select", "id,from,toRecipients,subject,bodyPreview,receivedDateTime,isRead,flag,hasAttachments,webLink")
 
     private fun messagePage(folder: Folder): HttpUrl = messages(folder)
@@ -237,7 +294,7 @@ internal class GraphClient(
             !url.encodedPath.startsWith(baseUrl.encodedPath) || url.username.isNotEmpty() || url.password.isNotEmpty()) {
             throw MailProviderException(MailFailure.InvalidResponse)
         }
-        return Request.Builder().url(url).header("Authorization", "Bearer ${token()}").header("Prefer", "IdType=\"ImmutableId\"")
+        return Request.Builder().url(url).header("Authorization", "Bearer ${token()}").header("Prefer", if (url.encodedPath.endsWith("/delta")) "IdType=\"ImmutableId\", odata.maxpagesize=100" else "IdType=\"ImmutableId\"")
             .method(method, body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
     }
 }

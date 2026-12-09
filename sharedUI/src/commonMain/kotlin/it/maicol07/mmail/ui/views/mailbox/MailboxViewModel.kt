@@ -112,8 +112,8 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
     }
 
     suspend fun refresh(folder: Folder = Folder.Inbox) {
-        // Publish summaries before enumerating folders; mailbox navigation remains available.
-        mailbox = provider.loadMailbox().copy(folders = mailbox.folders)
+        // Publish changes before enumerating folders; mailbox navigation remains available.
+        mailbox = provider.sync(mailbox).copy(folders = mailbox.folders)
         mailbox = mailbox.copy(folders = provider.loadFolders())
         if (folder != Folder.Starred && folder in mailbox.folders.map { it.folder }) mailbox = provider.loadFolder(mailbox, folder)
     }

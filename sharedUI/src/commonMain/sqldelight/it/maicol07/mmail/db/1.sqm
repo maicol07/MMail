@@ -1,0 +1,6 @@
+ALTER TABLE folder_state ADD COLUMN sync_cursor TEXT;
+
+CREATE TABLE account_state (
+    account_id TEXT NOT NULL PRIMARY KEY,
+    sync_cursor TEXT
+);

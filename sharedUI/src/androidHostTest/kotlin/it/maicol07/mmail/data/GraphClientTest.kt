@@ -4,6 +4,7 @@ import java.util.concurrent.TimeUnit
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.test.assertNull
@@ -143,6 +144,49 @@ class GraphClientTest {
         val json = JSONObject().put("value", org.json.JSONArray().put(message))
         if (next != null) json.put("@odata.nextLink", next)
         return MockResponse().setBody(json.toString())
+    }
+
+    @Test fun deltaStartsFromLoadedMessagesThenAppliesChangesAndResyncsWhenExpired() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GraphClient({ "token" }, server.url("/v1.0/"))
+            val kept = decodeMail(message(), Folder.Inbox, "Opened body")
+            val stale = kept.copy(id = "stale", receivedAt = kept.receivedAt!! + 1)
+            val elsewhere = kept.copy(id = "archived", folder = Folder.Archive)
+            val loaded = MailboxState(listOf(kept, stale, elsewhere), loadedFolders = setOf(Folder.Inbox))
+            val deltaLink = server.url("/v1.0/me/mailFolders/inbox/messages/delta?\$deltatoken=1").toString()
+            server.enqueue(MockResponse().setBody(JSONObject().put("value", org.json.JSONArray().put(message().put("isRead", true)))
+                .put("@odata.nextLink", server.url("/v1.0/me/mailFolders/inbox/messages/delta?\$skiptoken=2").toString()).toString()))
+            server.enqueue(MockResponse().setBody(JSONObject().put("value", org.json.JSONArray()).put("@odata.deltaLink", deltaLink).toString()))
+            val baseline = client.sync(loaded)
+            val first = server.takeRequest()
+            assertEquals("/v1.0/me/mailFolders/inbox/messages/delta", first.requestUrl!!.encodedPath)
+            assertEquals("receivedDateTime ge 2026-10-24T10:00:00Z", first.requestUrl!!.queryParameter("\$filter"))
+            assertTrue(first.getHeader("Prefer")!!.contains("odata.maxpagesize=100"))
+            server.takeRequest()
+            // The baseline omitted "stale", so it is gone; other folders and opened content are untouched.
+            assertEquals(listOf("immutable/id=", "archived"), baseline.messages.map { it.id })
+            assertEquals("Opened body", baseline.messages.first().body)
+            assertFalse(baseline.messages.first().unread)
+            assertEquals(mapOf(Folder.Inbox to deltaLink), baseline.syncCursors)
+
+            server.enqueue(MockResponse().setBody(JSONObject().put("value", org.json.JSONArray()
+                .put(JSONObject().put("id", "immutable/id=").put("@removed", JSONObject().put("reason", "deleted")))
+                .put(message().put("id", "new"))).put("@odata.deltaLink", "${deltaLink}2").toString()))
+            val changed = client.sync(baseline)
+            assertEquals(deltaLink, server.takeRequest().requestUrl.toString())
+            assertEquals(listOf("archived", "new"), changed.messages.map { it.id })
+            assertEquals("${deltaLink}2", changed.syncCursors[Folder.Inbox])
+
+            server.enqueue(MockResponse().setResponseCode(410))
+            server.enqueue(page(message().put("id", "fresh"), "next-page"))
+            val resynced = client.sync(changed)
+            server.takeRequest()
+            assertEquals("receivedDateTime desc", server.takeRequest().requestUrl!!.queryParameter("\$orderby"))
+            assertEquals(listOf("archived", "fresh"), resynced.messages.map { it.id })
+            assertNull(resynced.syncCursors[Folder.Inbox])
+            assertEquals("next-page", resynced.nextPages[Folder.Inbox])
+        }
     }
 
     @Test fun searchesTheFolderWithQuotedKqlAndPagesWithoutChangingFolderCursors() = runBlocking {

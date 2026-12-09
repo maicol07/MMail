@@ -58,6 +58,7 @@ class EasProvider(context: Context) : NativeAttachmentProvider(context) {
     }
     override suspend fun photo(address: String?): ByteArray? = null
     override suspend fun loadMailbox(): MailboxState = current.loadMailbox()
+    override suspend fun sync(mailbox: MailboxState): MailboxState = current.sync(mailbox)
     override suspend fun loadFolders(): List<AccountFolder> = current.loadFolders()
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = current.loadFolder(mailbox, folder)
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = current.loadMore(mailbox, folder)

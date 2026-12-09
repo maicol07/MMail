@@ -182,6 +182,7 @@ class OutlookProvider(
             throw exception
         }
     }
+    override suspend fun sync(mailbox: MailboxState): MailboxState = graph.sync(mailbox)
     override suspend fun markRead(id: String) = graph.markRead(id)
     override suspend fun loadFolders(): List<AccountFolder> = graph.loadFolders()
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadFolder(mailbox, folder)

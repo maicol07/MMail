@@ -119,6 +119,7 @@ internal class MultipleAccountsProvider(private val delegate: TestMailProvider =
         messages = listOf(delegate.message.copy(subject = "Message ${activeAccount!!.id}", unread = false)),
         loadedFolders = setOf(Folder.Inbox),
     )
+    override suspend fun sync(mailbox: MailboxState) = loadMailbox()
     override suspend fun loadFolders() = listOf(AccountFolder(Folder("projects"), "Projects"), AccountFolder(Folder.Junk, "Junk email"))
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = if (folder in mailbox.loadedFolders) mailbox else mailbox.copy(
         messages = mailbox.messages + delegate.message.copy(id = "project", folder = folder, subject = "Project message ${activeAccount!!.id}", unread = false),

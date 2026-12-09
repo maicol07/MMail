@@ -85,6 +85,7 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         val root = command("Sync", collection(id, key, *children)) ?: throw MailProviderException(MailFailure.InvalidResponse)
         root.child("0:Status")?.let { success(root, "0:Status") }
         val result = root.child("0:Collections")?.child("0:Collection") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        if (result.value("0:Status") == "3") throw MailProviderException(MailFailure.Rejected, InvalidSyncKeyException())
         success(result, "0:Status")
         if (result.value("0:CollectionId") != id) throw MailProviderException(MailFailure.InvalidResponse)
         return result
@@ -124,7 +125,29 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         if (more && next == key) throw MailProviderException(MailFailure.InvalidResponse)
         syncKeys[folder] = next
         return state.copy(messages = messages, loadedFolders = state.loadedFolders + folder,
-            nextPages = (state.nextPages - folder).let { if (more) it + (folder to next) else it })
+            nextPages = (state.nextPages - folder).let { if (more) it + (folder to next) else it }, syncCursors = state.syncCursors + (folder to next))
+    }
+
+    /** Continues each loaded folder from its last SyncKey; an invalid or missing key resynchronizes that folder from scratch. */
+    suspend fun sync(state: MailboxState): MailboxState {
+        if (state.loadedFolders.isEmpty()) return loadMailbox()
+        loadFolders()
+        var result = state.copy(folders = folders, unavailableFolders = Folder.entries.toSet() - folderIds.keys - Folder.Starred)
+        for (folder in state.loadedFolders - Folder.Starred) {
+            val key = syncKeys[folder] ?: state.syncCursors[folder]
+            result = try {
+                if (folder !in folderIds || key == null) throw MailProviderException(MailFailure.Rejected, InvalidSyncKeyException())
+                page(result, folder, key)
+            } catch (exception: MailProviderException) {
+                if (exception.cause !is InvalidSyncKeyException) throw exception
+                syncKeys.remove(folder)
+                val reset = result.withChanges(emptyList()) { it.folder == folder }.copy(loadedFolders = result.loadedFolders - folder,
+                    nextPages = result.nextPages - folder, syncCursors = result.syncCursors - folder)
+                // A folder removed on the server simply disappears.
+                if (folder in folderIds) loadFolder(reset, folder) else reset
+            }
+        }
+        return result
     }
     suspend fun loadMessage(mail: Mail): Mail = decode(mail.id, mail.folder, messageProperties(mail)).copy(readOnly = mail.readOnly)
 
@@ -223,7 +246,13 @@ internal class EasClient(private val credentials: EasCredentials, private val de
             throw exception
         }
     }
-    private fun locate(id: String): Pair<String, String> = locations[id] ?: throw MailProviderException(MailFailure.Rejected)
+    /** Synced IDs encode their original location, so cached messages remain usable after a restart. */
+    private fun locate(id: String): Pair<String, String> = locations[id] ?: try {
+        val folderId = String(Base64.getUrlDecoder().decode(id.substringBefore(':', "")))
+        val serverId = id.substringAfter(':', "")
+        if (folderId.isEmpty() || serverId.isEmpty()) throw MailProviderException(MailFailure.Rejected)
+        folderId to serverId
+    } catch (exception: IllegalArgumentException) { throw MailProviderException(MailFailure.Rejected, exception) }
     private fun messageId(folder: String, serverId: String): String {
         if (serverId.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
         val id = Base64.getUrlEncoder().withoutPadding().encodeToString(folder.toByteArray()) + ":" + serverId
@@ -245,6 +274,9 @@ internal class EasClient(private val credentials: EasCredentials, private val de
             receivedAt = received.toInstant().toEpochMilli())
     }
 }
+
+/** Sync Status 3: the server no longer accepts the SyncKey. */
+private class InvalidSyncKeyException : Exception("Invalid SyncKey")
 
 private const val SEARCH_PAGE = 50
 /** '~' is outside the Base64url alphabet used by synced message IDs. */

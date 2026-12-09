@@ -51,6 +51,44 @@ class EasClientTest {
         }
     }
 
+    @Test fun syncContinuesFromThePersistedKeyAfterRestartAndResyncsAnInvalidKey() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val first = EasClient(credentials, "device", server.url("/eas"))
+            server.enqueue(response(folders()))
+            first.loadFolders()
+            server.enqueue(response(sync("key1")))
+            server.enqueue(response(sync("key2", eas("0:Commands", eas("0:Add", eas("0:ServerId", "id"), message())))))
+            val loaded = first.loadFolder(MailboxState(), Folder.Inbox)
+            assertEquals(mapOf(Folder.Inbox to "key2"), loaded.syncCursors)
+            repeat(3) { server.takeRequest() }
+
+            // A new client (process restart) relies on the cached cursor and on IDs that encode their location.
+            val restarted = EasClient(credentials, "device", server.url("/eas"))
+            server.enqueue(response(folders()))
+            server.enqueue(response(sync("key3", eas("0:Commands", eas("0:Add", eas("0:ServerId", "id2"), message())))))
+            val synced = restarted.sync(loaded)
+            server.takeRequest()
+            assertEquals("key2", EasWbxml.decode(server.takeRequest().body.readByteArray()).child("0:Collections")!!.child("0:Collection")!!.value("0:SyncKey"))
+            assertEquals(2, synced.messages.size)
+            assertEquals("key3", synced.syncCursors[Folder.Inbox])
+            server.enqueue(response(sync("key4", eas("0:Responses", eas("0:Change", eas("0:ServerId", "id"), eas("0:Status", "1"))))))
+            restarted.markRead(loaded.messages.single().id)
+            server.takeRequest()
+
+            val invalid = eas("0:Sync", eas("0:Collections", eas("0:Collection", eas("0:Status", "3"), eas("0:CollectionId", "Folder/A"), eas("0:SyncKey", "0"))))
+            server.enqueue(response(folders()))
+            server.enqueue(response(invalid))
+            server.enqueue(response(sync("fresh1")))
+            server.enqueue(response(sync("fresh2", eas("0:Commands", eas("0:Add", eas("0:ServerId", "id3"), message())))))
+            val resynced = restarted.sync(synced)
+            assertEquals(1, resynced.messages.size)
+            assertEquals("fresh2", resynced.syncCursors[Folder.Inbox])
+            server.takeRequest(); server.takeRequest()
+            assertEquals("0", EasWbxml.decode(server.takeRequest().body.readByteArray()).child("0:Collections")!!.child("0:Collection")!!.value("0:SyncKey"))
+        }
+    }
+
     @Test fun searchesTheFolderAndFetchesReadOnlyHitsByLongId() = runBlocking {
         MockWebServer().use { server ->
             server.start()

@@ -170,6 +170,7 @@ class GoogleProvider(activity: ComponentActivity) : NativeAttachmentProvider(act
     }
     override suspend fun photo(address: String?): ByteArray? = null
     override suspend fun loadMailbox(): MailboxState = gmail { loadMailbox() }
+    override suspend fun sync(mailbox: MailboxState): MailboxState = gmail { sync(mailbox) }
     override suspend fun loadFolders(): List<AccountFolder> = gmail { loadFolders() }
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = gmail { loadFolder(mailbox, folder) }
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = gmail { loadMore(mailbox, folder) }

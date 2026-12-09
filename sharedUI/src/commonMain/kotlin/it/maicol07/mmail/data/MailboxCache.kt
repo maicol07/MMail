@@ -1,6 +1,7 @@
 package it.maicol07.mmail.data
 
 import it.maicol07.mmail.db.Account_folder
+import it.maicol07.mmail.db.Account_state
 import it.maicol07.mmail.db.Folder_state
 import it.maicol07.mmail.db.MailDatabase
 import it.maicol07.mmail.db.Message
@@ -18,7 +19,8 @@ class MailboxCache(private val database: MailDatabase, private val dispatcher: C
         database.transactionWithResult {
             val states = queries.folderStates(accountId).executeAsList()
             val messages = queries.messages(accountId).executeAsList()
-            if (states.isEmpty() && messages.isEmpty()) return@transactionWithResult null
+            val account = queries.accountState(accountId).executeAsOneOrNull()
+            if (states.isEmpty() && messages.isEmpty() && account == null) return@transactionWithResult null
             val labels = queries.labels(accountId).executeAsList().groupBy({ it.message_position }, { Folder(it.folder_id) })
             val attachments = queries.attachments(accountId).executeAsList().groupBy({ it.message_position }) {
                 MailAttachment(it.id, it.name, it.content_type, it.downloadable, it.size)
@@ -39,6 +41,8 @@ class MailboxCache(private val database: MailDatabase, private val dispatcher: C
                 },
                 loadedFolders = states.filter { it.loaded }.mapTo(mutableSetOf()) { Folder(it.folder_id) },
                 unavailableFolders = states.filter { it.unavailable }.mapTo(mutableSetOf()) { Folder(it.folder_id) },
+                syncCursors = states.mapNotNull { state -> state.sync_cursor?.let { Folder(state.folder_id) to it } }.toMap(),
+                mailboxSyncCursor = account?.sync_cursor,
             )
         }
     }
@@ -50,10 +54,11 @@ class MailboxCache(private val database: MailDatabase, private val dispatcher: C
             mailbox.folders.forEachIndexed { index, folder ->
                 queries.insertFolder(Account_folder(accountId, index.toLong(), folder.folder.id, folder.name, folder.parent?.id, folder.unreadCount.toLong()))
             }
-            (mailbox.nextPages.keys + mailbox.loadedFolders + mailbox.unavailableFolders).forEach { folder ->
+            (mailbox.nextPages.keys + mailbox.loadedFolders + mailbox.unavailableFolders + mailbox.syncCursors.keys).forEach { folder ->
                 queries.insertFolderState(Folder_state(accountId, folder.id, mailbox.nextPages[folder],
-                    folder in mailbox.loadedFolders, folder in mailbox.unavailableFolders))
+                    folder in mailbox.loadedFolders, folder in mailbox.unavailableFolders, mailbox.syncCursors[folder]))
             }
+            queries.insertAccountState(Account_state(accountId, mailbox.mailboxSyncCursor))
             mailbox.messages.filterNot { it.readOnly }.forEachIndexed { index, mail ->
                 val position = index.toLong()
                 queries.insertMessage(Message(accountId, position, mail.id, mail.sender, mail.address, mail.subject, mail.body,
@@ -72,6 +77,7 @@ class MailboxCache(private val database: MailDatabase, private val dispatcher: C
     private fun deleteRows(accountId: String) {
         queries.deleteFolders(accountId)
         queries.deleteFolderStates(accountId)
+        queries.deleteAccountState(accountId)
         queries.deleteMessages(accountId)
         queries.deleteLabels(accountId)
         queries.deleteAttachments(accountId)

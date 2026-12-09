@@ -57,6 +57,10 @@ data class MailboxState(
     val loadedFolders: Set<Folder> = emptySet(),
     val unavailableFolders: Set<Folder> = emptySet(),
     val search: ServerSearch? = null,
+    /** Per-folder change cursors (Graph delta links, EAS sync keys); opaque to everything but the provider. */
+    val syncCursors: Map<Folder, String> = emptyMap(),
+    /** Mailbox-wide change cursor (Gmail history ID). */
+    val mailboxSyncCursor: String? = null,
 ) {
     fun searchFor(folder: Folder, query: String): ServerSearch? = search?.takeIf { it.folder == folder && it.query == query.trim() }
 
@@ -76,6 +80,25 @@ data class MailboxState(
             MailFilter.Attachments -> mail.hasAttachments
         }
     }.sortedByDescending { it.receivedAt ?: Long.MIN_VALUE }
+
+    /** Adds or replaces [upserts] after dropping messages matching [removed]; replaced summaries keep content already opened. */
+    fun withChanges(upserts: List<Mail>, removed: (Mail) -> Boolean): MailboxState {
+        val updates = upserts.associateBy { it.id }
+        val kept = messages.filterNot(removed).map { old ->
+            updates[old.id]?.copy(body = old.body, htmlBody = old.htmlBody, attachments = old.attachments) ?: old
+        }
+        val keptIds = kept.mapTo(HashSet()) { it.id }
+        return copy(messages = kept + upserts.filter { it.id !in keptIds }.distinctBy { it.id })
+    }
+
+    /** Unread Inbox messages in this mailbox that [previous] did not contain and that are newer than anything it had. */
+    fun newInboxMail(previous: MailboxState): List<Mail> {
+        val known = previous.messages.mapTo(HashSet()) { it.id }
+        val newest = previous.messages.maxOfOrNull { it.receivedAt ?: Long.MIN_VALUE } ?: Long.MIN_VALUE
+        return messages.filter { mail ->
+            mail.unread && mail.id !in known && (mail.folder == Folder.Inbox || Folder.Inbox in mail.labels) && (mail.receivedAt ?: Long.MIN_VALUE) > newest
+        }.sortedByDescending { it.receivedAt }
+    }
 
     fun markRead(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(unread = false) else it })
     fun toggleStar(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(starred = !it.starred) else it })
