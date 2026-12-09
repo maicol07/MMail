@@ -44,6 +44,7 @@ class RenderingFrameTest {
                 DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) { App(provider, preferences) }
             }
             compose.onNodeWithText(provider.message.subject).performClick()
+            compose.onNodeWithContentDescription("Content options").performClick()
             compose.onNodeWithText("Show plain text").performScrollTo().performClick()
             val toggle = compose.onNodeWithText("Show formatted message").performScrollTo()
             val density = compose.activity.resources.displayMetrics.density

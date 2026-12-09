@@ -1,6 +1,8 @@
 package it.maicol07.mmail.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,34 +19,34 @@ import org.jetbrains.compose.resources.stringResource
 expect fun attachmentSizeLabel(size: Long): String
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun AttachmentFileChip(file: MailAttachment, busy: Boolean, onOpen: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, modifier: Modifier = Modifier) {
-    var menu by remember(file.id) { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        AssistChip(
-            onClick = onOpen, enabled = !busy && file.downloadable,
-            label = {
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    Text(file.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(file.contentType.ifBlank { "application/octet-stream" }, style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(file.size?.let { attachmentSizeLabel(it) } ?: stringResource(Res.string.attachment_size_unknown), style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1)
-                    }
-                    if (!file.downloadable) Text(stringResource(Res.string.attachment_unsupported), style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            leadingIcon = { Icon(Icons.AttachFileW500Rounded, null, Modifier.size(18.dp)) },
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-        )
-        Box {
-            IconButton(onClick = { menu = true }, enabled = !busy && file.downloadable, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.MoreVertW500Rounded, stringResource(Res.string.attachment_actions, file.name))
+    val enabled = !busy && file.downloadable
+    val type = file.name.substringAfterLast('.', "").uppercase().ifBlank { file.contentType.ifBlank { "application/octet-stream" } }
+    val pdf = file.contentType == "application/pdf" || type == "PDF"
+    Surface(
+        onClick = onOpen, enabled = enabled, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.size(48.dp),
+                color = if (pdf) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+            ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.DescriptionW500Rounded, null) } }
+            Column(Modifier.weight(1f)) {
+                Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    type + " · " + (file.size?.let { attachmentSizeLabel(it) } ?: stringResource(Res.string.attachment_size_unknown)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (!file.downloadable) Text(stringResource(Res.string.attachment_unsupported), style = MaterialTheme.typography.bodySmall)
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(stringResource(Res.string.attachment_open)) }, onClick = { menu = false; onOpen() })
-                DropdownMenuItem(text = { Text(stringResource(Res.string.attachment_save)) }, onClick = { menu = false; onSave() })
-                DropdownMenuItem(text = { Text(stringResource(Res.string.attachment_share)) }, onClick = { menu = false; onShare() })
+            IconButton(onClick = onSave, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
+                Icon(Icons.DownloadW500Rounded, stringResource(Res.string.attachment_save_file, file.name))
+            }
+            IconButton(onClick = onShare, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
+                Icon(Icons.ShareW500Rounded, stringResource(Res.string.attachment_share_file, file.name))
             }
         }
     }

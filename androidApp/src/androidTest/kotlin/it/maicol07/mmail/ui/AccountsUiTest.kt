@@ -16,11 +16,19 @@ import it.maicol07.mmail.ui.views.mailbox.MailboxUiState
 import it.maicol07.mmail.ui.theme.AppTheme
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class AccountsUiTest {
     @get:Rule val compose = createComposeRule()
+    private val originalLocale = java.util.Locale.getDefault()
+
+    // Compose Resources also reads Locale.current, so a non-English device would otherwise override the test locale.
+    @Before fun useEnglish() = java.util.Locale.setDefault(java.util.Locale.ENGLISH)
+
+    @After fun restoreLocale() = java.util.Locale.setDefault(originalLocale)
 
     @Test
     fun selectsGoogleAndRequiresValidEasFields() {
@@ -65,16 +73,14 @@ class AccountsUiTest {
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithTag("toolbar-account-switcher").assertDoesNotExist()
         compose.onNodeWithContentDescription("Open folders").performClick()
-        compose.onNodeWithContentDescription("Switch account").performClick()
-        compose.onNodeWithText("b@example.com").performClick()
+        compose.onNodeWithContentDescription("Switch to b@example.com").performClick()
         compose.onNodeWithText("Message b").assertIsDisplayed()
         compose.onNodeWithText("Message a").assertDoesNotExist()
         compose.onNodeWithText("Compose", useUnmergedTree = true).performClick()
         compose.onNodeWithText("draft@example.com").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithContentDescription("Open folders").performClick()
-        compose.onNodeWithContentDescription("Switch account").performClick()
-        compose.onNodeWithText("a@example.com").performClick()
+        compose.onNodeWithContentDescription("Switch to a@example.com").performClick()
         compose.onNodeWithText("Compose", useUnmergedTree = true).performClick()
         compose.onNodeWithText("draft@example.com").assertExists()
         compose.onNodeWithContentDescription("Close").performClick()

@@ -38,14 +38,13 @@ class MailboxUiTest(
     private val showMessages: String,
     private val activeFilters: String,
     private val back: String,
-    private val attachments: String,
 ) {
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun locales(): List<Array<String>> = listOf(
-            arrayOf("en", "Unread", "Filters", "Show messages", "Filters: Unread", "Back to messages", "Open attachments"),
-            arrayOf("it", "Da leggere", "Filtri", "Mostra messaggi", "Filtri: Da leggere", "Torna ai messaggi", "Apri allegati"),
+            arrayOf("en", "Unread", "Filters", "Show messages", "Filters: Unread", "Back to messages"),
+            arrayOf("it", "Da leggere", "Filtri", "Mostra messaggi", "Filtri: Da leggere", "Torna ai messaggi"),
         )
     }
 
@@ -90,10 +89,9 @@ class MailboxUiTest(
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
         compose.onNodeWithText("file.pdf").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("application/pdf").assertIsDisplayed()
+        compose.onNodeWithText("PDF · ", substring = true).assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, provider.attachmentsOpened); assertEquals(0, provider.attachmentsShared) }
-        compose.onNodeWithContentDescription(if (languageTag == "it") "Azioni per file.pdf" else "Actions for file.pdf").performClick()
-        compose.onNodeWithText(if (languageTag == "it") "Condividi" else "Share").performClick()
+        compose.onNodeWithContentDescription(if (languageTag == "it") "Condividi file.pdf" else "Share file.pdf").performClick()
         compose.runOnIdle { assertEquals(1, provider.attachmentsShared) }
     }
 
@@ -103,8 +101,7 @@ class MailboxUiTest(
         compose.onNodeWithText(provider.message.subject).performClick()
         compose.onNodeWithText("file.pdf").performScrollTo()
         fun save() {
-            compose.onNodeWithContentDescription(if (languageTag == "it") "Azioni per file.pdf" else "Actions for file.pdf").performClick()
-            compose.onNodeWithText(if (languageTag == "it") "Salva…" else "Save…").performClick()
+            compose.onNodeWithContentDescription(if (languageTag == "it") "Salva file.pdf" else "Save file.pdf").performClick()
         }
         save()
         compose.runOnIdle {
@@ -135,11 +132,12 @@ class MailboxUiTest(
     @Test
     fun filterSheetAndUnreadNavigationKeepTheOpenedMessageVisible() {
         showApp()
-        compose.onNodeWithText(unread).assertDoesNotExist()
+        compose.onNode(hasText(unread) and isToggleable()).assertIsOff()
         compose.onNodeWithContentDescription(filters).performClick()
-        compose.onNodeWithText(unread).performClick()
+        compose.onNode(hasText(unread) and isSelectable()).performClick()
         compose.onNodeWithText(showMessages).performClick()
         compose.onNodeWithContentDescription(activeFilters).assertExists()
+        compose.onNode(hasText(unread) and isToggleable()).assertIsOn()
         compose.onNodeWithText(provider.message.subject).performClick()
         compose.onNodeWithContentDescription(back).assertIsDisplayed()
         compose.onNodeWithContentDescription(activeFilters).assertDoesNotExist()
@@ -185,7 +183,7 @@ class MailboxUiTest(
         compose.runOnIdle { assertEquals(1, provider.attachmentsOpened) }
         compose.onNodeWithContentDescription(back).performClick()
         compose.onNodeWithText(provider.message.subject).assertIsDisplayed()
-        compose.onNodeWithText(attachments).assertHasClickAction()
+        compose.onNodeWithText("file.pdf").assertHasClickAction()
     }
 
     @Test
@@ -209,7 +207,7 @@ class MailboxUiTest(
         val plain = if (languageTag == "it") "Mostra testo semplice" else "Show plain text"
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
-        compose.onNodeWithText(content).performClick()
+        compose.onNodeWithContentDescription(content).performClick()
         compose.onNodeWithText(images).performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.runOnIdle { assertEquals(RenderingOptions(), renderingPreferences.options) }
         compose.onNodeWithText(plain).performScrollTo().performClick()
@@ -223,8 +221,10 @@ class MailboxUiTest(
         provider.htmlBody = "<p>Notification paragraph</p>".repeat(60)
         val plain = if (languageTag == "it") "Mostra testo semplice" else "Show plain text"
         val formatted = if (languageTag == "it") "Mostra messaggio formattato" else "Show formatted message"
+        val content = if (languageTag == "it") "Opzioni del contenuto" else "Content options"
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithContentDescription(content).performClick()
         compose.onNodeWithText(plain).performScrollTo().performClick()
         val toggle = compose.onNodeWithText(formatted).performScrollTo()
         val previousTop = toggle.getUnclippedBoundsInRoot().top.value
@@ -259,7 +259,7 @@ class MailboxUiTest(
         compose.onNodeWithContentDescription(navigateBack).performClick()
         compose.onNodeWithContentDescription(navigateBack).performClick()
         compose.onNodeWithText(provider.message.subject).performClick()
-        compose.onNodeWithText(content).performClick()
+        compose.onNodeWithContentDescription(content).performClick()
         compose.onNodeWithText(images).performScrollTo().assertIsOn()
     }
 }

@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Shape
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.AttachFileW500Rounded
 
@@ -54,18 +56,21 @@ fun MailAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: 
 }
 
 @Composable
-fun AttachmentChip(filename: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun AttachmentChip(filename: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector = Icons.AttachFileW500Rounded) {
     AssistChip(
         onClick = onClick,
         label = { Text(filename, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(Icons.AttachFileW500Rounded, null, modifier = Modifier.size(18.dp)) },
+        leadingIcon = { Icon(icon, null, modifier = Modifier.size(18.dp)) },
         shape = CircleShape,
         modifier = modifier.heightIn(min = 48.dp),
     )
 }
 
 @Composable
-fun SenderAvatar(name: String, index: Int, modifier: Modifier = Modifier, address: String = "", owner: Boolean = false) {
+fun SenderAvatar(
+    name: String, index: Int, modifier: Modifier = Modifier, address: String = "", owner: Boolean = false,
+    shape: Shape = CircleShape, size: Dp = 44.dp,
+) {
     val loader = LocalAvatarLoader.current
     val options = LocalAvatarOptions.current
     val image by key(loader, address, owner, options) {
@@ -77,7 +82,7 @@ fun SenderAvatar(name: String, index: Int, modifier: Modifier = Modifier, addres
         1 -> colors.tertiaryContainer to colors.onTertiaryContainer
         else -> colors.secondaryContainer to colors.onSecondaryContainer
     }
-    Surface(modifier = modifier.size(44.dp), shape = CircleShape, color = background, contentColor = foreground) {
+    Surface(modifier = modifier.size(size), shape = shape, color = background, contentColor = foreground) {
         Box(contentAlignment = Alignment.Center) {
             if (image == null) {
                 Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

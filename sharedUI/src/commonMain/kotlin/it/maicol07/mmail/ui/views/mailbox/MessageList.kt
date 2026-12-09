@@ -3,7 +3,7 @@ package it.maicol07.mmail.ui.views.mailbox
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,7 +16,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -43,6 +49,7 @@ import org.jetbrains.compose.resources.stringResource
 fun SharedTransitionScope.MessageList(
     messages: List<Mail>, folder: Folder, filter: MailFilter, query: String, selectedId: String?,
     onOpen: (Mail) -> Unit, onStar: (String) -> Unit, onAttachment: (Mail) -> Unit,
+    onFilter: (MailFilter) -> Unit, onArchive: ((Mail) -> Unit)?,
     hasMore: Boolean, loading: Boolean, loadFailed: Boolean,
     onLoadMore: () -> Unit, onRefresh: () -> Unit,
     scrollState: LazyListState, visibilityScope: AnimatedVisibilityScope?,
@@ -82,12 +89,22 @@ fun SharedTransitionScope.MessageList(
                     Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(folderTitle(folder), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        stringResource(Res.string.message_count, messages.size) + " · " +
-                            stringResource(Res.string.unread_count, messages.count { it.unread }),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text(folderTitle(folder), style = MaterialTheme.typography.headlineLargeEmphasized, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(Res.string.message_count, messages.size),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val unread = messages.count { it.unread }
+                        if (unread > 0) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                            Text(
+                                stringResource(Res.string.unread_count, unread), style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    FilterButtonGroup(filter, onFilter)
                 }
             }
             if (messages.isEmpty()) {
@@ -100,66 +117,158 @@ fun SharedTransitionScope.MessageList(
                     )
                 }
             }
-            itemsIndexed(messages, key = { _, mail -> mail.id }) { index, mail ->
-                val shape = RoundedCornerShape(
-                    topStart = if (index == 0) 24.dp else 6.dp,
-                    topEnd = if (index == 0) 24.dp else 6.dp,
-                    bottomStart = if (index == messages.lastIndex) 24.dp else 6.dp,
-                    bottomEnd = if (index == messages.lastIndex) 24.dp else 6.dp,
-                )
-                val selected = selectedId == mail.id
-                val containerColor by animateColorAsState(
-                    targetValue = when {
-                        selected -> MaterialTheme.colorScheme.secondaryContainer
-                        mail.unread -> MaterialTheme.colorScheme.surfaceContainerLowest
-                        else -> MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                )
-                Surface(
-                    shape = shape,
-                    color = containerColor,
-                    modifier = Modifier.fillMaxWidth().animateItem(
-                        fadeInSpec = fadeSpec, placementSpec = placementSpec, fadeOutSpec = fadeSpec,
-                    ).semantics { this.selected = selected },
+            messages.groupBy { mail -> mail.receivedAt?.let(::dateSection) }.forEach { (section, sectionMessages) ->
+                if (section != null) item(key = "section:${section.key}") {
+                    Text(
+                        stringResource(section), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp).animateItem(fadeSpec, placementSpec, fadeSpec),
+                    )
+                }
+                itemsIndexed(sectionMessages, key = { _, mail -> mail.id }) { index, mail ->
+                    MessageRow(
+                        mail, index, sectionMessages.lastIndex, selectedId == mail.id,
+                        onOpen, onStar, onAttachment, onArchive?.takeIf { mail.folder != Folder.Archive && mail.folder != Folder.Trash },
+                        visibilityScope, Modifier.animateItem(fadeInSpec = fadeSpec, placementSpec = placementSpec, fadeOutSpec = fadeSpec),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Groups by the device's local calendar day; messages without a server timestamp are not sectioned. */
+private fun dateSection(epochMillis: Long): StringResource {
+    val today = LocalDate.now()
+    val date = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    return when {
+        !date.isBefore(today) -> Res.string.section_today
+        date == today.minusDays(1) -> Res.string.section_yesterday
+        else -> Res.string.section_earlier
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun FilterButtonGroup(filter: MailFilter, onFilter: (MailFilter) -> Unit) {
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        MailFilter.entries.forEachIndexed { index, item ->
+            ToggleButton(
+                checked = filter == item, onCheckedChange = { onFilter(item) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton },
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    MailFilter.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+            ) {
+                if (filter == item) {
+                    Icon(Icons.CheckW500Rounded, null, Modifier.size(ToggleButtonDefaults.IconSize))
+                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                }
+                Text(stringResource(item.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+private fun SharedTransitionScope.MessageRow(
+    mail: Mail, index: Int, lastIndex: Int, selected: Boolean,
+    onOpen: (Mail) -> Unit, onStar: (String) -> Unit, onAttachment: (Mail) -> Unit, onArchive: ((Mail) -> Unit)?,
+    visibilityScope: AnimatedVisibilityScope?, modifier: Modifier,
+) {
+    val shape = RoundedCornerShape(
+        topStart = if (index == 0) 24.dp else 6.dp,
+        topEnd = if (index == 0) 24.dp else 6.dp,
+        bottomStart = if (index == lastIndex) 24.dp else 6.dp,
+        bottomEnd = if (index == lastIndex) 24.dp else 6.dp,
+    )
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            selected -> MaterialTheme.colorScheme.secondaryContainer
+            mail.unread -> MaterialTheme.colorScheme.surfaceContainerLowest
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+    )
+    val archiveLabel = stringResource(Res.string.archive_action)
+    val dismissState = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = onArchive != null,
+        gesturesEnabled = onArchive != null,
+        // The row returns to place; the provider removes it from the folder only after the move succeeds.
+        onDismiss = { onArchive?.invoke(mail); scope.launch { dismissState.reset() } },
+        modifier = modifier,
+        backgroundContent = {
+            Surface(Modifier.fillMaxSize(), shape = shape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Row(
+                    Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    Row(
-                        Modifier.clickable(onClick = { onOpen(mail) }).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SenderAvatar(mail.sender, mail.id.hashCode(), mailSharedBounds(mail.id to "avatar", visibilityScope), address = mail.address)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    mail.sender, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (mail.unread) FontWeight.Bold else FontWeight.Medium,
-                                )
-                                if (mail.unread) Box(Modifier.padding(horizontal = 6.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                                Text(receivedLabel(mail.receivedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(
-                                mail.subject, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = mailSharedBounds(mail.id to "subject", visibilityScope),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (mail.unread) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                            Text(
-                                mail.body.replace("\n", " "), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (mail.hasAttachments) {
-                                AttachmentChip(stringResource(Res.string.open_attachments), { onAttachment(mail) }, mailSharedBounds(mail.id to "attachment", visibilityScope))
-                            }
-                        }
-                        MailAction(
-                            if (mail.starred) Icons.StarW500RoundedFill else Icons.StarW500Rounded,
-                            stringResource(if (mail.starred) Res.string.remove_star else Res.string.add_star),
-                            onClick = { onStar(mail.id) },
-                            modifier = Modifier.align(Alignment.CenterVertically),
+                    Icon(Icons.ArchiveW500Rounded, null)
+                    Text(archiveLabel, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        },
+    ) {
+        Surface(
+            shape = shape,
+            color = containerColor,
+            modifier = Modifier.fillMaxWidth().semantics {
+                this.selected = selected
+                if (onArchive != null) customActions = listOf(CustomAccessibilityAction(archiveLabel) { onArchive(mail); true })
+            },
+        ) {
+            Row(
+                Modifier.clickable(onClick = { onOpen(mail) }).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SenderAvatar(
+                    mail.sender, mail.id.hashCode(), mailSharedBounds(mail.id to "avatar", visibilityScope), address = mail.address,
+                    shape = if (mail.unread) RoundedCornerShape(16.dp) else CircleShape,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            mail.sender, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (mail.unread) FontWeight.Bold else FontWeight.Medium,
+                        )
+                        Text(
+                            receivedLabel(mail.receivedAt), style = MaterialTheme.typography.labelSmall,
+                            color = if (mail.unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (mail.unread) FontWeight.Bold else null,
+                        )
+                    }
+                    Text(
+                        mail.subject, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = mailSharedBounds(mail.id to "subject", visibilityScope),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (mail.unread) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                    Text(
+                        mail.body.replace("\n", " "), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (mail.hasAttachments) {
+                        val first = mail.attachments.firstOrNull()
+                        AttachmentChip(
+                            first?.name ?: stringResource(Res.string.open_attachments), { onAttachment(mail) },
+                            mailSharedBounds(mail.id to "attachment", visibilityScope),
+                            icon = if (first != null) Icons.DescriptionW500Rounded else Icons.AttachFileW500Rounded,
                         )
                     }
                 }
+                MailAction(
+                    if (mail.starred) Icons.StarW500RoundedFill else Icons.StarW500Rounded,
+                    stringResource(if (mail.starred) Res.string.remove_star else Res.string.add_star),
+                    onClick = { onStar(mail.id) },
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
             }
         }
     }

@@ -7,7 +7,6 @@
     <string name="settings_app">App</string>
     <string name="accounts">Account</string>
     <string name="accounts_description">Gestisci gli account collegati e cambia casella di posta.</string>
-    <string name="switch_account">Cambia account</string>
     <string name="add_account">Aggiungi account</string>
     <string name="add_outlook_account">Aggiungi account Microsoft</string>
     <string name="sender_pictures">Immagini dei mittenti</string>
@@ -78,10 +77,6 @@
     <string name="attachment_size_unknown">Dimensione non disponibile</string>
     <string name="no_attachments">Nessun allegato disponibile.</string>
     <string name="attachment_unsupported">Allegato nel cloud. Download non supportato.</string>
-    <string name="attachment_actions">Azioni per %1$s</string>
-    <string name="attachment_open">Apri</string>
-    <string name="attachment_save">Salva…</string>
-    <string name="attachment_share">Condividi</string>
     <string name="error_attachment_app">Nessuna app installata può aprire questo tipo di file.</string>
     <string name="send_message">Invia</string>
     <string name="error_authentication">È necessario accedere all’account. Accedi di nuovo per continuare.</string>
@@ -117,4 +112,13 @@
     <string name="show_plain_text">Mostra testo semplice</string>
     <string name="show_html">Mostra messaggio formattato</string>
     <string name="error_open_link">Nessuna app disponibile per aprire questo link.</string>
+    <string name="section_today">Oggi</string>
+    <string name="section_yesterday">Ieri</string>
+    <string name="section_earlier">Meno recenti</string>
+    <string name="remote_content_blocked">Immagini e stili remoti bloccati</string>
+    <string name="show_remote_content">Mostra</string>
+    <string name="attachment_save_file">Salva %1$s</string>
+    <string name="attachment_share_file">Condividi %1$s</string>
+    <string name="switch_to_account">Passa a %1$s</string>
+    <string name="from">Da</string>
 </resources>

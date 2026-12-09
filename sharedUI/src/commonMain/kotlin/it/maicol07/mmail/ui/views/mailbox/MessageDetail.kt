@@ -1,6 +1,9 @@
 package it.maicol07.mmail.ui.views.mailbox
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,7 +14,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
@@ -30,6 +36,7 @@ import it.maicol07.mmail.ui.components.receivedLabel
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun SharedTransitionScope.MessageDetail(
     mail: Mail, onAttachment: () -> Unit,
     visibilityScope: AnimatedVisibilityScope?,
@@ -37,7 +44,11 @@ fun SharedTransitionScope.MessageDetail(
     onOpenAttachment: (MailAttachment) -> Unit,
     onSaveAttachment: (MailAttachment) -> Unit,
     onShareAttachment: (MailAttachment) -> Unit,
+    onMove: (Folder) -> Unit,
+    onReply: () -> Unit,
+    toolbarAlignment: Alignment,
     renderingDefaults: RenderingOptions = RenderingOptions(),
+    unavailableFolders: Set<Folder> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     var images by rememberSaveable(mail.id, renderingDefaults.images) { mutableStateOf(renderingDefaults.images) }
@@ -46,65 +57,107 @@ fun SharedTransitionScope.MessageDetail(
     var contentOptions by rememberSaveable(mail.id) { mutableStateOf(false) }
     var plainText by rememberSaveable(mail.id) { mutableStateOf(false) }
     val options = RenderingOptions(images, javaScript, externalStyles)
-    Surface(modifier, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            Text(
-                mail.subject, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Medium,
-                modifier = mailSharedBounds(mail.id to "subject", visibilityScope),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SenderAvatar(mail.sender, mail.id.hashCode(), mailSharedBounds(mail.id to "avatar", visibilityScope), address = mail.address)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(mail.sender, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(mail.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(Res.string.to_recipient, mail.recipient), style = MaterialTheme.typography.bodySmall)
+    Box(modifier) {
+        Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MessageLabel(folderTitle(mail.folder))
+                    if (mail.hasAttachments) MessageLabel(stringResource(Res.string.attachments))
                 }
-                Text(receivedLabel(mail.receivedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val html = mail.htmlBody
-            if (html != null) {
-                Column {
-                    TextButton(onClick = { contentOptions = !contentOptions }) { Text(stringResource(Res.string.content_options)) }
-                    if (contentOptions) {
-                        Text(stringResource(Res.string.message_content_scope), style = MaterialTheme.typography.bodySmall)
-                        RenderingOptionsControls(options) { images = it.images; javaScript = it.javaScript; externalStyles = it.externalStyles }
-                    }
-                    TextButton(onClick = { plainText = !plainText }) {
-                        Text(stringResource(if (plainText) Res.string.show_html else Res.string.show_plain_text))
-                    }
-                }
-            }
-            MessageBody(mail.body, html, plainText, options, Modifier.fillMaxWidth())
-            if (mail.attachments.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    mail.attachments.forEachIndexed { index, file ->
-                        AttachmentFileChip(file, busy, { onOpenAttachment(file) }, { onSaveAttachment(file) }, { onShareAttachment(file) },
-                            if (index == 0) mailSharedBounds(mail.id to "attachment", visibilityScope) else Modifier)
+                Text(
+                    mail.subject, style = MaterialTheme.typography.headlineMediumEmphasized, fontWeight = FontWeight.Bold,
+                    modifier = mailSharedBounds(mail.id to "subject", visibilityScope),
+                )
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SenderAvatar(mail.sender, mail.id.hashCode(), mailSharedBounds(mail.id to "avatar", visibilityScope), address = mail.address)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    mail.sender, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                )
+                                Text(receivedLabel(mail.receivedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(mail.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(Res.string.to_recipient, mail.recipient), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
-            } else if (mail.hasAttachments) {
-                AttachmentChip(stringResource(Res.string.open_attachments), onAttachment, mailSharedBounds(mail.id to "attachment", visibilityScope))
+                val html = mail.htmlBody
+                if (html != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.ShieldW500Rounded, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (!images || !externalStyles) {
+                                    Text(stringResource(Res.string.remote_content_blocked), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { images = true; externalStyles = true }, shapes = ButtonDefaults.shapes()) {
+                                        Text(stringResource(Res.string.show_remote_content))
+                                    }
+                                } else Spacer(Modifier.weight(1f))
+                                val stateLabel = stringResource(if (contentOptions) Res.string.expanded else Res.string.collapsed)
+                                MailAction(
+                                    Icons.TuneW500Rounded, stringResource(Res.string.content_options), { contentOptions = !contentOptions },
+                                    Modifier.semantics { stateDescription = stateLabel },
+                                )
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = contentOptions,
+                            enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                            exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(stringResource(Res.string.message_content_scope), style = MaterialTheme.typography.bodySmall)
+                                RenderingOptionsControls(options) { images = it.images; javaScript = it.javaScript; externalStyles = it.externalStyles }
+                                TextButton(onClick = { plainText = !plainText }, shapes = ButtonDefaults.shapes()) {
+                                    Text(stringResource(if (plainText) Res.string.show_html else Res.string.show_plain_text))
+                                }
+                            }
+                        }
+                    }
+                }
+                MessageBody(mail.body, html, plainText, options, Modifier.fillMaxWidth())
+                if (mail.attachments.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        mail.attachments.forEachIndexed { index, file ->
+                            AttachmentFileChip(file, busy, { onOpenAttachment(file) }, { onSaveAttachment(file) }, { onShareAttachment(file) },
+                                if (index == 0) mailSharedBounds(mail.id to "attachment", visibilityScope) else Modifier)
+                        }
+                    }
+                } else if (mail.hasAttachments) {
+                    AttachmentChip(stringResource(Res.string.open_attachments), onAttachment, mailSharedBounds(mail.id to "attachment", visibilityScope))
+                }
+                // Keeps the end of the message clear of the floating toolbar.
+                Spacer(Modifier.height(88.dp))
             }
-            Spacer(Modifier.height(16.dp))
         }
+        MessageActions(
+            mail, unavailableFolders, onMove, onReply,
+            Modifier.align(toolbarAlignment).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(16.dp),
+        )
     }
 }
 
 @Composable
-fun MessageToolbar(
-    mail: Mail, onBack: () -> Unit, onStar: () -> Unit,
-    onMove: (Folder) -> Unit, onReply: () -> Unit,
-    unavailableFolders: Set<Folder> = emptySet(),
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        MailAction(Icons.ArrowBackW500Rounded, stringResource(Res.string.back), onBack)
+private fun MessageLabel(text: String) {
+    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun MessageActions(mail: Mail, unavailableFolders: Set<Folder>, onMove: (Folder) -> Unit, onReply: () -> Unit, modifier: Modifier) {
+    val actions: @Composable RowScope.() -> Unit = {
         if (mail.folder == Folder.Archive || mail.folder == Folder.Trash) {
             MailAction(Icons.InboxW500Rounded, stringResource(Res.string.restore), { onMove(Folder.Inbox) })
         } else if (Folder.Archive !in unavailableFolders) {
@@ -113,13 +166,41 @@ fun MessageToolbar(
         if (mail.folder != Folder.Trash && Folder.Trash !in unavailableFolders) {
             MailAction(Icons.DeleteW500Rounded, stringResource(Res.string.delete_action), { onMove(Folder.Trash) })
         }
-        if (mail.folder != Folder.Sent && mail.folder != Folder.Trash) {
-            MailAction(Icons.ReplyW500Rounded, stringResource(Res.string.reply), onReply)
+    }
+    val colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()
+    if (mail.folder != Folder.Sent && mail.folder != Folder.Trash) {
+        val replyLabel = stringResource(Res.string.reply)
+        HorizontalFloatingToolbar(
+            expanded = true, colors = colors, modifier = modifier, content = actions,
+            floatingActionButton = {
+                FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onReply) { Icon(Icons.ReplyW500Rounded, replyLabel) }
+            },
+        )
+    } else HorizontalFloatingToolbar(expanded = true, colors = colors, modifier = modifier, content = actions)
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun MessageToolbar(mail: Mail, onBack: () -> Unit, onStar: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilledTonalIconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
+            Icon(Icons.ArrowBackW500Rounded, stringResource(Res.string.back))
         }
         Spacer(Modifier.weight(1f))
-        MailAction(
-            if (mail.starred) Icons.StarW500RoundedFill else Icons.StarW500Rounded,
-            stringResource(if (mail.starred) Res.string.remove_star else Res.string.add_star), onStar,
-        )
+        FilledTonalIconToggleButton(
+            checked = mail.starred, onCheckedChange = { onStar() }, shapes = IconButtonDefaults.toggleableShapes(),
+            modifier = Modifier.size(48.dp),
+            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            ),
+        ) {
+            Icon(
+                if (mail.starred) Icons.StarW500RoundedFill else Icons.StarW500Rounded,
+                stringResource(if (mail.starred) Res.string.remove_star else Res.string.add_star),
+            )
+        }
     }
 }

@@ -98,6 +98,33 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
         val selectAccount: (String) -> Unit = { id ->
             scope.launch { drawerState.close(); perform { viewModel.selectAccount(id) } }
         }
+        val moveMail: (Mail, Folder) -> Unit = { mail, destination ->
+            val previousFolder = mail.folder
+            perform {
+                viewModel.move(mail.id, destination)
+                if (selectedId == mail.id) selectedId = null
+                scope.launch {
+                    val result = snackbar.showSnackbar(
+                        when (destination) {
+                            Folder.Archive -> archived
+                            Folder.Trash -> trashed
+                            else -> restored
+                        }, actionLabel = undo,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) perform {
+                        viewModel.move(mail.id, previousFolder)
+                    }
+                }
+            }
+        }
+        val reply: (Mail) -> Unit = { mail ->
+            if (recipient.isBlank() && subject.isBlank() && body.isBlank()) {
+                recipient = mail.address
+                subject = mail.replySubject()
+                replyTo = mail.id
+            } else scope.launch { snackbar.showSnackbar(draftResumed) }
+            composing = true
+        }
         val addAccount: () -> Unit = {
             scope.launch { drawerState.close(); if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() } }
         }
@@ -120,7 +147,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                     snackbarHost = { SnackbarHost(snackbar) },
                     floatingActionButton = {
                         if (selected == null || twoPanes) {
-                            ExtendedFloatingActionButton(
+                            MediumExtendedFloatingActionButton(
                                 onClick = { composing = true },
                                 icon = { Icon(Icons.EditW500Rounded, null) },
                                 text = { Text(stringResource(Res.string.compose)) },
@@ -142,69 +169,32 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             if (selected != null) {
-                                MessageToolbar(
-                                    selected, onBack = { selectedId = null },
-                                    unavailableFolders = mailbox.unavailableFolders,
-                                    onStar = { toggleStar(selected.id) },
-                                    onMove = { destination ->
-                                        val previousFolder = selected.folder
-                                        perform {
-                                            viewModel.move(selected.id, destination)
-                                            selectedId = null
-                                            scope.launch {
-                                                val result = snackbar.showSnackbar(
-                                                    when (destination) {
-                                                        Folder.Archive -> archived
-                                                        Folder.Trash -> trashed
-                                                        else -> restored
-                                                    }, actionLabel = undo,
+                                MessageToolbar(selected, onBack = { selectedId = null }, onStar = { toggleStar(selected.id) })
+                            } else {
+                                SearchBarDefaults.InputField(
+                                    query = query, onQueryChange = { query = it }, onSearch = {},
+                                    // The list filters in place, so the field never expands into a search view.
+                                    expanded = false, onExpandedChange = {},
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    placeholder = { Text(stringResource(Res.string.search)) },
+                                    leadingIcon = {
+                                        if (permanentNavigation) Icon(Icons.SearchW500Rounded, null)
+                                        else MailAction(Icons.MenuW500Rounded, stringResource(Res.string.menu), { scope.launch { drawerState.open() } })
+                                    },
+                                    trailingIcon = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (query.isNotEmpty()) MailAction(Icons.CloseW500Rounded, stringResource(Res.string.clear_search), { query = "" })
+                                            BadgedBox(badge = { if (filter != MailFilter.All) Badge() }) {
+                                                MailAction(
+                                                    Icons.FilterListW500Rounded,
+                                                    if (filter == MailFilter.All) stringResource(Res.string.filters)
+                                                    else stringResource(Res.string.filters_active, stringResource(filter.title)),
+                                                    { showingFilters = true },
                                                 )
-                                                if (result == SnackbarResult.ActionPerformed) perform {
-                                                    viewModel.move(selected.id, previousFolder)
-                                                }
                                             }
                                         }
                                     },
-                                    onReply = {
-                                        if (recipient.isBlank() && subject.isBlank() && body.isBlank()) {
-                                            recipient = selected.address
-                                            subject = selected.replySubject()
-                                            replyTo = selected.id
-                                        } else scope.launch { snackbar.showSnackbar(draftResumed) }
-                                        composing = true
-                                    },
                                 )
-                            } else {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    if (!permanentNavigation) {
-                                        MailAction(Icons.MenuW500Rounded, stringResource(Res.string.menu), { scope.launch { drawerState.open() } })
-                                    }
-                                    OutlinedTextField(
-                                        value = query, onValueChange = { query = it },
-                                        modifier = Modifier.weight(1f), shape = CircleShape, singleLine = true,
-                                        placeholder = { Text(stringResource(Res.string.search)) },
-                                        leadingIcon = { Icon(Icons.SearchW500Rounded, null) },
-                                        trailingIcon = {
-                                            if (query.isNotEmpty()) MailAction(Icons.CloseW500Rounded, stringResource(Res.string.clear_search), { query = "" })
-                                        },
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            unfocusedBorderColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        ),
-                                    )
-                                    BadgedBox(badge = { if (filter != MailFilter.All) Badge() }) {
-                                        MailAction(
-                                            Icons.FilterListW500Rounded,
-                                            if (filter == MailFilter.All) stringResource(Res.string.filters)
-                                            else stringResource(Res.string.filters_active, stringResource(filter.title)),
-                                            { showingFilters = true },
-                                        )
-                                    }
-                                }
                             }
                             Box(Modifier.fillMaxWidth().height(4.dp)) {
                                 if (busy) LinearProgressIndicator(
@@ -240,6 +230,8 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                                         },
                                         onStar = toggleStar,
                                         onAttachment = { mail -> perform { viewModel.openAttachments(mail) } },
+                                        onFilter = { filter = it; selectedId = null },
+                                        onArchive = if (Folder.Archive in mailbox.unavailableFolders) null else { mail -> moveMail(mail, Folder.Archive) },
                                         hasMore = mailbox.hasMore(folder), loading = busy, loadFailed = failure != null,
                                         onRefresh = { perform { selectedId = viewModel.reload(folder, selectedId) } },
                                         onLoadMore = { perform { viewModel.loadMore(folder) } },
@@ -270,6 +262,10 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                                                 onSaveAttachment = { file -> saveAttachment(mail, file) },
                                                 onShareAttachment = { file -> perform { viewModel.shareAttachment(mail, file) } },
                                                 renderingDefaults = renderingPreferences.options,
+                                                unavailableFolders = mailbox.unavailableFolders,
+                                                onMove = { destination -> moveMail(mail, destination) },
+                                                onReply = { reply(mail) },
+                                                toolbarAlignment = if (twoPanes) Alignment.BottomStart else Alignment.BottomCenter,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                         } else {
@@ -305,7 +301,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
             onDismiss = { showingFilters = false },
         )
         if (composing) Composer(
-            recipient, subject, body,
+            recipient, subject, body, from = account, replying = replyTo != null,
             error = failure?.let { stringResource(it.title) },
             enabled = !busy,
             onRecipient = { recipient = it }, onSubject = { subject = it }, onBody = { body = it },

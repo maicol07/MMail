@@ -1,6 +1,9 @@
 package it.maicol07.mmail.ui.views.mailbox
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedVisibility
@@ -13,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +73,7 @@ fun FolderNavigation(
             Text(stringResource(Res.string.app_name), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(32.dp))
-        AccountSwitcher(account, accounts, accountId, busy, onAccount, onAddAccount)
+        AccountHeader(account, accounts, accountId, busy, onAccount, onAddAccount)
         Text(
             stringResource(Res.string.personal_mail), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp),
@@ -118,9 +122,15 @@ fun FolderNavigation(
 @Composable
 private fun FolderItem(mailbox: MailboxState, folder: Folder, selected: Folder, onSelect: (Folder) -> Unit, index: Int, count: Int) {
     val unread = mailbox.folders.find { it.folder == folder }?.unreadCount ?: mailbox.messagesIn(folder, "", MailFilter.Unread).size
+    val isSelected = selected == folder
+    val colors = MaterialTheme.colorScheme
     ListItem(
-        selected = selected == folder, onClick = { onSelect(folder) },
-        shapes = ListItemDefaults.expressiveSegmentedShapes(index, count), colors = ListItemDefaults.segmentedColors(),
+        selected = isSelected, onClick = { onSelect(folder) },
+        shapes = ListItemDefaults.expressiveSegmentedShapes(index, count).copy(selectedShape = CircleShape),
+        colors = ListItemDefaults.segmentedColors(
+            selectedContainerColor = colors.primaryContainer, selectedContentColor = colors.onPrimaryContainer,
+            selectedLeadingContentColor = colors.onPrimaryContainer, selectedTrailingContentColor = colors.onPrimaryContainer,
+        ),
         leadingContent = {
             Icon(when (folder) {
                 Folder.Inbox -> Icons.InboxW500Rounded
@@ -132,42 +142,52 @@ private fun FolderItem(mailbox: MailboxState, folder: Folder, selected: Folder, 
                 else -> Icons.FolderW500Rounded
             }, null)
         },
-        trailingContent = { if (unread > 0) Text(unread.toString(), style = MaterialTheme.typography.labelMedium) },
-    ) { Text(folderTitle(folder)) }
+        trailingContent = {
+            if (unread > 0) Badge(
+                containerColor = if (isSelected) colors.primary else colors.secondaryContainer,
+                contentColor = if (isSelected) colors.onPrimary else colors.onSecondaryContainer,
+            ) { Text(unread.toString(), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 4.dp)) }
+        },
+    ) { Text(folderTitle(folder), fontWeight = if (isSelected) FontWeight.Bold else null) }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AccountSwitcher(
+fun AccountHeader(
     account: String, accounts: List<MailAccount>, accountId: String?, busy: Boolean,
     onAccount: (String) -> Unit, onAddAccount: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        FilledTonalButton(onClick = { expanded = true }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
-            shapes = ButtonDefaults.shapes(shape = MaterialTheme.shapes.large)) {
-            SenderAvatar(account, 0, address = account, owner = true)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
-                Text(account, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                accounts.find { it.id == accountId }?.let { Text(it.provider.name, style = MaterialTheme.typography.labelSmall) }
+    Surface(
+        shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                SenderAvatar(account, 0, address = account, owner = true, shape = RoundedCornerShape(20.dp), size = 64.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(account, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    accounts.find { it.id == accountId }?.let { Text(it.provider.name, style = MaterialTheme.typography.labelMedium) }
+                }
             }
-            Icon(Icons.ExpandMoreW500Rounded, stringResource(Res.string.switch_account))
-        }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            accounts.forEach { item ->
-                DropdownMenuItem(
-                    text = { Column { Text(item.address); Text(item.provider.name, style = MaterialTheme.typography.labelSmall) } },
-                    onClick = { expanded = false; if (item.id != accountId) onAccount(item.id) },
-                    enabled = !busy,
-                    leadingIcon = { Icon(Icons.PersonW500Rounded, null) },
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                accounts.filter { it.id != accountId }.forEach { item ->
+                    val label = stringResource(Res.string.switch_to_account, item.address)
+                    // Initials only: the owner photo endpoint belongs to the active account, not to this one.
+                    Surface(
+                        onClick = { onAccount(item.id) }, enabled = !busy, shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(item.address.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                OutlinedIconButton(
+                    onClick = onAddAccount, enabled = !busy, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer),
+                ) { Icon(Icons.AddW500Rounded, stringResource(Res.string.add_account)) }
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.add_account)) },
-                onClick = { expanded = false; onAddAccount() }, enabled = !busy,
-                leadingIcon = { Icon(Icons.AddW500Rounded, null) },
-            )
         }
     }
 }

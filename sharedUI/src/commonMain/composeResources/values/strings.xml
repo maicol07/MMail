@@ -7,7 +7,6 @@
     <string name="settings_app">App</string>
     <string name="accounts">Accounts</string>
     <string name="accounts_description">Manage connected accounts and switch mailboxes.</string>
-    <string name="switch_account">Switch account</string>
     <string name="add_account">Add account</string>
     <string name="add_outlook_account">Add Microsoft account</string>
     <string name="sender_pictures">Sender pictures</string>
@@ -78,10 +77,6 @@
     <string name="attachment_size_unknown">Size unavailable</string>
     <string name="no_attachments">No attachments are available.</string>
     <string name="attachment_unsupported">Cloud attachment. Downloading is not supported.</string>
-    <string name="attachment_actions">Actions for %1$s</string>
-    <string name="attachment_open">Open</string>
-    <string name="attachment_save">Save…</string>
-    <string name="attachment_share">Share</string>
     <string name="error_attachment_app">No app is installed that can open this file type.</string>
     <string name="send_message">Send</string>
     <string name="error_authentication">Account sign-in is required. Sign in again to continue.</string>
@@ -117,4 +112,13 @@
     <string name="show_plain_text">Show plain text</string>
     <string name="show_html">Show formatted message</string>
     <string name="error_open_link">No app is available to open this link.</string>
+    <string name="section_today">Today</string>
+    <string name="section_yesterday">Yesterday</string>
+    <string name="section_earlier">Earlier</string>
+    <string name="remote_content_blocked">Remote images and styles blocked</string>
+    <string name="show_remote_content">Show</string>
+    <string name="attachment_save_file">Save %1$s</string>
+    <string name="attachment_share_file">Share %1$s</string>
+    <string name="switch_to_account">Switch to %1$s</string>
+    <string name="from">From</string>
 </resources>
