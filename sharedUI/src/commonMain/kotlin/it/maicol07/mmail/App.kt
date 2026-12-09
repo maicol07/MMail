@@ -20,8 +20,8 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.dsl.koinApplication
 
 @Composable
-fun App(provider: MailProvider, renderingPreferences: RenderingPreferences = rememberRenderingPreferences()) {
-    val container = remember(provider) { koinApplication { modules(appModule(provider)) } }
+fun App(provider: MailProvider, cache: MailboxCache, renderingPreferences: RenderingPreferences = rememberRenderingPreferences()) {
+    val container = remember(provider, cache) { koinApplication { modules(appModule(provider, cache)) } }
     DisposableEffect(container) { onDispose { container.close() } }
     KoinIsolatedContext(container) {
         val viewModel = koinViewModel<MailboxViewModel>(key = "mailbox:${provider.hashCode()}")

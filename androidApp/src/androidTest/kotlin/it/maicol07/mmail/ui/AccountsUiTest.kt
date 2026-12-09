@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import it.maicol07.mmail.App
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.ui.views.settings.AddAccountDialog
@@ -64,7 +65,7 @@ class AccountsUiTest {
         val provider = MultipleAccountsProvider()
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
-                Box(Modifier.requiredSize(400.dp, 800.dp)) { App(provider, RenderingPreferences(RenderingOptions()) {}) }
+                Box(Modifier.requiredSize(400.dp, 800.dp)) { App(provider, mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), RenderingPreferences(RenderingOptions()) {}) }
             }
         }
         compose.onNodeWithText("Message a").assertIsDisplayed()

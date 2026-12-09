@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.test.platform.app.InstrumentationRegistry
 import it.maicol07.mmail.App
+import it.maicol07.mmail.data.mailboxCache
 import it.maicol07.mmail.data.RenderingOptions
 import it.maicol07.mmail.data.RenderingPreferences
 import java.io.File
@@ -41,7 +42,7 @@ class RenderingFrameTest {
             }
             val preferences = RenderingPreferences(RenderingOptions()) { }
             compose.setContent {
-                DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) { App(provider, preferences) }
+                DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) { App(provider, mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), preferences) }
             }
             compose.onNodeWithText(provider.message.subject).performClick()
             compose.onNodeWithContentDescription("Content options").performClick()

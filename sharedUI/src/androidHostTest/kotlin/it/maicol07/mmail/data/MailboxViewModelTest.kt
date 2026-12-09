@@ -13,7 +13,7 @@ class MailboxViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val provider = AccountsProvider()
-            val viewModel = MailboxViewModel(provider)
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
             advanceUntilIdle()
             val message = viewModel.mailbox.messages.single().let { it.copy(attachments = provider.loadAttachments(it)) }
             viewModel.prepareAttachmentSave(message, message.attachments.single())
@@ -32,7 +32,7 @@ class MailboxViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val provider = AccountsProvider()
-            val viewModel = MailboxViewModel(provider)
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
             advanceUntilIdle()
             val message = viewModel.mailbox.messages.single().let { it.copy(attachments = provider.loadAttachments(it)) }
             val file = message.attachments.single()
@@ -54,7 +54,7 @@ class MailboxViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val provider = AccountsProvider().apply { attachmentFailure = MailFailure.NoAttachmentApp }
-            val viewModel = MailboxViewModel(provider)
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
             advanceUntilIdle()
             viewModel.perform { viewModel.openAttachments(viewModel.mailbox.messages.single()) }
             advanceUntilIdle()
@@ -70,7 +70,7 @@ class MailboxViewModelTest {
     @Test fun attachmentSelectionClosesAfterOpeningAndIsClearedOnAccountSwitch() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val viewModel = MailboxViewModel(AccountsProvider())
+            val viewModel = MailboxViewModel(AccountsProvider(), testMailboxCache())
             advanceUntilIdle()
             viewModel.perform { viewModel.openAttachments(viewModel.mailbox.messages.single()) }
             advanceUntilIdle()
@@ -93,7 +93,7 @@ class MailboxViewModelTest {
             val outlook = AccountsProvider()
             val google = AccountsProvider(ProviderKind.Google)
             val combined = CombinedMailProvider(ProviderRegistry(listOf(outlook, google)), { "Google:a" }, {})
-            val viewModel = MailboxViewModel(combined)
+            val viewModel = MailboxViewModel(combined, testMailboxCache())
             advanceUntilIdle()
             assertEquals("Google:a", viewModel.uiState.value.accountId)
             viewModel.mailbox = viewModel.mailbox.markRead("same-id")
@@ -115,7 +115,7 @@ class MailboxViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val provider = AccountsProvider()
-            val viewModel = MailboxViewModel(provider)
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
             advanceUntilIdle()
             assertEquals("a", viewModel.uiState.value.accountId)
             assertEquals("a", viewModel.mailbox.messages.single().sender)
@@ -146,7 +146,7 @@ class MailboxViewModelTest {
                 override suspend fun restoreAccount(): String? = throw MailProviderException(MailFailure.Authentication)
             }
             val combined = CombinedMailProvider(ProviderRegistry(listOf(failing, AccountsProvider(ProviderKind.Google))), { null }, {})
-            val viewModel = MailboxViewModel(combined)
+            val viewModel = MailboxViewModel(combined, testMailboxCache())
             advanceUntilIdle()
             assertEquals("ExchangeActiveSync:a", viewModel.uiState.value.accountId)
             assertEquals(1, viewModel.mailbox.messages.size)
@@ -158,7 +158,7 @@ class MailboxViewModelTest {
     fun sendingInvalidatesOnlySentItems() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val viewModel = MailboxViewModel(AccountsProvider())
+            val viewModel = MailboxViewModel(AccountsProvider(), testMailboxCache())
             advanceUntilIdle()
             viewModel.mailbox = viewModel.mailbox.copy(loadedFolders = setOf(Folder.Inbox, Folder.Sent), nextPages = mapOf(Folder.Sent to "next"))
             viewModel.perform { viewModel.send("to@example.com", "Subject", "Body", null) }
@@ -172,7 +172,7 @@ class MailboxViewModelTest {
     fun exclusiveOperationsAreIgnoredWhileOthersAreQueued() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val viewModel = MailboxViewModel(AccountsProvider())
+            val viewModel = MailboxViewModel(AccountsProvider(), testMailboxCache())
             advanceUntilIdle()
             val gate = CompletableDeferred<Unit>()
             var sends = 0
@@ -192,7 +192,7 @@ class MailboxViewModelTest {
     fun serializesOperationsAndSurfacesFailuresWithoutChangingMailbox() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val viewModel = MailboxViewModel(AccountsProvider())
+            val viewModel = MailboxViewModel(AccountsProvider(), testMailboxCache())
             advanceUntilIdle()
             val previous = viewModel.mailbox
             var secondOperation = false
@@ -207,6 +207,40 @@ class MailboxViewModelTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun restartShowsTheCachedMailboxWhenRefreshFails() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val cache = testMailboxCache()
+            val online = MailboxViewModel(AccountsProvider(), cache)
+            advanceUntilIdle()
+            val offline = object : AccountMailProvider by AccountsProvider() {
+                override suspend fun loadMailbox(): MailboxState = throw MailProviderException(MailFailure.Network)
+            }
+            val restarted = MailboxViewModel(offline, cache)
+            advanceUntilIdle()
+            assertEquals(online.mailbox, restarted.mailbox)
+            assertEquals(MailFailure.Network, restarted.uiState.value.failure)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
+    fun signOutDeletesOnlyTheSelectedAccountCache() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val cache = testMailboxCache()
+            val viewModel = MailboxViewModel(AccountsProvider(), cache)
+            advanceUntilIdle()
+            viewModel.perform { viewModel.selectAccount("b") }
+            advanceUntilIdle()
+            assertNotNull(cache.load("b"))
+            viewModel.perform { viewModel.signOut() }
+            advanceUntilIdle()
+            assertNull(cache.load("b"))
+            assertEquals("a", cache.load("a")?.messages?.single()?.sender)
+        } finally { Dispatchers.resetMain() }
     }
 
     private class AccountsProvider(override val kind: ProviderKind = ProviderKind.Outlook) : AccountMailProvider {

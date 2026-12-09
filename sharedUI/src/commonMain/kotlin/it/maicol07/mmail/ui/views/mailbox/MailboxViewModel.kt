@@ -17,9 +17,11 @@ data class MailboxUiState(
     val attachments: Pair<Mail, List<MailAttachment>>? = null,
 )
 
-class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiState>(MailboxUiState()) {
+class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCache) : StateViewModel<MailboxUiState>(MailboxUiState()) {
     private var pendingSave: Triple<String?, Mail, MailAttachment>? = null
+    /** Mailboxes already shown in this session; accounts absent here are refreshed when selected. */
     private val mailboxes = mutableMapOf<String, MailboxState>()
+    private var persisted: Pair<String, MailboxState>? = null
     private val operations = Mutex()
     // Only touched from the main dispatcher used by viewModelScope.
     private var pending = 0
@@ -42,7 +44,9 @@ class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiSta
         update { copy(busy = true, failure = null) }
         viewModelScope.launch {
             try {
-                operations.withLock { operation() }
+                operations.withLock {
+                    try { operation() } finally { persist() }
+                }
             } catch (exception: MailProviderException) {
                 update { copy(failure = exception.failure) }
             } finally {
@@ -57,12 +61,25 @@ class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiSta
         if (pending == 0) perform(operation)
     }
 
-    private fun activate(address: String?) {
+    /** Saves the active mailbox after every operation, including partially completed ones. */
+    private suspend fun persist() {
+        val id = state.accountId ?: return
+        val current = mailbox
+        if (persisted?.first == id && persisted?.second === current) return
+        cache.save(id, current)
+        persisted = id to current
+    }
+
+    /** Shows the selected account's in-memory mailbox, falling back to the offline copy. */
+    private suspend fun activate(address: String?) {
         state.accountId?.let { mailboxes[it] = mailbox }
         val managed = provider as? AccountMailProvider
         val id = managed?.activeAccount?.id ?: address
-        update { copy(account = address, accountId = id, accounts = managed?.accounts.orEmpty(), mailbox = mailboxes[id] ?: MailboxState(), attachments = null) }
+        val restored = id?.let { mailboxes[it] ?: cache.load(it) } ?: MailboxState()
+        update { copy(account = address, accountId = id, accounts = managed?.accounts.orEmpty(), mailbox = restored, attachments = null) }
     }
+
+    private fun shownThisSession(id: String?): Boolean = id != null && (id == state.accountId || id in mailboxes)
 
     suspend fun signIn() {
         activate(provider.signIn())
@@ -78,16 +95,20 @@ class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiSta
     suspend fun selectAccount(id: String) {
         val managed = provider as? AccountMailProvider ?: return
         managed.selectAccount(id)
+        val shown = shownThisSession(managed.activeAccount?.id)
         activate(managed.activeAccount?.address)
-        if (mailbox.loadedFolders.isEmpty()) refresh()
+        if (!shown || mailbox.loadedFolders.isEmpty()) refresh()
     }
 
     suspend fun signOut() {
         val removed = state.accountId
         provider.signOut()
-        activate((provider as? AccountMailProvider)?.activeAccount?.address)
+        val managed = provider as? AccountMailProvider
+        val shown = shownThisSession(managed?.activeAccount?.id)
+        activate(managed?.activeAccount?.address)
         mailboxes.remove(removed)
-        if (state.account != null && mailbox.loadedFolders.isEmpty()) refresh()
+        removed?.let { cache.delete(it) }
+        if (state.account != null && (!shown || mailbox.loadedFolders.isEmpty())) refresh()
     }
 
     suspend fun refresh(folder: Folder = Folder.Inbox) {

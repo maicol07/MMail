@@ -78,7 +78,7 @@ class MailboxUiTest(
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList(languageTag))) {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides resultOwner) {
-                    Box(Modifier.requiredSize(400.dp, 800.dp).testTag("mailbox-root")) { App(provider, renderingPreferences) }
+                    Box(Modifier.requiredSize(400.dp, 800.dp).testTag("mailbox-root")) { App(provider, mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), renderingPreferences) }
                 }
             }
         }

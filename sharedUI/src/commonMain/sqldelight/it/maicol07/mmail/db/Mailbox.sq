@@ -1,0 +1,105 @@
+-- Every table is keyed by the provider-qualified account ID. IDs are opaque and compared with
+-- SQLite's default BINARY collation, so they stay case-sensitive.
+
+CREATE TABLE account_folder (
+    account_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    folder_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    parent_id TEXT,
+    unread_count INTEGER NOT NULL,
+    PRIMARY KEY (account_id, position)
+);
+
+-- Per-folder mailbox state: pagination cursor and load/availability flags.
+CREATE TABLE folder_state (
+    account_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    next_page TEXT,
+    loaded INTEGER AS kotlin.Boolean NOT NULL,
+    unavailable INTEGER AS kotlin.Boolean NOT NULL,
+    PRIMARY KEY (account_id, folder_id)
+);
+
+CREATE TABLE message (
+    account_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    address TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    unread INTEGER AS kotlin.Boolean NOT NULL,
+    starred INTEGER AS kotlin.Boolean NOT NULL,
+    has_attachments INTEGER AS kotlin.Boolean NOT NULL,
+    recipient TEXT NOT NULL,
+    web_link TEXT NOT NULL,
+    html_body TEXT,
+    received_at INTEGER,
+    PRIMARY KEY (account_id, position)
+);
+
+CREATE TABLE message_label (
+    account_id TEXT NOT NULL,
+    message_position INTEGER NOT NULL,
+    folder_id TEXT NOT NULL,
+    PRIMARY KEY (account_id, message_position, folder_id)
+);
+
+CREATE TABLE message_attachment (
+    account_id TEXT NOT NULL,
+    message_position INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    downloadable INTEGER AS kotlin.Boolean NOT NULL,
+    size INTEGER,
+    PRIMARY KEY (account_id, message_position, position)
+);
+
+insertFolder:
+INSERT INTO account_folder VALUES ?;
+
+insertFolderState:
+INSERT INTO folder_state VALUES ?;
+
+insertMessage:
+INSERT INTO message VALUES ?;
+
+insertLabel:
+INSERT INTO message_label VALUES ?;
+
+insertAttachment:
+INSERT INTO message_attachment VALUES ?;
+
+folders:
+SELECT * FROM account_folder WHERE account_id = ? ORDER BY position;
+
+folderStates:
+SELECT * FROM folder_state WHERE account_id = ?;
+
+messages:
+SELECT * FROM message WHERE account_id = ? ORDER BY position;
+
+labels:
+SELECT * FROM message_label WHERE account_id = ?;
+
+attachments:
+SELECT * FROM message_attachment WHERE account_id = ? ORDER BY message_position, position;
+
+deleteFolders:
+DELETE FROM account_folder WHERE account_id = ?;
+
+deleteFolderStates:
+DELETE FROM folder_state WHERE account_id = ?;
+
+deleteMessages:
+DELETE FROM message WHERE account_id = ?;
+
+deleteLabels:
+DELETE FROM message_label WHERE account_id = ?;
+
+deleteAttachments:
+DELETE FROM message_attachment WHERE account_id = ?;
