@@ -15,11 +15,11 @@ class MailboxTest {
         assertEquals("Projects / Invoices", folderPath(child, folders))
         assertEquals("Invoices", folderPath(other, folders))
         assertEquals("", folderPath(Folder("unknown"), folders))
-        val message = Mail("id", "Sender", "sender@example.com", "Subject", "Body", "Now", folder = child)
+        val message = Mail("id", "Sender", "sender@example.com", "Subject", "Body", folder = child)
         assertTrue(MailboxState(listOf(message)).messagesIn(other, "", MailFilter.All).isEmpty())
     }
 
-    private val first = Mail("immutable/1=", "Sender", "sender@example.com", "Subject", "Body", "10:00", unread = true, starred = true, hasAttachments = true)
+    private val first = Mail("immutable/1=", "Sender", "sender@example.com", "Subject", "Body", unread = true, starred = true, hasAttachments = true)
     private val second = first.copy(id = "immutable/2=", folder = Folder.Sent, recipient = "recipient@example.com", unread = false)
     private val state = MailboxState(listOf(first, second))
 
@@ -56,6 +56,20 @@ class MailboxTest {
         assertEquals(Folder.Archive, changed.messages.first().folder)
         assertEquals(second, changed.messages.last())
         assertFalse(state.move(first.id, Folder.Trash).messagesIn(Folder.Starred, "", MailFilter.All).any { it.id == first.id })
+    }
+
+    @Test
+    fun listsNewestFirstAcrossFoldersAndKeepsLoadOrderWithoutTimestamps() {
+        val older = first.copy(id = "older", receivedAt = 1_000L)
+        val newer = first.copy(id = "newer", receivedAt = 2_000L)
+        assertEquals(listOf("newer", "older"), MailboxState(listOf(older, newer)).messagesIn(Folder.Inbox, "", MailFilter.All).map { it.id })
+        assertEquals(listOf(first.id), state.messagesIn(Folder.Inbox, "", MailFilter.All).map { it.id })
+    }
+
+    @Test
+    fun replySubjectAddsPrefixOnce() {
+        assertEquals("Re: Subject", first.replySubject())
+        assertEquals("RE: Subject", first.copy(subject = "RE: Subject").replySubject())
     }
 
     @Test

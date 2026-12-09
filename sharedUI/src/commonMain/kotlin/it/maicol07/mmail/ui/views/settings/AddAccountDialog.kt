@@ -40,7 +40,6 @@ fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismis
                             ProviderKind.Outlook -> Res.string.add_outlook_account
                             ProviderKind.Google -> Res.string.add_google_account
                             ProviderKind.ExchangeActiveSync -> Res.string.add_eas_account
-                            ProviderKind.ImapSmtp -> continue
                         }
                         FilledTonalButton(onClick = {
                             if (provider.kind == ProviderKind.ExchangeActiveSync) eas = true else onSignIn(provider.kind, null)

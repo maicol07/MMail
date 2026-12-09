@@ -1,19 +1,14 @@
 package it.maicol07.mmail.data
 
-import java.io.IOException
+import java.io.File
 import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
-import java.time.format.FormatStyle
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -25,17 +20,15 @@ internal class GraphClient(
     private val token: suspend () -> String,
     private val baseUrl: HttpUrl = "https://graph.microsoft.com/v1.0/".toHttpUrl(),
 ) {
-    private val client = OkHttpClient.Builder()
-        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(60, TimeUnit.SECONDS).build()
+    private val http = MailHttp
 
-    suspend fun loadMailbox(): MailboxState {
-        var mailbox = MailboxState()
-        for (folder in listOf(Folder.Inbox, Folder.Sent, Folder.Archive, Folder.Trash, Folder.Junk)) {
-            mailbox = loadPage(mailbox, folder, messagePage(folder))
-        }
-        return mailbox
+    suspend fun loadMailbox(): MailboxState = coroutineScope {
+        val folders = listOf(Folder.Inbox, Folder.Sent, Folder.Archive, Folder.Trash, Folder.Junk)
+        folders.map { folder -> async { loadPage(MailboxState(), folder, messagePage(folder)) } }.awaitAll()
+            .fold(MailboxState()) { mailbox, page ->
+                mailbox.copy(messages = (mailbox.messages + page.messages).distinctBy { it.id },
+                    nextPages = mailbox.nextPages + page.nextPages, loadedFolders = mailbox.loadedFolders + page.loadedFolders)
+            }
     }
 
     private fun folderUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/mailFolders").addPathSegment(id).build()
@@ -89,7 +82,17 @@ internal class GraphClient(
     suspend fun photo(address: String?): ByteArray? {
         val url = if (address == null) baseUrl.newBuilder().addPathSegments("me/photo/\$value").build()
         else baseUrl.newBuilder().addPathSegment("users").addPathSegment(address).addPathSegments("photo/\$value").build()
-        return requestBytes("GET", url, optionalPhoto = true)
+        return try {
+            http.read(authorized("GET", url, null), sending = false) { body ->
+                if (body.contentType()?.let { "${it.type}/${it.subtype}" } !in setOf("image/jpeg", "image/png", "image/webp")) {
+                    throw MailProviderException(MailFailure.InvalidResponse)
+                }
+                body.byteStream().readLimited(2 * 1024 * 1024)
+            }
+        } catch (exception: MailProviderException) {
+            // Missing photos and directory permissions are expected; initials remain visible.
+            if ((exception.cause as? MailHttpException)?.statusCode in setOf(403, 404)) null else throw exception
+        }
     }
 
     suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState {
@@ -165,61 +168,60 @@ internal class GraphClient(
 
     private fun messageUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/messages").addPathSegment(id).build()
 
+    suspend fun loadAttachments(mail: Mail): List<MailAttachment> {
+        val result = mutableListOf<MailAttachment>()
+        var url: HttpUrl? = messageUrl(mail.id).newBuilder().addPathSegment("attachments")
+            .addQueryParameter("\$select", "id,name,contentType,size,isInline").build()
+        val visited = mutableSetOf<String>()
+        try {
+            while (url != null) {
+                if (!visited.add(url.toString())) throw MailProviderException(MailFailure.InvalidResponse)
+                val page = request("GET", url)
+                val values = page.getJSONArray("value")
+                for (i in 0 until values.length()) {
+                    val value = values.getJSONObject(i)
+                    val type = value.getString("@odata.type")
+                    val id = value.getString("id")
+                    if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
+                    result.add(MailAttachment(id, value.getString("name"), value.optString("contentType"),
+                        type in setOf("#microsoft.graph.fileAttachment", "#microsoft.graph.itemAttachment"), value.getLong("size")))
+                }
+                url = if (page.isNull("@odata.nextLink")) null else page.getString("@odata.nextLink").toHttpUrl()
+            }
+        } catch (exception: JSONException) {
+            throw MailProviderException(MailFailure.InvalidResponse, exception)
+        } catch (exception: IllegalArgumentException) {
+            throw MailProviderException(MailFailure.InvalidResponse, exception)
+        }
+        return result
+    }
+
+    suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File) {
+        if (!attachment.downloadable) throw MailProviderException(MailFailure.Rejected)
+        val url = messageUrl(mail.id).newBuilder().addPathSegment("attachments")
+            .addPathSegment(attachment.id).addPathSegment("\$value").build()
+        http.stream(authorized("GET", url, null)) { input ->
+            destination.outputStream().use { input.copyTo(it) }
+        }
+    }
+
     private suspend fun request(method: String, url: HttpUrl, body: JSONObject? = null, sending: Boolean = false): JSONObject {
-        val bytes = requestBytes(method, url, body, sending)!!
+        val text = http.execute(authorized(method, url, body), sending).toString(Charsets.UTF_8)
         return try {
-            val text = bytes.toString(Charsets.UTF_8)
             if (text.isBlank()) JSONObject() else JSONObject(text)
         } catch (exception: JSONException) {
             throw MailProviderException(MailFailure.InvalidResponse, exception)
         }
     }
 
-    private suspend fun requestBytes(
-        method: String, url: HttpUrl, body: JSONObject? = null, sending: Boolean = false, optionalPhoto: Boolean = false,
-    ): ByteArray? {
+    private suspend fun authorized(method: String, url: HttpUrl, body: JSONObject?): Request {
         // Never send a bearer token to a pagination link outside this Graph endpoint.
         if (url.scheme != baseUrl.scheme || url.host != baseUrl.host || url.port != baseUrl.port ||
             !url.encodedPath.startsWith(baseUrl.encodedPath) || url.username.isNotEmpty() || url.password.isNotEmpty()) {
             throw MailProviderException(MailFailure.InvalidResponse)
         }
-        val accessToken = token()
-        return withContext(Dispatchers.IO) {
-            for (attempt in 0..2) {
-                try {
-                    val request = Request.Builder().url(url)
-                        .header("Authorization", "Bearer $accessToken")
-                        .header("Prefer", "IdType=\"ImmutableId\"")
-                        .method(method, body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-                    return@withContext client.newCall(request).execute().use { response ->
-                        if (optionalPhoto && response.code in setOf(403, 404)) return@use null
-                        if (!response.isSuccessful) throw MailProviderException(when {
-                            response.code == 401 -> MailFailure.Authentication
-                            response.code == 429 -> MailFailure.Throttled
-                            sending && (response.code >= 500 || response.code == 408) -> MailFailure.SendUncertain
-                            else -> MailFailure.Rejected
-                        })
-                        if (optionalPhoto) {
-                            if (response.header("Content-Type")?.substringBefore(';') !in setOf("image/jpeg", "image/png", "image/webp")) {
-                                throw MailProviderException(MailFailure.InvalidResponse)
-                            }
-                            val source = response.body?.source() ?: throw MailProviderException(MailFailure.InvalidResponse)
-                            source.request(2_097_153L)
-                            if (source.buffer.size > 2_097_152L) throw MailProviderException(MailFailure.InvalidResponse)
-                            source.readByteArray()
-                        } else response.body?.bytes() ?: byteArrayOf()
-                    }
-                } catch (exception: IOException) {
-                    if (method != "GET" || attempt == 2) {
-                        throw MailProviderException(if (sending) MailFailure.SendUncertain else MailFailure.Network, exception)
-                    }
-                    delay(250L shl attempt)
-                } catch (exception: JSONException) {
-                    throw MailProviderException(MailFailure.InvalidResponse, exception)
-                }
-            }
-            error("Read retry limit exhausted")
-        }
+        return Request.Builder().url(url).header("Authorization", "Bearer ${token()}").header("Prefer", "IdType=\"ImmutableId\"")
+            .method(method, body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
     }
 }
 
@@ -239,9 +241,8 @@ internal fun decodeMail(value: JSONObject, folder: Folder, body: String): Mail {
             id = id,
             sender = sender?.optString("name").orEmpty().ifBlank { sender?.optString("address").orEmpty() },
             address = sender?.optString("address").orEmpty(),
-            subject = value.getString("subject"), body = body,
-            time = OffsetDateTime.parse(value.getString("receivedDateTime")).atZoneSameInstant(ZoneId.systemDefault())
-                .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)),
+            subject = value.optString("subject").takeUnless { value.isNull("subject") }.orEmpty(), body = body,
+            receivedAt = OffsetDateTime.parse(value.getString("receivedDateTime")).toInstant().toEpochMilli(),
             folder = folder, unread = !value.getBoolean("isRead"),
             starred = value.getJSONObject("flag").getString("flagStatus") == "flagged",
             hasAttachments = value.getBoolean("hasAttachments"),

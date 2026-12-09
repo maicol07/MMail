@@ -3,11 +3,89 @@ package it.maicol07.mmail.data
 import it.maicol07.mmail.ui.views.mailbox.MailboxViewModel
 import kotlin.test.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MailboxViewModelTest {
+    @Test fun documentPickerResultWaitsForAnInFlightMailboxOperation() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val provider = AccountsProvider()
+            val viewModel = MailboxViewModel(provider)
+            advanceUntilIdle()
+            val message = viewModel.mailbox.messages.single().let { it.copy(attachments = provider.loadAttachments(it)) }
+            viewModel.prepareAttachmentSave(message, message.attachments.single())
+            val gate = CompletableDeferred<Unit>()
+            viewModel.perform { gate.await() }
+            viewModel.finishAttachmentSave("content://test/document")
+            advanceUntilIdle()
+            assertEquals(0, provider.saves)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, provider.saves)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun documentPickerCancellationAndAccountSwitchCannotSaveThroughTheWrongAccount() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val provider = AccountsProvider()
+            val viewModel = MailboxViewModel(provider)
+            advanceUntilIdle()
+            val message = viewModel.mailbox.messages.single().let { it.copy(attachments = provider.loadAttachments(it)) }
+            val file = message.attachments.single()
+            viewModel.prepareAttachmentSave(message, file)
+            viewModel.perform { viewModel.saveAttachment(null) }
+            advanceUntilIdle()
+            assertEquals(0, provider.saves)
+            viewModel.prepareAttachmentSave(message, file)
+            viewModel.perform { viewModel.selectAccount("b") }
+            advanceUntilIdle()
+            viewModel.perform { viewModel.saveAttachment("content://test/document") }
+            advanceUntilIdle()
+            assertEquals(0, provider.saves)
+            assertEquals(MailFailure.Authentication, viewModel.uiState.value.failure)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun failedAttachmentOpenKeepsSelectionAvailableAndReportsFailure() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val provider = AccountsProvider().apply { attachmentFailure = MailFailure.NoAttachmentApp }
+            val viewModel = MailboxViewModel(provider)
+            advanceUntilIdle()
+            viewModel.perform { viewModel.openAttachments(viewModel.mailbox.messages.single()) }
+            advanceUntilIdle()
+            val selection = viewModel.uiState.value.attachments!!
+            viewModel.perform { viewModel.openAttachment(selection.second.single()) }
+            advanceUntilIdle()
+            assertEquals(selection, viewModel.uiState.value.attachments)
+            assertEquals(MailFailure.NoAttachmentApp, viewModel.uiState.value.failure)
+            assertFalse(viewModel.uiState.value.busy)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun attachmentSelectionClosesAfterOpeningAndIsClearedOnAccountSwitch() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val viewModel = MailboxViewModel(AccountsProvider())
+            advanceUntilIdle()
+            viewModel.perform { viewModel.openAttachments(viewModel.mailbox.messages.single()) }
+            advanceUntilIdle()
+            val file = viewModel.uiState.value.attachments!!.second.single()
+            viewModel.perform { viewModel.openAttachment(file) }
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.attachments)
+            viewModel.perform { viewModel.openAttachments(viewModel.mailbox.messages.single()) }
+            advanceUntilIdle()
+            viewModel.perform { viewModel.selectAccount("b") }
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.attachments)
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test
     fun isolatesIdenticalAccountAndMessageIdsAcrossProviders() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -61,6 +139,56 @@ class MailboxViewModelTest {
     }
 
     @Test
+    fun oneProviderFailingToRestoreKeepsOtherAccountsUsableAndReportsIt() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val failing = object : AccountMailProvider by AccountsProvider(ProviderKind.ExchangeActiveSync) {
+                override suspend fun restoreAccount(): String? = throw MailProviderException(MailFailure.Authentication)
+            }
+            val combined = CombinedMailProvider(ProviderRegistry(listOf(failing, AccountsProvider(ProviderKind.Google))), { null }, {})
+            val viewModel = MailboxViewModel(combined)
+            advanceUntilIdle()
+            assertEquals("ExchangeActiveSync:a", viewModel.uiState.value.accountId)
+            assertEquals(1, viewModel.mailbox.messages.size)
+            assertEquals(MailFailure.Authentication, viewModel.uiState.value.failure)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
+    fun sendingInvalidatesOnlySentItems() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val viewModel = MailboxViewModel(AccountsProvider())
+            advanceUntilIdle()
+            viewModel.mailbox = viewModel.mailbox.copy(loadedFolders = setOf(Folder.Inbox, Folder.Sent), nextPages = mapOf(Folder.Sent to "next"))
+            viewModel.perform { viewModel.send("to@example.com", "Subject", "Body", null) }
+            advanceUntilIdle()
+            assertEquals(setOf(Folder.Inbox), viewModel.mailbox.loadedFolders)
+            assertTrue(viewModel.mailbox.nextPages.isEmpty())
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
+    fun exclusiveOperationsAreIgnoredWhileOthersAreQueued() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val viewModel = MailboxViewModel(AccountsProvider())
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            var sends = 0
+            viewModel.perform { gate.await() }
+            viewModel.performExclusive { sends++ }
+            gate.complete(Unit)
+            advanceUntilIdle()
+            viewModel.performExclusive { sends++ }
+            viewModel.performExclusive { sends++ }
+            advanceUntilIdle()
+            assertEquals(1, sends)
+            assertFalse(viewModel.uiState.value.busy)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
     fun serializesOperationsAndSurfacesFailuresWithoutChangingMailbox() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -71,7 +199,8 @@ class MailboxViewModelTest {
             viewModel.perform { throw MailProviderException(MailFailure.Network) }
             viewModel.perform { secondOperation = true }
             advanceUntilIdle()
-            assertFalse(secondOperation)
+            // Queued actions still run after an earlier failure; nothing is silently dropped.
+            assertTrue(secondOperation)
             assertEquals(previous, viewModel.mailbox)
             assertEquals(MailFailure.Network, viewModel.uiState.value.failure)
             assertFalse(viewModel.uiState.value.busy)
@@ -81,6 +210,8 @@ class MailboxViewModelTest {
     }
 
     private class AccountsProvider(override val kind: ProviderKind = ProviderKind.Outlook) : AccountMailProvider {
+        var attachmentFailure: MailFailure? = null
+        var saves = 0
         override val configured = true
         override var accounts = listOf(MailAccount("a", "a@example.com", kind), MailAccount("b", "b@example.com", kind))
         override var activeAccount: MailAccount? = accounts.first()
@@ -92,7 +223,7 @@ class MailboxViewModelTest {
         }
         override suspend fun selectAccount(id: String) { activeAccount = accounts.single { it.id == id } }
         override suspend fun loadMailbox() = MailboxState(
-            messages = listOf(Mail("same-id", activeAccount!!.id, activeAccount!!.address, "Subject", "Body", "Now", unread = true)),
+            messages = listOf(Mail("same-id", activeAccount!!.id, activeAccount!!.address, "Subject", "Body", unread = true)),
             loadedFolders = setOf(Folder.Inbox),
         )
         override suspend fun loadMore(mailbox: MailboxState, folder: Folder) = mailbox
@@ -102,6 +233,11 @@ class MailboxViewModelTest {
         override suspend fun setStarred(id: String, starred: Boolean) = Unit
         override suspend fun move(id: String, destination: Folder) = Unit
         override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = Unit
-        override fun openAttachments(mail: Mail) = Unit
+        override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = listOf(MailAttachment("file", "file.pdf", "application/pdf"))
+        override suspend fun openAttachment(mail: Mail, attachment: MailAttachment) {
+            attachmentFailure?.let { throw MailProviderException(it) }
+        }
+        override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String) { saves++ }
+        override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment) = Unit
     }
 }

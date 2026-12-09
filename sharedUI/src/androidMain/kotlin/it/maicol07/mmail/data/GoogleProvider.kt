@@ -1,9 +1,6 @@
 package it.maicol07.mmail.data
 
 import android.accounts.Account
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -18,6 +15,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import java.lang.ref.WeakReference
+import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
@@ -27,7 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class GoogleProvider(activity: ComponentActivity) : AccountMailProvider {
+class GoogleProvider(activity: ComponentActivity) : NativeAttachmentProvider(activity) {
     private val context = activity.applicationContext
     private var activityReference = WeakReference(activity)
     private var launcher: ActivityResultLauncher<IntentSenderRequest>? = null
@@ -42,7 +40,18 @@ class GoogleProvider(activity: ComponentActivity) : AccountMailProvider {
     override val configured = true
     override val accounts: List<MailAccount> get() = preferences.getStringSet("accounts", emptySet()).orEmpty().sorted().map { MailAccount(it, it, kind) }
     override val activeAccount: MailAccount? get() = accounts.find { it.id == selected }
-    private val gmail = GmailClient(token = { accessToken(selected ?: throw MailProviderException(MailFailure.Authentication)) }, address = { selected ?: throw MailProviderException(MailFailure.Authentication) })
+    private val client = GmailClient(token = { accessToken(selected ?: throw MailProviderException(MailFailure.Authentication)) }, address = { selected ?: throw MailProviderException(MailFailure.Authentication) })
+
+    /** A rejected token is evicted so the next operation authorizes again instead of reusing it until expiry. */
+    private suspend fun <T> gmail(operation: suspend GmailClient.() -> T): T {
+        val account = selected
+        try {
+            return client.operation()
+        } catch (exception: MailProviderException) {
+            if (exception.failure == MailFailure.Authentication && account != null) tokenMutex.withLock { tokens.remove(account) }
+            throw exception
+        }
+    }
 
     private fun requiredToken(result: AuthorizationResult): String {
         if ("https://www.googleapis.com/auth/gmail.modify" !in result.grantedScopes) throw MailProviderException(MailFailure.Authentication)
@@ -106,7 +115,7 @@ class GoogleProvider(activity: ComponentActivity) : AccountMailProvider {
     }
 
     private suspend fun clearRejectedToken(token: String) {
-        tokens.entries.removeAll { it.value.first == token }
+        tokenMutex.withLock { tokens.entries.removeAll { it.value.first == token } }
         suspendCancellableCoroutine { continuation ->
             authorization.clearToken(ClearTokenRequest.builder().setToken(token).build())
                 .addOnSuccessListener {
@@ -133,7 +142,7 @@ class GoogleProvider(activity: ComponentActivity) : AccountMailProvider {
             Log.d("MMail", "operation=googleSignIn state=authorized")
             val address = GmailClient({ token }, { "" }).profile()
             if (!isValidRecipient(address)) throw MailProviderException(MailFailure.InvalidResponse)
-            tokens[address] = token to SystemClock.elapsedRealtime()
+            tokenMutex.withLock { tokens[address] = token to SystemClock.elapsedRealtime() }
             preferences.edit().putStringSet("accounts", accounts.map { it.id }.toSet() + address).putString("selected", address).apply()
             selected = address
             Log.d("MMail", "operation=googleSignIn state=completed")
@@ -153,27 +162,23 @@ class GoogleProvider(activity: ComponentActivity) : AccountMailProvider {
         preferences.edit().putString("selected", id).apply()
     }
     override suspend fun signOut() {
+        clearAttachments()
         val remaining = accounts.filterNot { it.id == selected }.map { it.id }.toSet()
-        tokens.remove(selected)
+        tokenMutex.withLock { tokens.remove(selected) }
         selected = remaining.firstOrNull()
         preferences.edit().putStringSet("accounts", remaining).putString("selected", selected).apply()
     }
     override suspend fun photo(address: String?): ByteArray? = null
-    override suspend fun loadMailbox(): MailboxState = gmail.loadMailbox()
-    override suspend fun loadFolders(): List<AccountFolder> = gmail.loadFolders()
-    override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = gmail.loadFolder(mailbox, folder)
-    override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = gmail.loadMore(mailbox, folder)
-    override suspend fun loadMessage(mail: Mail): Mail = gmail.loadMessage(mail)
-    override suspend fun markRead(id: String) = gmail.markRead(id)
-    override suspend fun setStarred(id: String, starred: Boolean) = gmail.setStarred(id, starred)
-    override suspend fun move(id: String, destination: Folder) = gmail.move(id, destination)
-    override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = gmail.send(recipient, subject, body, replyTo)
-    override fun openAttachments(mail: Mail) {
-        val activity = activityReference.get() ?: throw MailProviderException(MailFailure.Rejected)
-        // Gmail selects the signed-in account using authuser rather than the browser's default account.
-        val uri = Uri.parse("https://mail.google.com/mail/").buildUpon().appendQueryParameter("authuser", selected)
-            .fragment("all/${mail.id}").build()
-        try { activity.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-        catch (exception: ActivityNotFoundException) { throw MailProviderException(MailFailure.Rejected, exception) }
-    }
+    override suspend fun loadMailbox(): MailboxState = gmail { loadMailbox() }
+    override suspend fun loadFolders(): List<AccountFolder> = gmail { loadFolders() }
+    override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = gmail { loadFolder(mailbox, folder) }
+    override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = gmail { loadMore(mailbox, folder) }
+    override suspend fun loadMessage(mail: Mail): Mail = gmail { loadMessage(mail) }
+    override suspend fun markRead(id: String) = gmail { markRead(id) }
+    override suspend fun setStarred(id: String, starred: Boolean) = gmail { setStarred(id, starred) }
+    override suspend fun move(id: String, destination: Folder) = gmail { move(id, destination) }
+    override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = gmail { send(recipient, subject, body, replyTo) }
+    override suspend fun listAttachments(mail: Mail): List<MailAttachment> = gmail { loadAttachments(mail) }
+    override suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File) =
+        gmail { downloadAttachment(mail, attachment, destination) }
 }

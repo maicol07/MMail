@@ -4,6 +4,8 @@ import androidx.lifecycle.viewModelScope
 import it.maicol07.mmail.core.StateViewModel
 import it.maicol07.mmail.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class MailboxUiState(
     val mailbox: MailboxState = MailboxState(),
@@ -12,10 +14,15 @@ data class MailboxUiState(
     val accounts: List<MailAccount> = emptyList(),
     val busy: Boolean = false,
     val failure: MailFailure? = null,
+    val attachments: Pair<Mail, List<MailAttachment>>? = null,
 )
 
 class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiState>(MailboxUiState()) {
+    private var pendingSave: Triple<String?, Mail, MailAttachment>? = null
     private val mailboxes = mutableMapOf<String, MailboxState>()
+    private val operations = Mutex()
+    // Only touched from the main dispatcher used by viewModelScope.
+    private var pending = 0
     var mailbox: MailboxState
         get() = state.mailbox
         set(value) { update { copy(mailbox = value) } }
@@ -25,28 +32,36 @@ class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiSta
             val address = provider.restoreAccount()
             activate(address)
             if (address != null) refresh()
+            (provider as? CombinedMailProvider)?.restoreFailure?.let { throw it }
         }
     }
 
+    /** Queues [operation] behind earlier ones so user actions are never dropped while the mailbox loads. */
     fun perform(operation: suspend () -> Unit) {
-        if (state.busy) return
+        pending++
         update { copy(busy = true, failure = null) }
         viewModelScope.launch {
             try {
-                operation()
+                operations.withLock { operation() }
             } catch (exception: MailProviderException) {
                 update { copy(failure = exception.failure) }
             } finally {
-                update { copy(busy = false) }
+                pending--
+                update { copy(busy = pending > 0) }
             }
         }
+    }
+
+    /** Runs [operation] only when nothing is queued; repeated taps must never send or authorize twice. */
+    fun performExclusive(operation: suspend () -> Unit) {
+        if (pending == 0) perform(operation)
     }
 
     private fun activate(address: String?) {
         state.accountId?.let { mailboxes[it] = mailbox }
         val managed = provider as? AccountMailProvider
         val id = managed?.activeAccount?.id ?: address
-        update { copy(account = address, accountId = id, accounts = managed?.accounts.orEmpty(), mailbox = mailboxes[id] ?: MailboxState()) }
+        update { copy(account = address, accountId = id, accounts = managed?.accounts.orEmpty(), mailbox = mailboxes[id] ?: MailboxState(), attachments = null) }
     }
 
     suspend fun signIn() {
@@ -83,7 +98,8 @@ class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiSta
     }
 
     suspend fun openMessage(mail: Mail): Mail {
-        val full = provider.loadMessage(mail)
+        val message = provider.loadMessage(mail)
+        val full = if (message.hasAttachments) message.copy(attachments = provider.loadAttachments(message)) else message
         mailbox = mailbox.copy(messages = mailbox.messages.map { if (it.id == full.id) full else it })
         return full
     }
@@ -106,6 +122,60 @@ class MailboxViewModel(val provider: MailProvider) : StateViewModel<MailboxUiSta
 
     suspend fun loadFolder(folder: Folder) { mailbox = provider.loadFolder(mailbox, folder) }
     suspend fun loadMore(folder: Folder) { mailbox = provider.loadMore(mailbox, folder) }
-    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = provider.send(recipient, subject, body, replyTo)
-    fun openAttachments(mail: Mail) = provider.openAttachments(mail)
+    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
+        provider.send(recipient, subject, body, replyTo)
+        // Sent Items reloads when shown instead of refreshing every folder after each send.
+        mailbox = mailbox.copy(loadedFolders = mailbox.loadedFolders - Folder.Sent, nextPages = mailbox.nextPages - Folder.Sent)
+    }
+
+    /** Reloads the mailbox and the open message; returns the open message ID if it still exists. */
+    suspend fun reload(folder: Folder, selectedId: String?): String? {
+        refresh(folder)
+        val selected = mailbox.messages.find { it.id == selectedId } ?: return null
+        return openMessage(selected).id
+    }
+    suspend fun openAttachments(mail: Mail) {
+        val files = provider.loadAttachments(mail)
+        update { copy(attachments = mail to files) }
+    }
+
+    fun dismissAttachments() { update { copy(attachments = null) } }
+
+    suspend fun openAttachment(attachment: MailAttachment) {
+        val (mail, files) = state.attachments ?: return
+        if (attachment !in files || !attachment.downloadable) throw MailProviderException(MailFailure.Rejected)
+        openAttachment(mail.copy(attachments = files), attachment)
+    }
+
+    suspend fun openAttachment(mail: Mail, attachment: MailAttachment) {
+        validateAttachment(mail, attachment)
+        provider.openAttachment(mail, attachment)
+        dismissAttachments()
+    }
+
+    suspend fun shareAttachment(mail: Mail, attachment: MailAttachment) {
+        validateAttachment(mail, attachment)
+        provider.shareAttachment(mail, attachment)
+        dismissAttachments()
+    }
+
+    fun prepareAttachmentSave(mail: Mail, attachment: MailAttachment) {
+        validateAttachment(mail, attachment)
+        pendingSave = Triple(state.accountId, mail, attachment)
+    }
+
+    suspend fun saveAttachment(destination: String?) {
+        val pending = pendingSave ?: return
+        pendingSave = null
+        if (destination == null) return
+        val (accountId, mail, attachment) = pending
+        if (accountId != state.accountId) throw MailProviderException(MailFailure.Authentication)
+        provider.saveAttachment(mail, attachment, destination)
+    }
+
+    fun finishAttachmentSave(destination: String?) = perform { saveAttachment(destination) }
+
+    private fun validateAttachment(mail: Mail, attachment: MailAttachment) {
+        if (!attachment.downloadable || attachment !in mail.attachments) throw MailProviderException(MailFailure.Rejected)
+    }
 }

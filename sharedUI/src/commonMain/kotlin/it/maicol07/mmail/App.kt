@@ -45,7 +45,7 @@ fun App(provider: MailProvider, renderingPreferences: RenderingPreferences = rem
         }
         AppTheme(isSystemInDarkTheme()) {
             if (addingAccount) AddAccountDialog(registry, state, onDismiss = { addingAccount = false }) { kind, credentials ->
-                viewModel.perform {
+                viewModel.performExclusive {
                     viewModel.signIn(kind, credentials)
                     addingAccount = false
                 }
@@ -72,7 +72,7 @@ fun App(provider: MailProvider, renderingPreferences: RenderingPreferences = rem
                                     onBack = { if (backStack.size > 1) backStack.removeLast() },
                                     onAccount = { id -> viewModel.perform { viewModel.selectAccount(id) } },
                                     onAddAccount = { addingAccount = true },
-                                    onSignOut = { viewModel.perform { viewModel.signOut() } })
+                                    onSignOut = { viewModel.performExclusive { viewModel.signOut() } })
                             }
                         }
                     },

@@ -14,10 +14,17 @@ interface MailProvider {
     suspend fun setStarred(id: String, starred: Boolean)
     suspend fun move(id: String, destination: Folder)
     suspend fun send(recipient: String, subject: String, body: String, replyTo: String?)
-    fun openAttachments(mail: Mail)
+    suspend fun loadAttachments(mail: Mail): List<MailAttachment>
+    suspend fun openAttachment(mail: Mail, attachment: MailAttachment)
+    suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String)
+    suspend fun shareAttachment(mail: Mail, attachment: MailAttachment)
 }
 
-enum class ProviderKind { Outlook, Google, ImapSmtp, ExchangeActiveSync }
+data class MailAttachment(val id: String, val name: String, val contentType: String, val downloadable: Boolean = true, val size: Long? = null) {
+    init { require(size == null || size >= 0) }
+}
+
+enum class ProviderKind { Outlook, Google, ExchangeActiveSync }
 
 data class MailAccount(val id: String, val address: String, val provider: ProviderKind)
 
@@ -41,6 +48,6 @@ class ProviderRegistry(val providers: List<AccountMailProvider>) {
     fun provider(kind: ProviderKind): AccountMailProvider? = providers.find { it.kind == kind }
 }
 
-enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration }
+enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp }
 
 class MailProviderException(val failure: MailFailure, cause: Throwable? = null) : Exception(failure.name, cause)

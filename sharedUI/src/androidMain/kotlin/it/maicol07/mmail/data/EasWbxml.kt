@@ -2,6 +2,10 @@ package it.maicol07.mmail.data
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.FilterInputStream
+import java.io.PushbackInputStream
 import org.kxml2.wap.WbxmlParser
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
@@ -20,7 +24,7 @@ internal object EasWbxml {
         2 to mapOf(5 to "Attachment", 6 to "Attachments", 15 to "DateReceived", 20 to "Subject", 21 to "Read", 22 to "To", 24 to "From", 58 to "Flag", 59 to "Status", 61 to "FlagType"),
         5 to mapOf(5 to "MoveItems", 6 to "Move", 7 to "SrcMsgId", 8 to "SrcFldId", 9 to "DstFldId", 10 to "Response", 11 to "Status", 12 to "DstMsgId"),
         7 to mapOf(7 to "DisplayName", 8 to "ServerId", 9 to "ParentId", 10 to "Type", 12 to "Status", 14 to "Changes", 15 to "Add", 16 to "Delete", 17 to "Update", 18 to "SyncKey", 22 to "FolderSync", 23 to "Count"),
-        17 to mapOf(5 to "BodyPreference", 6 to "Type", 7 to "TruncationSize", 8 to "AllOrNone", 10 to "Body", 11 to "Data", 12 to "EstimatedDataSize", 13 to "Truncated", 14 to "Attachments", 15 to "Attachment", 16 to "DisplayName", 17 to "FileReference", 18 to "Method", 19 to "ContentId", 20 to "ContentLocation", 21 to "IsInline", 24 to "Preview"),
+        17 to mapOf(5 to "BodyPreference", 6 to "Type", 7 to "TruncationSize", 8 to "AllOrNone", 10 to "Body", 11 to "Data", 12 to "EstimatedDataSize", 13 to "Truncated", 14 to "Attachments", 15 to "Attachment", 16 to "DisplayName", 17 to "FileReference", 18 to "Method", 19 to "ContentId", 20 to "ContentLocation", 21 to "IsInline", 23 to "ContentType", 24 to "Preview"),
         20 to mapOf(5 to "ItemOperations", 6 to "Fetch", 7 to "Store", 8 to "Options", 11 to "Properties", 12 to "Data", 13 to "Status", 14 to "Response"),
         21 to mapOf(5 to "SendMail", 6 to "SmartForward", 7 to "SmartReply", 8 to "SaveInSentItems", 9 to "ReplaceMime", 11 to "Source", 12 to "FolderId", 13 to "ItemId", 15 to "Mime", 16 to "ClientId", 17 to "Status"),
     )
@@ -58,11 +62,30 @@ internal object EasWbxml {
         return output.toByteArray()
     }
 
-    fun decode(bytes: ByteArray): EasElement {
+    fun decode(bytes: ByteArray): EasElement = decodeStream(bytes.inputStream(), null)
+
+    fun decodeAttachment(input: InputStream, output: OutputStream): EasElement = decodeStream(input, output)
+
+    private fun decodeStream(source: InputStream, attachment: OutputStream?): EasElement {
         try {
             // MS-ASWBXML requires this header and no string table; validate before kXML allocates it.
-            if (bytes.size < 4 || !bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(3, 1, 106, 0))) throw MailProviderException(MailFailure.InvalidResponse)
-            val input = bytes.inputStream()
+            val raw = PushbackInputStream(source, 4)
+            val header = ByteArray(4)
+            for (index in header.indices) {
+                val next = raw.read()
+                if (next < 0) throw MailProviderException(MailFailure.InvalidResponse)
+                header[index] = next.toByte()
+            }
+            if (!header.contentEquals(byteArrayOf(3, 1, 106, 0))) throw MailProviderException(MailFailure.InvalidResponse)
+            raw.unread(header)
+            val input = object : FilterInputStream(raw) {
+                private var read = 0L
+                override fun read(): Int = raw.read().also { if (it >= 0 && ++read > 16 * 1024 * 1024) throw IOException("WBXML metadata too large") }
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int = raw.read(buffer, offset, length).also {
+                    if (it > 0) { read += it; if (read > 16 * 1024 * 1024) throw IOException("WBXML metadata too large") }
+                }
+            }
+            var activeTag: String? = null
             val parser = object : WbxmlParser() {
                 override fun parseWapExtension(id: Int): Any {
                     if (id != 0xc3) throw IOException("Unsupported WBXML extension")
@@ -70,12 +93,31 @@ internal object EasWbxml {
                     var count = 0
                     do {
                         val next = input.read()
-                        if (next < 0 || ++count > 4) throw IOException("Invalid WBXML length")
+                        if (next < 0 || ++count > 5) throw IOException("Invalid WBXML length")
                         size = (size shl 7) or (next and 127).toLong()
                         if (next and 128 == 0) break
                     } while (true)
-                    if (size > input.available()) throw IOException("Truncated WBXML data")
-                    return ByteArray(size.toInt()).also { if (it.isNotEmpty() && input.read(it) != it.size) throw IOException("Truncated WBXML data") }
+                    if (size > 0xffff_ffffL) throw IOException("Invalid WBXML length")
+                    if (attachment != null && activeTag == "20:Data") {
+                        val buffer = ByteArray(8192)
+                        var remaining = size
+                        while (remaining > 0) {
+                            val read = raw.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                            if (read < 0) throw IOException("Truncated WBXML data")
+                            attachment.write(buffer, 0, read)
+                            remaining -= read
+                        }
+                        return byteArrayOf()
+                    }
+                    if (size > 16 * 1024 * 1024) throw IOException("WBXML metadata too large")
+                    return ByteArray(size.toInt()).also { bytes ->
+                        var offset = 0
+                        while (offset < bytes.size) {
+                            val count = input.read(bytes, offset, bytes.size - offset)
+                            if (count < 0) throw IOException("Truncated WBXML data")
+                            offset += count
+                        }
+                    }
                 }
             }.apply {
                 for (page in 0..24) setTagTable(page, table(page))
@@ -87,12 +129,19 @@ internal object EasWbxml {
                 val tag = parser.name
                 val children = mutableListOf<EasElement>()
                 val text = StringBuilder()
+                val binary = ByteArrayOutputStream()
+                var hasBinary = false
                 while (true) {
+                    activeTag = tag
                     when (parser.nextToken()) {
                         XmlPullParser.START_TAG -> children.add(read(depth + 1))
                         XmlPullParser.TEXT -> text.append(parser.text)
-                        WbxmlParser.WAP_EXTENSION -> text.append((parser.wapExtensionData as ByteArray).toString(Charsets.UTF_8))
-                        XmlPullParser.END_TAG -> return EasElement(tag, text.toString(), children)
+                        WbxmlParser.WAP_EXTENSION -> {
+                            val data = parser.wapExtensionData as ByteArray
+                            if (tag == "20:Data") { binary.write(data); hasBinary = true }
+                            else text.append(data.toString(Charsets.UTF_8))
+                        }
+                        XmlPullParser.END_TAG -> return EasElement(tag, text.toString(), children, if (hasBinary) binary.toByteArray() else null)
                         XmlPullParser.END_DOCUMENT -> throw MailProviderException(MailFailure.InvalidResponse)
                     }
                 }

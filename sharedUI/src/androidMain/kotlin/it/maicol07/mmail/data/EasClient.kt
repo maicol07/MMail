@@ -4,6 +4,7 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.util.Base64
 import java.util.UUID
+import java.io.File
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -13,18 +14,22 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
 
 internal class EasClient(private val credentials: EasCredentials, private val deviceId: String, private val endpoint: HttpUrl = easEndpoint(credentials.server)) {
-    private val http = MailHttp()
+    private val http = MailHttp
     private var folders: List<AccountFolder> = emptyList()
     private val folderIds = mutableMapOf<Folder, String>()
     private val syncKeys = mutableMapOf<Folder, String>()
     private val locations = mutableMapOf<String, Pair<String, String>>()
 
-    private suspend fun command(name: String, root: EasElement, sending: Boolean = false): EasElement? {
+    private fun commandRequest(name: String, root: EasElement): Request {
         val url = endpoint.newBuilder().addQueryParameter("Cmd", name).addQueryParameter("User", credentials.username)
             .addQueryParameter("DeviceId", deviceId).addQueryParameter("DeviceType", "MMail").build()
-        val bytes = http.execute(Request.Builder().url(url).header("Authorization", Credentials.basic(credentials.username, credentials.password, Charsets.UTF_8))
+        return Request.Builder().url(url).header("Authorization", Credentials.basic(credentials.username, credentials.password, Charsets.UTF_8))
             .header("MS-ASProtocolVersion", "14.1").header("X-MS-PolicyKey", "0").header("User-Agent", "MMail/0.1")
-            .post(EasWbxml.encode(root).toRequestBody("application/vnd.ms-sync.wbxml".toMediaType())).build(), sending)
+            .post(EasWbxml.encode(root).toRequestBody("application/vnd.ms-sync.wbxml".toMediaType())).build()
+    }
+
+    private suspend fun command(name: String, root: EasElement, sending: Boolean = false): EasElement? {
+        val bytes = http.execute(commandRequest(name, root), sending)
         if (bytes.isEmpty() && sending) return null
         val response = EasWbxml.decode(bytes)
         if (response.tag != root.tag) throw MailProviderException(MailFailure.InvalidResponse)
@@ -121,7 +126,9 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         return state.copy(messages = messages, loadedFolders = state.loadedFolders + folder,
             nextPages = (state.nextPages - folder).let { if (more) it + (folder to next) else it })
     }
-    suspend fun loadMessage(mail: Mail): Mail {
+    suspend fun loadMessage(mail: Mail): Mail = decode(mail.id, mail.folder, messageProperties(mail))
+
+    private suspend fun messageProperties(mail: Mail): EasElement {
         val (folderId, serverId) = locate(mail.id)
         val root = command("ItemOperations", eas("20:ItemOperations", eas("20:Fetch", eas("20:Store", "Mailbox"),
             eas("0:CollectionId", folderId), eas("0:ServerId", serverId), eas("20:Options", eas("17:BodyPreference", eas("17:Type", "2"))))))
@@ -130,7 +137,29 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         val result = root.child("20:Response")?.child("20:Fetch") ?: throw MailProviderException(MailFailure.InvalidResponse)
         success(result, "20:Status")
         if (result.value("0:CollectionId") != folderId || result.value("0:ServerId") != serverId) throw MailProviderException(MailFailure.InvalidResponse)
-        return decode(mail.id, mail.folder, result.child("20:Properties") ?: throw MailProviderException(MailFailure.InvalidResponse))
+        return result.child("20:Properties") ?: throw MailProviderException(MailFailure.InvalidResponse)
+    }
+
+    suspend fun loadAttachments(mail: Mail): List<MailAttachment> =
+        messageProperties(mail).child("17:Attachments")?.children.orEmpty().map { value ->
+            val id = value.value("17:FileReference")
+            if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
+            val size = value.child("17:EstimatedDataSize")?.text?.let {
+                it.toLongOrNull()?.takeIf { size -> size >= 0 } ?: throw MailProviderException(MailFailure.InvalidResponse)
+            }
+            MailAttachment(id, value.value("17:DisplayName"), value.child("17:ContentType")?.text.orEmpty(), size = size)
+        }
+
+    suspend fun downloadAttachment(attachment: MailAttachment, destination: File) {
+        val request = commandRequest("ItemOperations", eas("20:ItemOperations", eas("20:Fetch", eas("20:Store", "Mailbox"), eas("17:FileReference", attachment.id))))
+        val root = http.stream(request) { input -> destination.outputStream().use { EasWbxml.decodeAttachment(input, it) } }
+        if (root.tag != "20:ItemOperations") throw MailProviderException(MailFailure.InvalidResponse)
+        success(root, "20:Status")
+        val result = root.child("20:Response")?.child("20:Fetch") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(result, "20:Status")
+        if (result.value("17:FileReference") != attachment.id) throw MailProviderException(MailFailure.InvalidResponse)
+        val data = result.child("20:Properties")?.child("20:Data") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        if (data.opaque == null) throw MailProviderException(MailFailure.InvalidResponse)
     }
     private suspend fun change(id: String, property: EasElement) {
         val (folderId, serverId) = locate(id)
@@ -182,10 +211,11 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         val type = body?.child("17:Type")?.text
         val html = content.takeIf { type == "2" }
         val date = value.value("2:DateReceived")
-        try { OffsetDateTime.parse(date) } catch (exception: DateTimeParseException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
+        val received = try { OffsetDateTime.parse(date) } catch (exception: DateTimeParseException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
         return Mail(id, sender, address, value.child("2:Subject")?.text.orEmpty(), html?.let { Jsoup.parse(it).wholeText() } ?: content,
-            date.take(10), folder, value.value("2:Read") == "0", value.child("2:Flag")?.child("2:Status")?.text == "2",
-            value.child("17:Attachments")?.children?.isNotEmpty() == true, value.child("2:To")?.text.orEmpty(), htmlBody = html)
+            folder, value.value("2:Read") == "0", value.child("2:Flag")?.child("2:Status")?.text == "2",
+            value.child("17:Attachments")?.children?.isNotEmpty() == true, value.child("2:To")?.text.orEmpty(), htmlBody = html,
+            receivedAt = received.toInstant().toEpochMilli())
     }
 }
 

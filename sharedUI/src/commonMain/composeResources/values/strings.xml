@@ -73,7 +73,16 @@
     <string name="sign_in_outlook">Sign in with Microsoft</string>
     <string name="sign_out">Sign out</string>
     <string name="refresh_mail">Refresh mail</string>
-    <string name="open_attachments">Open attachments with the mail provider</string>
+    <string name="open_attachments">Open attachments</string>
+    <string name="attachment_open_notice">Files download only when you open, save or share them.</string>
+    <string name="attachment_size_unknown">Size unavailable</string>
+    <string name="no_attachments">No attachments are available.</string>
+    <string name="attachment_unsupported">Cloud attachment. Downloading is not supported.</string>
+    <string name="attachment_actions">Actions for %1$s</string>
+    <string name="attachment_open">Open</string>
+    <string name="attachment_save">Save…</string>
+    <string name="attachment_share">Share</string>
+    <string name="error_attachment_app">No app is installed that can open this file type.</string>
     <string name="send_message">Send</string>
     <string name="error_authentication">Account sign-in is required. Sign in again to continue.</string>
     <string name="error_network">Unable to reach the mail server. Check your connection and try again.</string>

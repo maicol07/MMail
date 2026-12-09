@@ -73,7 +73,16 @@
     <string name="sign_in_outlook">Accedi con Microsoft</string>
     <string name="sign_out">Disconnetti</string>
     <string name="refresh_mail">Aggiorna posta</string>
-    <string name="open_attachments">Apri allegati con il provider di posta</string>
+    <string name="open_attachments">Apri allegati</string>
+    <string name="attachment_open_notice">I file vengono scaricati solo quando li apri, salvi o condividi.</string>
+    <string name="attachment_size_unknown">Dimensione non disponibile</string>
+    <string name="no_attachments">Nessun allegato disponibile.</string>
+    <string name="attachment_unsupported">Allegato nel cloud. Download non supportato.</string>
+    <string name="attachment_actions">Azioni per %1$s</string>
+    <string name="attachment_open">Apri</string>
+    <string name="attachment_save">Salva…</string>
+    <string name="attachment_share">Condividi</string>
+    <string name="error_attachment_app">Nessuna app installata può aprire questo tipo di file.</string>
     <string name="send_message">Invia</string>
     <string name="error_authentication">È necessario accedere all’account. Accedi di nuovo per continuare.</string>
     <string name="error_network">Impossibile raggiungere il server di posta. Controlla la connessione e riprova.</string>

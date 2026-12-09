@@ -14,8 +14,19 @@ class CombinedMailProvider(
     override val accounts: List<MailAccount> get() = registry.providers.flatMap { it.accounts }.map { it.qualified() }
     override val activeAccount: MailAccount? get() = selected?.activeAccount?.qualified()
 
+    /** The first provider that could not restore its accounts; other providers stay usable. */
+    var restoreFailure: MailProviderException? = null
+        private set
+
     override suspend fun restoreAccount(): String? {
-        for (provider in registry.providers) provider.restoreAccount()
+        restoreFailure = null
+        for (provider in registry.providers) {
+            try {
+                provider.restoreAccount()
+            } catch (exception: MailProviderException) {
+                restoreFailure = restoreFailure ?: exception
+            }
+        }
         val saved = savedAccount()
         val account = accounts.find { it.id == saved } ?: accounts.firstOrNull() ?: return null
         selectAccount(account.id)
@@ -56,5 +67,8 @@ class CombinedMailProvider(
     override suspend fun move(id: String, destination: Folder) = current.move(id, destination)
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = current.send(recipient, subject, body, replyTo)
     override suspend fun photo(address: String?): ByteArray? = current.photo(address)
-    override fun openAttachments(mail: Mail) = current.openAttachments(mail)
+    override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = current.loadAttachments(mail)
+    override suspend fun openAttachment(mail: Mail, attachment: MailAttachment) = current.openAttachment(mail, attachment)
+    override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String) = current.saveAttachment(mail, attachment, destination)
+    override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment) = current.shareAttachment(mail, attachment)
 }

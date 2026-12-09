@@ -1,12 +1,9 @@
 package it.maicol07.mmail.data
 
 import java.nio.charset.Charset
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Base64
 import java.io.UnsupportedEncodingException
+import java.io.File
 import javax.mail.internet.MimeUtility
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -28,9 +25,16 @@ internal class GmailClient(
     private val address: () -> String,
     private val baseUrl: HttpUrl = "https://gmail.googleapis.com/gmail/v1/users/me/".toHttpUrl(),
 ) {
-    private val http = MailHttp()
+    private val http = MailHttp
     private val requests = Semaphore(6)
     private val systemLabels = mapOf(Folder.Inbox to "INBOX", Folder.Sent to "SENT", Folder.Trash to "TRASH", Folder.Junk to "SPAM")
+    private val metadataFields = run {
+        var fields = "partId,filename,mimeType,headers,body(attachmentId,size)"
+        // ponytail: 12 nested multiparts cover real mail; deeper parts are omitted rather than inflating every request URL.
+        repeat(12) { fields = "partId,filename,mimeType,headers,body(attachmentId,size),parts($fields)" }
+        "id,threadId,internalDate,labelIds,snippet,payload($fields)"
+    }
+    private suspend fun metadata(id: String): JSONObject = request("GET", listOf("messages", id), mapOf("format" to "full", "fields" to metadataFields))
     private suspend fun request(method: String, path: List<String>, query: Map<String, String> = emptyMap(), body: JSONObject? = null): JSONObject {
         val url = baseUrl.newBuilder().apply { path.forEach { addPathSegment(it) }; query.forEach { (key, value) -> addQueryParameter(key, value) } }.build()
         val bearer = token()
@@ -45,16 +49,15 @@ internal class GmailClient(
     suspend fun profile(): String = json { request("GET", listOf("profile")).getString("emailAddress") }
     suspend fun loadFolders(): List<AccountFolder> = json {
         val values = request("GET", listOf("labels")).getJSONArray("labels")
-        val result = mutableListOf<AccountFolder>()
-        for (i in 0 until values.length()) {
-            val value = values.getJSONObject(i)
-            val id = value.getString("id")
-            val folder = systemLabels.entries.find { it.value == id }?.key ?: if (value.getString("type") == "user") Folder(id) else continue
-            val detail = request("GET", listOf("labels", id))
-            result.add(AccountFolder(folder, value.getString("name"), unreadCount = detail.getInt("messagesUnread")))
+        val result = coroutineScope {
+            (0 until values.length()).mapNotNull { i ->
+                val value = values.getJSONObject(i)
+                val id = value.getString("id")
+                val folder = systemLabels.entries.find { it.value == id }?.key ?: if (value.getString("type") == "user") Folder(id) else return@mapNotNull null
+                async { AccountFolder(folder, value.getString("name"), unreadCount = json { request("GET", listOf("labels", id)).getInt("messagesUnread") }) }
+            }.awaitAll()
         }
-        result.add(AccountFolder(Folder.Archive, "Archive"))
-        result
+        result + AccountFolder(Folder.Archive, "Archive")
     }
 
     suspend fun loadMailbox(): MailboxState {
@@ -76,7 +79,7 @@ internal class GmailClient(
         val messages = coroutineScope {
             (0 until values.length()).map { i -> async {
                 val id = values.getJSONObject(i).getString("id")
-                val value = request("GET", listOf("messages", id), mapOf("format" to "full"))
+                val value = metadata(id)
                 if (value.getString("id") != id) throw MailProviderException(MailFailure.InvalidResponse)
                 decode(value)
             } }.awaitAll()
@@ -87,7 +90,59 @@ internal class GmailClient(
             nextPages = (state.nextPages - folder).let { if (next == null) it else it + (folder to next) })
     }
 
-    suspend fun loadMessage(mail: Mail): Mail = json { decode(request("GET", listOf("messages", mail.id), mapOf("format" to "full"))) }
+    suspend fun loadMessage(mail: Mail): Mail = json {
+        val value = metadata(mail.id)
+        if (value.getString("id") != mail.id) throw MailProviderException(MailFailure.InvalidResponse)
+        val excluded = attachmentParts(value).map { "${it.second}/body/data" }.toSet()
+        val url = baseUrl.newBuilder().addPathSegment("messages").addPathSegment(mail.id).addQueryParameter("format", "full").build()
+        val bearer = token()
+        val full = requests.withPermit {
+            http.stream(Request.Builder().url(url).header("Authorization", "Bearer $bearer").build()) { input -> readGmailMessage(input, excluded) }
+        }
+        if (full.getString("id") != mail.id) throw MailProviderException(MailFailure.InvalidResponse)
+        decode(full)
+    }
+
+    suspend fun loadAttachments(mail: Mail): List<MailAttachment> = json {
+        attachmentParts(mail).map { part ->
+            MailAttachment(part.first.getString("partId"), part.first.getString("filename"), part.first.getString("mimeType"), size = part.first.getJSONObject("body").getLong("size"))
+        }
+    }
+
+    private suspend fun attachmentParts(mail: Mail): List<Pair<JSONObject, String>> = json {
+        val message = metadata(mail.id)
+        if (message.getString("id") != mail.id) throw MailProviderException(MailFailure.InvalidResponse)
+        attachmentParts(message)
+    }
+
+    private fun attachmentParts(message: JSONObject): List<Pair<JSONObject, String>> = json {
+        val result = mutableListOf<Pair<JSONObject, String>>()
+        fun visit(part: JSONObject, depth: Int, path: String) {
+            if (depth > 64) throw MailProviderException(MailFailure.InvalidResponse)
+            if (part.optString("filename").isNotEmpty()) result.add(part to path)
+            else part.optJSONArray("parts")?.let { parts -> for (i in 0 until parts.length()) visit(parts.getJSONObject(i), depth + 1, "$path/parts/$i") }
+        }
+        visit(message.getJSONObject("payload"), 0, "/payload")
+        result
+    }
+
+    suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File): Unit = json {
+        val (part, pointer) = attachmentParts(mail).find { it.first.getString("partId") == attachment.id }
+            ?: throw MailProviderException(MailFailure.InvalidResponse)
+        val body = part.getJSONObject("body")
+        val external = body.optString("attachmentId").takeIf { it.isNotEmpty() }
+        val url = baseUrl.newBuilder().addPathSegment("messages").addPathSegment(mail.id).apply {
+            if (external != null) addPathSegment("attachments").addPathSegment(external)
+            else addQueryParameter("format", "full")
+        }.build()
+        val bearer = token()
+        requests.withPermit {
+            http.stream(Request.Builder().url(url).header("Authorization", "Bearer $bearer").build()) { input ->
+                streamGmailAttachment(input, if (external != null) "/data" else "$pointer/body/data", destination)
+            }
+        }
+        if (destination.length() != body.getLong("size")) throw MailProviderException(MailFailure.InvalidResponse)
+    }
     suspend fun markRead(id: String) { modify(id, emptyList(), listOf("UNREAD")) }
     suspend fun setStarred(id: String, starred: Boolean) { modify(id, if (starred) listOf("STARRED") else emptyList(), if (starred) emptyList() else listOf("STARRED")) }
     suspend fun move(id: String, destination: Folder) {
@@ -134,7 +189,7 @@ internal class GmailClient(
             val data = part.getJSONObject("body").optString("data")
             if (data.isNotEmpty() && type in setOf("text/plain", "text/html")) {
                 val charsetName = Regex("charset=[\"']?([^;\"'\\s]+)", RegexOption.IGNORE_CASE).find(header(part, "Content-Type"))?.groupValues?.get(1) ?: "UTF-8"
-                val text = Base64.getUrlDecoder().decode(data).toString(Charset.forName(charsetName))
+                val text = Base64.getUrlDecoder().decode(data).toString(charset(charsetName))
                 if (type == "text/plain" && plain == null) plain = text
                 if (type == "text/html" && html == null) html = text
             }
@@ -143,11 +198,15 @@ internal class GmailClient(
         body(payload, 0)
         val memberships = labels.map { label -> systemLabels.entries.find { it.value == label }?.key ?: Folder(label) }.toSet() + folder +
             if (labels.none { it in setOf("INBOX", "TRASH", "SPAM") }) setOf(Folder.Archive) else emptySet()
-        Mail(value.getString("id"), sender, address, MimeUtility.decodeText(header(payload, "Subject")), plain ?: html?.let { Jsoup.parse(it).wholeText() } ?: value.optString("snippet"),
-            Instant.ofEpochMilli(value.getString("internalDate").toLong()).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT)),
-            folder, "UNREAD" in labels, "STARRED" in labels, attachment, header(payload, "To"),
-            "https://mail.google.com/mail/u/0/#all/${value.getString("id")}", html, memberships)
+        Mail(value.getString("id"), sender, address, decodedHeader(header(payload, "Subject")), plain ?: html?.let { Jsoup.parse(it).wholeText() } ?: value.optString("snippet"),
+            folder, "UNREAD" in labels, "STARRED" in labels, attachment, decodedHeader(header(payload, "To")),
+            "https://mail.google.com/mail/".toHttpUrl().newBuilder().addQueryParameter("authuser", address())
+                .fragment("all/${value.getString("id")}").build().toString(), html, memberships,
+            receivedAt = value.getString("internalDate").toLong())
     }
+    /** Unknown or malformed charsets fall back to UTF-8 so one message cannot fail a whole page. */
+    private fun charset(name: String): Charset = try { Charset.forName(name) } catch (_: IllegalArgumentException) { Charsets.UTF_8 }
+    private fun decodedHeader(value: String): String = try { MimeUtility.decodeText(value) } catch (_: UnsupportedEncodingException) { value }
     private fun header(payload: JSONObject, name: String): String {
         val headers = payload.optJSONArray("headers") ?: return ""
         for (i in 0 until headers.length()) { val h = headers.getJSONObject(i); if (h.getString("name").equals(name, true)) return h.getString("value") }

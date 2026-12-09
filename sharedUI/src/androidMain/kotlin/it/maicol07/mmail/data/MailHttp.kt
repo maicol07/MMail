@@ -1,12 +1,14 @@
 package it.maicol07.mmail.data
 
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -37,17 +39,38 @@ private fun httpException(statusCode: Int, body: String): MailHttpException {
     return MailHttpException(statusCode, null, null)
 }
 
-internal class MailHttp {
-    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .retryOnConnectionFailure(false).connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
+/** One connection pool and dispatcher for every provider; variants share them through [OkHttpClient.newBuilder]. */
+internal val mailHttpClient: OkHttpClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    .retryOnConnectionFailure(false).connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(30, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
 
-    suspend fun execute(request: Request, sending: Boolean = false): ByteArray {
+private val downloadClient = mailHttpClient.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
+
+/** Reads at most [limit] bytes so untrusted responses are bounded before parsing. */
+internal fun InputStream.readLimited(limit: Int): ByteArray {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = read(buffer)
+        if (count == -1) break
+        if (output.size() + count > limit) throw MailProviderException(MailFailure.InvalidResponse)
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
+
+internal object MailHttp {
+    suspend fun execute(request: Request, sending: Boolean = false): ByteArray =
+        read(request, sending, mailHttpClient) { it.byteStream().readLimited(16 * 1024 * 1024) }
+
+    suspend fun <T> stream(request: Request, consume: (InputStream) -> T): T = read(request, false, downloadClient) { consume(it.byteStream()) }
+
+    suspend fun <T> read(request: Request, sending: Boolean, transport: OkHttpClient = mailHttpClient, consume: (ResponseBody) -> T): T {
         var attempts = 0
         while (true) {
             try {
                 return withContext(Dispatchers.IO) {
-                    client.newCall(request).execute().use { response ->
+                    transport.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) {
                             val cause = httpException(response.code, response.peekBody(16_384).string())
                             val failure = when {
@@ -55,23 +78,12 @@ internal class MailHttp {
                                 response.code == 401 -> MailFailure.Authentication
                                 response.code == 429 -> MailFailure.Throttled
                                 response.code == 449 -> MailFailure.DevicePolicy
-                                sending && response.code >= 500 -> MailFailure.SendUncertain
+                                sending && (response.code >= 500 || response.code == 408) -> MailFailure.SendUncertain
                                 else -> MailFailure.Rejected
                             }
                             throw MailProviderException(failure, cause)
                         }
-                        val body = response.body ?: throw MailProviderException(MailFailure.InvalidResponse)
-                        // Bound untrusted responses before parsing MIME or WBXML.
-                        val output = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        val input = body.byteStream()
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count == -1) break
-                            if (output.size() + count > 16 * 1024 * 1024) throw MailProviderException(MailFailure.InvalidResponse)
-                            output.write(buffer, 0, count)
-                        }
-                        output.toByteArray()
+                        consume(response.body ?: throw MailProviderException(MailFailure.InvalidResponse))
                     }
                 }
             } catch (exception: IOException) {

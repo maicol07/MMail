@@ -17,19 +17,26 @@ import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
 import it.maicol07.mmail.data.Folder
 import it.maicol07.mmail.data.Mail
+import it.maicol07.mmail.data.MailAttachment
 import it.maicol07.mmail.data.RenderingOptions
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.AttachmentChip
+import it.maicol07.mmail.ui.components.AttachmentFileChip
 import it.maicol07.mmail.ui.components.MessageBody
 import it.maicol07.mmail.ui.components.mailSharedBounds
+import it.maicol07.mmail.ui.components.receivedLabel
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun SharedTransitionScope.MessageDetail(
     mail: Mail, onAttachment: () -> Unit,
     visibilityScope: AnimatedVisibilityScope?,
+    busy: Boolean,
+    onOpenAttachment: (MailAttachment) -> Unit,
+    onSaveAttachment: (MailAttachment) -> Unit,
+    onShareAttachment: (MailAttachment) -> Unit,
     renderingDefaults: RenderingOptions = RenderingOptions(),
     modifier: Modifier = Modifier,
 ) {
@@ -56,7 +63,7 @@ fun SharedTransitionScope.MessageDetail(
                     Text(mail.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(Res.string.to_recipient, mail.recipient), style = MaterialTheme.typography.bodySmall)
                 }
-                Text(mail.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(receivedLabel(mail.receivedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val html = mail.htmlBody
             if (html != null) {
@@ -72,7 +79,14 @@ fun SharedTransitionScope.MessageDetail(
                 }
             }
             MessageBody(mail.body, html, plainText, options, Modifier.fillMaxWidth())
-            if (mail.hasAttachments) {
+            if (mail.attachments.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    mail.attachments.forEachIndexed { index, file ->
+                        AttachmentFileChip(file, busy, { onOpenAttachment(file) }, { onSaveAttachment(file) }, { onShareAttachment(file) },
+                            if (index == 0) mailSharedBounds(mail.id to "attachment", visibilityScope) else Modifier)
+                    }
+                }
+            } else if (mail.hasAttachments) {
                 AttachmentChip(stringResource(Res.string.open_attachments), onAttachment, mailSharedBounds(mail.id to "attachment", visibilityScope))
             }
             Spacer(Modifier.height(16.dp))

@@ -29,11 +29,12 @@ internal fun outgoingMime(from: String, recipient: String, subject: String, body
     }
 }
 
+/** A malformed From header keeps its raw text as the sender instead of failing the whole page. */
 internal fun senderAddress(value: String): Pair<String, String> {
     try {
         val address = InternetAddress.parse(value, false).firstOrNull() ?: return "" to ""
         return (address.personal ?: address.address) to address.address
-    } catch (exception: javax.mail.internet.AddressException) {
-        throw MailProviderException(MailFailure.InvalidResponse, exception)
+    } catch (_: javax.mail.internet.AddressException) {
+        return value to ""
     }
 }

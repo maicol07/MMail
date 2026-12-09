@@ -32,7 +32,6 @@ data class Mail(
     val address: String,
     val subject: String,
     val body: String,
-    val time: String,
     val folder: Folder = Folder.Inbox,
     val unread: Boolean = false,
     val starred: Boolean = false,
@@ -41,6 +40,9 @@ data class Mail(
     val webLink: String = "",
     val htmlBody: String? = null,
     val labels: Set<Folder> = emptySet(),
+    val attachments: List<MailAttachment> = emptyList(),
+    /** Epoch milliseconds when the server received the message, if known. */
+    val receivedAt: Long? = null,
 )
 
 data class MailboxState(
@@ -61,7 +63,7 @@ data class MailboxState(
             MailFilter.Unread -> mail.unread
             MailFilter.Attachments -> mail.hasAttachments
         }
-    }
+    }.sortedByDescending { it.receivedAt ?: Long.MIN_VALUE }
 
     fun markRead(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(unread = false) else it })
     fun toggleStar(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(starred = !it.starred) else it })
@@ -69,5 +71,7 @@ data class MailboxState(
         if (it.id == id) it.copy(folder = folder, labels = if (it.labels.isEmpty()) emptySet() else (it.labels - setOf(Folder.Inbox, Folder.Archive, Folder.Trash, Folder.Junk)) + folder) else it
     })
 }
+
+fun Mail.replySubject(): String = if (subject.startsWith("Re:", ignoreCase = true)) subject else "Re: $subject"
 
 fun isValidRecipient(value: String): Boolean = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(value.trim())

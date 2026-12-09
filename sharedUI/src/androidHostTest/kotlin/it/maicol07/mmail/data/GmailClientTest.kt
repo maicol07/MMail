@@ -1,6 +1,7 @@
 package it.maicol07.mmail.data
 
 import java.util.Base64
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -14,6 +15,63 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 
 class GmailClientTest {
+    @Test fun fetchesSummariesWithoutPartDataAndStreamsMessageTextWithoutAttachmentContent() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/"))
+            val full = message()
+            val metadata = JSONObject(full.toString())
+            val parts = metadata.getJSONObject("payload").getJSONArray("parts")
+            for (i in 0 until parts.length()) parts.getJSONObject(i).getJSONObject("body").remove("data")
+            full.getJSONObject("payload").getJSONArray("parts").getJSONObject(2).getJSONObject("body").put("data", "AP-AKg==")
+            server.enqueue(MockResponse().setBody(metadata.toString()))
+            server.enqueue(MockResponse().setBody(full.toString()))
+            val mail = client.loadMessage(client.decode(full))
+            assertEquals("Hello", mail.body)
+            assertEquals("<b>Hello</b>", mail.htmlBody)
+            assertTrue(mail.hasAttachments)
+            assertFalse("data" in server.takeRequest().requestUrl!!.queryParameter("fields")!!)
+            assertEquals("full", server.takeRequest().requestUrl!!.queryParameter("format"))
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun downloadsBothExternalAndInlineAttachmentBodies() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/"))
+            val value = message()
+            val part = value.getJSONObject("payload").getJSONArray("parts").getJSONObject(2)
+                .put("partId", "2").put("body", JSONObject().put("attachmentId", "file/ID=").put("size", 4))
+            val mail = client.decode(value)
+            server.enqueue(MockResponse().setBody(value.toString()))
+            val attachment = client.loadAttachments(mail).single()
+            assertEquals("file.pdf", attachment.name)
+            assertEquals(4L, attachment.size)
+            assertFalse("data" in server.takeRequest().requestUrl!!.queryParameter("fields")!!)
+            val bytes = byteArrayOf(0, -1, -128, 42)
+            server.enqueue(MockResponse().setBody(value.toString()))
+            server.enqueue(MockResponse().setBody(JSONObject().put("data", Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)).toString()))
+            val destination = File.createTempFile("gmail-attachment", ".bin").apply { deleteOnExit() }
+            client.downloadAttachment(mail, attachment, destination)
+            assertContentEquals(bytes, destination.readBytes())
+            server.takeRequest()
+            assertEquals("/gmail/messages/Opaque%2FID=/attachments/file%2FID=", server.takeRequest().path)
+            part.put("body", JSONObject().put("size", 4).put("data", Base64.getUrlEncoder().encodeToString(bytes)))
+            server.enqueue(MockResponse().setBody(value.toString()))
+            server.enqueue(MockResponse().setBody(value.toString()))
+            client.downloadAttachment(mail, attachment, destination)
+            assertContentEquals(bytes, destination.readBytes())
+            server.takeRequest()
+            server.takeRequest()
+            part.getJSONObject("body").put("size", 5)
+            server.enqueue(MockResponse().setBody(value.toString()))
+            server.enqueue(MockResponse().setBody(value.toString()))
+            assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> { client.downloadAttachment(mail, attachment, destination) }.failure)
+            assertEquals(7, server.requestCount)
+        }
+    }
+
     private fun message(): JSONObject = JSONObject("""{
       "id":"Opaque/ID=","threadId":"thread","internalDate":"1700000000000",
       "labelIds":["INBOX","UNREAD","STARRED","Label_Project"],"snippet":"Preview",
@@ -24,6 +82,18 @@ class GmailClientTest {
           {"mimeType":"text/html","body":{"data":"PGI-SGVsbG88L2I-"}},
           {"mimeType":"application/pdf","filename":"file.pdf","body":{"attachmentId":"file"}}]}}
     """)
+
+    @Test fun unknownCharsetsAndMalformedSendersDoNotFailTheMessage() {
+        val payload = message().getJSONObject("payload")
+        payload.getJSONArray("headers").put(0, JSONObject().put("name", "From").put("value", "Broken <<sender"))
+        payload.getJSONArray("parts").getJSONObject(0).put("headers", org.json.JSONArray().put(
+            JSONObject().put("name", "Content-Type").put("value", "text/plain; charset=x-unknown-charset")))
+        val mail = GmailClient({ "token" }, { "me@example.com" }).decode(message().put("payload", payload))
+        assertEquals("Hello", mail.body)
+        assertEquals("Broken <<sender" to "", mail.sender to mail.address)
+        assertEquals(1_700_000_000_000L, mail.receivedAt)
+        assertEquals("https://mail.google.com/mail/?authuser=me%40example.com#all/Opaque/ID=", mail.webLink)
+    }
 
     @Test fun preservesLabelsAndDecodesMultipartMessages() {
         val mail = GmailClient({ "token" }, { "me@example.com" }).decode(message())
@@ -51,7 +121,9 @@ class GmailClientTest {
             server.enqueue(MockResponse().setBody(message().toString()))
             val state = client.loadMore(MailboxState(nextPages = mapOf(Folder.Inbox to "opaque+/=")), Folder.Inbox)
             assertEquals("opaque+/=", server.takeRequest().requestUrl!!.queryParameter("pageToken"))
-            assertEquals("/gmail/messages/Opaque%2FID=?format=full", server.takeRequest().path)
+            val detail = server.takeRequest().requestUrl!!
+            assertEquals("/gmail/messages/Opaque%2FID=", detail.encodedPath)
+            assertEquals("full", detail.queryParameter("format"))
             assertFalse(state.hasMore(Folder.Inbox))
             assertEquals(1, state.messages.size)
         }

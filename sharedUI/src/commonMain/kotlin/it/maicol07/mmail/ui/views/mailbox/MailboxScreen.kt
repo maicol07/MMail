@@ -18,6 +18,7 @@ import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.PlatformBackHandler
+import it.maicol07.mmail.rememberAttachmentSavePicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.MailAction
 import kotlinx.coroutines.launch
@@ -46,15 +47,11 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    suspend fun refreshMailbox() {
-        viewModel.refresh(folder)
-        val loaded = viewModel.mailbox
-        val selected = loaded.messages.find { it.id == selectedId }
-        if (selected != null) {
-            viewModel.openMessage(selected)
-        } else selectedId = null
-    }
     val perform: (suspend () -> Unit) -> Unit = viewModel::perform
+    val savePicker = rememberAttachmentSavePicker(viewModel::finishAttachmentSave)
+    val saveAttachment: (Mail, MailAttachment) -> Unit = { mail, file ->
+        perform { viewModel.prepareAttachmentSave(mail, file); savePicker(file) }
+    }
     LaunchedEffect(folder, busy) {
         if (!busy && failure == null && folder != Folder.Starred && folder !in mailbox.loadedFolders && mailbox.folders.any { it.folder == folder }) {
             perform { viewModel.loadFolder(folder) }
@@ -71,7 +68,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                 Text(stringResource(if (onAddAccount != null) Res.string.connect_mail_account else if (provider.configured) Res.string.connect_outlook else Res.string.outlook_configuration_required))
                 failure?.let { Text(stringResource(it.title), color = MaterialTheme.colorScheme.error) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
-                Button(shapes = ButtonDefaults.shapes(), onClick = { if (onAddAccount != null) onAddAccount() else perform { viewModel.signIn() } }, enabled = provider.configured && !busy) {
+                Button(shapes = ButtonDefaults.shapes(), onClick = { if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() } }, enabled = provider.configured && !busy) {
                     Text(stringResource(if (onAddAccount != null) Res.string.add_account else Res.string.sign_in_outlook))
                 }
             }
@@ -102,7 +99,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
             scope.launch { drawerState.close(); perform { viewModel.selectAccount(id) } }
         }
         val addAccount: () -> Unit = {
-            scope.launch { drawerState.close(); if (onAddAccount != null) onAddAccount() else perform { viewModel.signIn() } }
+            scope.launch { drawerState.close(); if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() } }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val permanentNavigation = maxWidth >= 1200.dp
@@ -171,7 +168,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                                     onReply = {
                                         if (recipient.isBlank() && subject.isBlank() && body.isBlank()) {
                                             recipient = selected.address
-                                            subject = if (selected.subject.startsWith("Re: ")) selected.subject else "Re: ${selected.subject}"
+                                            subject = selected.replySubject()
                                             replyTo = selected.id
                                         } else scope.launch { snackbar.showSnackbar(draftResumed) }
                                         composing = true
@@ -217,7 +214,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                             failure?.let { error ->
                                 Text(stringResource(error.title), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
                                 if (error == MailFailure.Authentication) TextButton(onClick = {
-                                    if (onAddAccount != null) onAddAccount() else perform { viewModel.signIn() }
+                                    if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() }
                                 }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.connect_account)) }
                             }
                             SharedTransitionLayout(Modifier.weight(1f).padding(end = if (twoPanes) 16.dp else 0.dp)) {
@@ -244,7 +241,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                                         onStar = toggleStar,
                                         onAttachment = { mail -> perform { viewModel.openAttachments(mail) } },
                                         hasMore = mailbox.hasMore(folder), loading = busy, loadFailed = failure != null,
-                                        onRefresh = { perform { refreshMailbox() } },
+                                        onRefresh = { perform { selectedId = viewModel.reload(folder, selectedId) } },
                                         onLoadMore = { perform { viewModel.loadMore(folder) } },
                                         scrollState = listScrollState, visibilityScope = visibilityScope, modifier = modifier,
                                     )
@@ -268,6 +265,10 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                                                 mail,
                                                 onAttachment = { perform { viewModel.openAttachments(mail) } },
                                                 visibilityScope = if (twoPanes) null else this,
+                                                busy = busy,
+                                                onOpenAttachment = { file -> perform { viewModel.openAttachment(mail, file) } },
+                                                onSaveAttachment = { file -> saveAttachment(mail, file) },
+                                                onShareAttachment = { file -> perform { viewModel.shareAttachment(mail, file) } },
                                                 renderingDefaults = renderingPreferences.options,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
@@ -290,6 +291,14 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                 }
             }
         }
+        state.attachments?.let { (mail, files) ->
+            val message = mail.copy(attachments = files)
+            AttachmentSheet(files, busy, failure,
+                onOpen = { file -> perform { viewModel.openAttachment(file) } },
+                onSave = { file -> saveAttachment(message, file) },
+                onShare = { file -> perform { viewModel.shareAttachment(message, file) } },
+                onDismiss = viewModel::dismissAttachments)
+        }
         if (showingFilters) FilterSheet(
             filter = filter,
             onFilter = { filter = it; selectedId = null },
@@ -302,7 +311,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
             onRecipient = { recipient = it }, onSubject = { subject = it }, onBody = { body = it },
             onClose = { if (!busy) composing = false },
             onSend = {
-                perform {
+                viewModel.performExclusive {
                     viewModel.send(recipient, subject, body, replyTo)
                     composing = false
                     recipient = ""
@@ -310,7 +319,6 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                     body = ""
                     replyTo = null
                     scope.launch { snackbar.showSnackbar(sentNotice) }
-                    refreshMailbox()
                 }
             },
         )
@@ -327,4 +335,5 @@ val MailFailure.title: org.jetbrains.compose.resources.StringResource
         MailFailure.SendUncertain -> Res.string.error_send_uncertain
         MailFailure.DevicePolicy -> Res.string.error_device_policy
         MailFailure.GoogleConfiguration -> Res.string.error_google_configuration
+        MailFailure.NoAttachmentApp -> Res.string.error_attachment_app
     }

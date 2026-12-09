@@ -1,8 +1,6 @@
 package it.maicol07.mmail.data
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import com.microsoft.identity.client.AcquireTokenParameters
@@ -33,7 +31,7 @@ class OutlookProvider(
     activity: Activity,
     private val clientId: String,
     private val signatureHash: String,
-) : AccountMailProvider {
+) : NativeAttachmentProvider(activity) {
     private val context = activity.applicationContext
     private var activityReference = WeakReference(activity)
     fun attachActivity(activity: Activity) { activityReference = WeakReference(activity) }
@@ -128,6 +126,7 @@ class OutlookProvider(
     override suspend fun signOut() {
         val app = application()
         val current = account ?: return
+        clearAttachments()
         suspendCancellableCoroutine { continuation ->
             app.removeAccount(current, object : IMultipleAccountPublicClientApplication.RemoveAccountCallback {
                 override fun onRemoved() {
@@ -192,17 +191,7 @@ class OutlookProvider(
     override suspend fun move(id: String, destination: Folder) = graph.move(id, destination)
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = graph.send(recipient, subject, body, replyTo)
 
-    override fun openAttachments(mail: Mail) {
-        // shortcut: Outlook handles attachments; add native downloads when files must open inside MMail.
-        val uri = Uri.parse(mail.webLink)
-        if (uri.scheme != "https" || uri.host !in setOf("outlook.live.com", "outlook.office.com", "outlook.office365.com")) {
-            throw MailProviderException(MailFailure.InvalidResponse)
-        }
-        try {
-            val activity = activityReference.get() ?: throw MailProviderException(MailFailure.Rejected)
-            activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        } catch (exception: ActivityNotFoundException) {
-            throw MailProviderException(MailFailure.Rejected, exception)
-        }
-    }
+    override suspend fun listAttachments(mail: Mail): List<MailAttachment> = graph.loadAttachments(mail)
+    override suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File) =
+        graph.downloadAttachment(mail, attachment, destination)
 }

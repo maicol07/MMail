@@ -53,6 +53,7 @@ kotlin {
             implementation(libs.android.mail)
             implementation(libs.android.activation)
             implementation(libs.okhttp)
+            implementation(libs.jackson.core)
             implementation(libs.jsoup)
             implementation(libs.compose.webview)
         }
@@ -75,6 +76,6 @@ symbolCraft {
     generatePreview = false
     materialSymbols(
         "mail", "inbox", "star", "send", "archive", "delete", "edit", "search",
-        "close", "arrow_back", "reply", "menu", "filter_list", "attach_file", "settings", "folder", "report", "add", "expand_more", "person", "image", "security", "chevron_right",
+        "close", "arrow_back", "reply", "menu", "filter_list", "attach_file", "settings", "folder", "report", "add", "expand_more", "person", "image", "security", "chevron_right", "more_vert",
     ) { bothFills(500, SymbolVariant.ROUNDED) }
 }

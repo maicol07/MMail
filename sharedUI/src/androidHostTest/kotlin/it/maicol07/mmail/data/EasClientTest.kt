@@ -6,8 +6,51 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
+import java.io.File
 
 class EasClientTest {
+    @Test fun listsAttachmentReferencesFromFetchedMessageProperties() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = EasClient(credentials, "device", server.url("/eas"))
+            server.enqueue(response(folders()))
+            client.loadFolders()
+            server.enqueue(response(sync("key1")))
+            server.enqueue(response(sync("key2", eas("0:Commands", eas("0:Add", eas("0:ServerId", "id"), message())))))
+            val mail = client.loadFolder(MailboxState(), Folder.Inbox).messages.single()
+            server.enqueue(response(eas("20:ItemOperations", eas("20:Status", "1"), eas("20:Response", eas("20:Fetch",
+                eas("20:Status", "1"), eas("0:CollectionId", "Folder/A"), eas("0:ServerId", "id"),
+                eas("20:Properties", eas("17:Attachments", eas("17:Attachment", eas("17:FileReference", "Opaque/Ref="),
+                    eas("17:DisplayName", "file.pdf"), eas("17:EstimatedDataSize", "2048"), eas("17:ContentType", "application/pdf")))))))))
+            assertEquals(listOf(MailAttachment("Opaque/Ref=", "file.pdf", "application/pdf", size = 2048)), client.loadAttachments(mail))
+            assertEquals(4, server.requestCount)
+        }
+    }
+
+    @Test fun downloadsBinaryAttachmentsWithoutUtf8CorruptionAndChecksStatus() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = EasClient(credentials, "device", server.url("/eas"))
+            val attachment = MailAttachment("opaque/Reference=", "file.pdf", "application/pdf")
+            val bytes = byteArrayOf(0, -1, -128, 42)
+            fun result(status: String, reference: String) = eas("20:ItemOperations", eas("20:Status", "1"), eas("20:Response",
+                eas("20:Fetch", eas("20:Status", status), eas("17:FileReference", reference),
+                    eas("20:Properties", EasElement("20:Data", opaque = bytes)))))
+            server.enqueue(response(result("1", attachment.id)))
+            val destination = File.createTempFile("eas-attachment", ".bin").apply { deleteOnExit() }
+            client.downloadAttachment(attachment, destination)
+            assertContentEquals(bytes, destination.readBytes())
+            val request = server.takeRequest()
+            assertEquals("ItemOperations", request.requestUrl!!.queryParameter("Cmd"))
+            assertEquals(attachment.id, EasWbxml.decode(request.body.readByteArray()).child("20:Fetch")!!.value("17:FileReference"))
+            server.enqueue(response(result("6", attachment.id)))
+            assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> { client.downloadAttachment(attachment, destination) }.failure)
+            server.enqueue(response(result("1", "other")))
+            assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> { client.downloadAttachment(attachment, destination) }.failure)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     private val credentials = EasCredentials("https://exchange.example.com", "DOMAIN\\user", "test-password", "user@example.com")
     private fun response(root: EasElement): MockResponse = MockResponse().setBody(Buffer().write(EasWbxml.encode(root)))
     private fun folders() = eas("7:FolderSync", eas("7:Status", "1"), eas("7:SyncKey", "folders-key"), eas("7:Changes",

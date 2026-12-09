@@ -1,6 +1,10 @@
 package it.maicol07.mmail.ui.components
 
 import androidx.compose.foundation.layout.Box
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
@@ -82,3 +86,8 @@ fun SenderAvatar(name: String, index: Int, modifier: Modifier = Modifier, addres
         }
     }
 }
+
+/** Formats the server timestamp at display time so zone and locale changes apply. */
+fun receivedLabel(receivedAt: Long?): String = receivedAt?.let {
+    Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+}.orEmpty()

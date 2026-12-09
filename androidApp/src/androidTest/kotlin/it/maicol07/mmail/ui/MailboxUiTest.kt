@@ -8,6 +8,17 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import it.maicol07.mmail.App
 import it.maicol07.mmail.data.*
 import kotlinx.coroutines.CompletableDeferred
@@ -33,8 +44,8 @@ class MailboxUiTest(
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun locales(): List<Array<String>> = listOf(
-            arrayOf("en", "Unread", "Filters", "Show messages", "Filters: Unread", "Back to messages", "Open attachments with the mail provider"),
-            arrayOf("it", "Da leggere", "Filtri", "Mostra messaggi", "Filtri: Da leggere", "Torna ai messaggi", "Apri allegati con il provider di posta"),
+            arrayOf("en", "Unread", "Filters", "Show messages", "Filters: Unread", "Back to messages", "Open attachments"),
+            arrayOf("it", "Da leggere", "Filtri", "Mostra messaggi", "Filtri: Da leggere", "Torna ai messaggi", "Apri allegati"),
         )
     }
 
@@ -43,6 +54,15 @@ class MailboxUiTest(
     private val provider = TestMailProvider()
     private val renderingPreferences = RenderingPreferences(RenderingOptions()) { }
     private val originalLocale = java.util.Locale.getDefault()
+    private var pickerIntent: Intent? = null
+    private var pickerRequest = 0
+    private val results = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+            pickerRequest = requestCode
+            pickerIntent = contract.createIntent(InstrumentationRegistry.getInstrumentation().targetContext, input)
+        }
+    }
+    private val resultOwner = object : ActivityResultRegistryOwner { override val activityResultRegistry = results }
 
     @Before
     fun setResourceLocale() {
@@ -58,9 +78,50 @@ class MailboxUiTest(
     private fun showApp() {
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList(languageTag))) {
-                Box(Modifier.requiredSize(400.dp, 800.dp).testTag("mailbox-root")) { App(provider, renderingPreferences) }
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides resultOwner) {
+                    Box(Modifier.requiredSize(400.dp, 800.dp).testTag("mailbox-root")) { App(provider, renderingPreferences) }
+                }
             }
         }
+    }
+
+    @Test
+    fun attachmentMetadataDoesNotDownloadFilesAndShareUsesTheSelectedFile() {
+        showApp()
+        compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithText("file.pdf").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("application/pdf").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, provider.attachmentsOpened); assertEquals(0, provider.attachmentsShared) }
+        compose.onNodeWithContentDescription(if (languageTag == "it") "Azioni per file.pdf" else "Actions for file.pdf").performClick()
+        compose.onNodeWithText(if (languageTag == "it") "Condividi" else "Share").performClick()
+        compose.runOnIdle { assertEquals(1, provider.attachmentsShared) }
+    }
+
+    @Test
+    fun attachmentSaveWaitsForDocumentSelectionAndCancellationDoesNotDownload() {
+        showApp()
+        compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithText("file.pdf").performScrollTo()
+        fun save() {
+            compose.onNodeWithContentDescription(if (languageTag == "it") "Azioni per file.pdf" else "Actions for file.pdf").performClick()
+            compose.onNodeWithText(if (languageTag == "it") "Salva…" else "Save…").performClick()
+        }
+        save()
+        compose.runOnIdle {
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, pickerIntent!!.action)
+            assertEquals("application/pdf", pickerIntent!!.type)
+            assertEquals("file.pdf", pickerIntent!!.getStringExtra(Intent.EXTRA_TITLE))
+            assertEquals(0, provider.attachmentsSaved)
+            results.dispatchResult(pickerRequest, ActivityResult(Activity.RESULT_CANCELED, null))
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(0, provider.attachmentsSaved) }
+        save()
+        compose.runOnIdle {
+            results.dispatchResult(pickerRequest, ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.parse("content://test/document"))))
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, provider.attachmentsSaved); assertEquals("content://test/document", provider.savedDestination) }
     }
 
     @Test
@@ -120,7 +181,7 @@ class MailboxUiTest(
     fun sharedTransitionRoundTripAndAttachmentChipRemainInteractive() {
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
-        compose.onNodeWithText(attachments).performScrollTo().assertHasClickAction().performClick()
+        compose.onNodeWithText("file.pdf").performScrollTo().assertHasClickAction().performClick()
         compose.runOnIdle { assertEquals(1, provider.attachmentsOpened) }
         compose.onNodeWithContentDescription(back).performClick()
         compose.onNodeWithText(provider.message.subject).assertIsDisplayed()
@@ -134,7 +195,7 @@ class MailboxUiTest(
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
         compose.onNodeWithTag("message-html").assertExists()
-        compose.onNodeWithText(attachments).performScrollTo().assertHasClickAction().performClick()
+        compose.onNodeWithText("file.pdf").performScrollTo().assertHasClickAction().performClick()
         compose.runOnIdle { assertEquals(1, provider.attachmentsOpened) }
         compose.onNodeWithContentDescription(back).performClick()
         compose.onNodeWithText(provider.message.subject).assertIsDisplayed()
@@ -204,12 +265,15 @@ class MailboxUiTest(
 }
 
 internal class TestMailProvider : MailProvider {
-    val message = Mail("test-id", "Test sender", "sender@example.com", "Test subject", "Test body", "10:00", unread = true, hasAttachments = true)
+    val message = Mail("test-id", "Test sender", "sender@example.com", "Test subject", "Test body", unread = true, hasAttachments = true)
     val olderMessage = message.copy(id = "older-id", subject = "Older subject", unread = false, hasAttachments = false)
     private var mailbox = MailboxState(listOf(message.copy(body = "Preview")) + (1..19).map {
         message.copy(id = "page-$it", subject = "Message $it", unread = false, hasAttachments = false)
     }, mapOf(Folder.Inbox to "next-page"))
     var attachmentsOpened = 0
+    var attachmentsShared = 0
+    var attachmentsSaved = 0
+    var savedDestination: String? = null
     var pagesLoaded = 0
     var mailboxLoads = 0
     var failNextPage = false
@@ -240,5 +304,8 @@ internal class TestMailProvider : MailProvider {
     override suspend fun setStarred(id: String, starred: Boolean) { mailbox = mailbox.toggleStar(id) }
     override suspend fun move(id: String, destination: Folder) { mailbox = mailbox.move(id, destination) }
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = Unit
-    override fun openAttachments(mail: Mail) { attachmentsOpened++ }
+    override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = listOf(MailAttachment("file", "file.pdf", "application/pdf", size = 2048))
+    override suspend fun openAttachment(mail: Mail, attachment: MailAttachment) { attachmentsOpened++ }
+    override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String) { attachmentsSaved++; savedDestination = destination }
+    override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment) { attachmentsShared++ }
 }

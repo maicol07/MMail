@@ -1,18 +1,61 @@
 package it.maicol07.mmail.data
 
 import java.util.concurrent.TimeUnit
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.json.JSONObject
 
 class GraphClientTest {
+    @Test fun listsAttachmentPagesAndDownloadsRawBytesWithImmutableIds() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GraphClient({ "token" }, server.url("/v1.0/"))
+            val mail = decodeMail(message(), Folder.Inbox, "Body")
+            server.enqueue(MockResponse().setBody("""{"value":[{"id":"file/ID=","name":"file.pdf","size":4,"contentType":"application/pdf","@odata.type":"#microsoft.graph.fileAttachment"}],"@odata.nextLink":"${server.url("/v1.0/next")}"}"""))
+            server.enqueue(MockResponse().setBody("""{"value":[{"id":"cloud","name":"cloud.docx","size":0,"@odata.type":"#microsoft.graph.referenceAttachment"}]}"""))
+            val files = client.loadAttachments(mail)
+            assertEquals(2, files.size)
+            assertEquals(4L, files.first().size)
+            assertTrue(!files.last().downloadable)
+            val request = server.takeRequest()
+            assertTrue(request.path!!.startsWith("/v1.0/me/messages/immutable%2Fid=/attachments?"))
+            assertEquals("IdType=\"ImmutableId\"", request.getHeader("Prefer"))
+            server.takeRequest()
+            val bytes = byteArrayOf(0, -1, -128, 42)
+            server.enqueue(MockResponse().setBody(okio.Buffer().write(bytes)))
+            val destination = File.createTempFile("graph-attachment", ".bin").apply { deleteOnExit() }
+            client.downloadAttachment(mail, files.first(), destination)
+            kotlin.test.assertContentEquals(bytes, destination.readBytes())
+            assertEquals("/v1.0/me/messages/immutable%2Fid=/attachments/file%2FID=/\$value", server.takeRequest().path)
+            server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(18 * 1024 * 1024))))
+            client.downloadAttachment(mail, files.first(), destination)
+            assertEquals(18L * 1024 * 1024, destination.length())
+        }
+    }
+
+    @Test fun rejectsForeignAttachmentPaginationBeforeSendingTokens() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setBody("""{"value":[],"@odata.nextLink":"https://attacker.example/v1.0/next"}"""))
+            var tokens = 0
+            val client = GraphClient({ tokens++; "token" }, server.url("/v1.0/"))
+            assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> {
+                client.loadAttachments(decodeMail(message(), Folder.Inbox, "Body"))
+            }.failure)
+            assertEquals(1, tokens)
+        }
+    }
+
     @Test
     fun discoversNestedFoldersAndLoadsTheirMessagesOnDemand() = runBlocking {
         MockWebServer().use { server ->
@@ -87,6 +130,15 @@ class GraphClientTest {
         "flag":{"flagStatus":"flagged"},"hasAttachments":true,"webLink":"https://outlook.office.com/mail/test"
     }""")
 
+    /** Standard folders load in parallel, so responses are routed by path instead of arrival order. */
+    private fun MockWebServer.serveFolders(inbox: MockResponse, extra: Map<String, MockResponse> = emptyMap()) {
+        dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path!!.startsWith("/v1.0/me/mailFolders/inbox/")) inbox
+                else extra[request.path] ?: MockResponse().setBody("{\"value\":[]}")
+        }
+    }
+
     private fun page(message: JSONObject, next: String? = null): MockResponse {
         val json = JSONObject().put("value", org.json.JSONArray().put(message))
         if (next != null) json.put("@odata.nextLink", next)
@@ -110,22 +162,19 @@ class GraphClientTest {
     fun defersPaginationAndBodiesUntilRequested() = runBlocking {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(page(message(), server.url("/v1.0/page2").toString()))
-            repeat(4) { server.enqueue(MockResponse().setBody("{\"value\":[]}")) }
+            server.serveFolders(page(message(), server.url("/v1.0/page2").toString()), mapOf("/v1.0/page2" to page(message().put("id", "second"))))
             val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
             val mailbox = client.loadMailbox()
             assertEquals(listOf("immutable/id="), mailbox.messages.map { it.id })
             assertEquals("Preview", mailbox.messages.single().body)
             assertTrue(mailbox.hasMore(Folder.Inbox))
             assertEquals(5, server.requestCount)
-            val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+            val request = (1..5).map { server.takeRequest(1, TimeUnit.SECONDS)!! }.single { it.path!!.startsWith("/v1.0/me/mailFolders/inbox/") }
             assertEquals("Bearer test-token", request.getHeader("Authorization"))
             assertTrue(request.getHeader("Prefer")!!.contains("ImmutableId"))
             assertEquals("IdType=\"ImmutableId\"", request.getHeader("Prefer"))
             assertEquals("receivedDateTime desc", request.requestUrl!!.queryParameter("\$orderby"))
             assertTrue("body" !in request.requestUrl!!.queryParameter("\$select")!!.split(","))
-            repeat(4) { server.takeRequest() }
-            server.enqueue(page(message().put("id", "second")))
             val expanded = client.loadMore(mailbox, Folder.Inbox)
             assertEquals(listOf("immutable/id=", "second"), expanded.messages.map { it.id })
             assertTrue(!expanded.hasMore(Folder.Inbox))
@@ -167,8 +216,7 @@ class GraphClientTest {
     fun refusesForeignPaginationLinksBeforeRequestingAnotherToken() = runBlocking {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(page(message(), "https://attacker.example/v1.0/messages"))
-            repeat(4) { server.enqueue(MockResponse().setBody("{\"value\":[]}")) }
+            server.serveFolders(page(message(), "https://attacker.example/v1.0/messages"))
             var tokens = 0
             val client = GraphClient({ tokens++; "test-token" }, server.url("/v1.0/"))
             val mailbox = client.loadMailbox()
@@ -226,7 +274,7 @@ class GraphClientTest {
             server.start()
             repeat(3) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
             val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
-            assertEquals(MailFailure.Network, assertFailsWith<MailProviderException> { client.loadMailbox() }.failure)
+            assertEquals(MailFailure.Network, assertFailsWith<MailProviderException> { client.loadFolder(MailboxState(), Folder.Inbox) }.failure)
             assertEquals(3, server.requestCount)
         }
     }

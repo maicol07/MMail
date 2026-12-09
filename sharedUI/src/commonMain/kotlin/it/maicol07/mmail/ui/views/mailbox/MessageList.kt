@@ -35,6 +35,7 @@ import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.AttachmentChip
 import it.maicol07.mmail.ui.components.mailSharedBounds
+import it.maicol07.mmail.ui.components.receivedLabel
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -135,7 +136,7 @@ fun SharedTransitionScope.MessageList(
                                     fontWeight = if (mail.unread) FontWeight.Bold else FontWeight.Medium,
                                 )
                                 if (mail.unread) Box(Modifier.padding(horizontal = 6.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                                Text(mail.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(receivedLabel(mail.receivedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text(
                                 mail.subject, maxLines = 1, overflow = TextOverflow.Ellipsis,
