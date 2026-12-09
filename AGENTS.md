@@ -1,6 +1,6 @@
 # MMail
 
-Android-only email client built with Kotlin 2.4.21, Compose Multiplatform 1.13.0-alpha02, and Material 3 Expressive. Modules: `androidApp` and `sharedUI`. The latter uses Kotlin Multiplatform with Android as its only target to retain the UI structure and Compose Resources. Package: `it.maicol07.mmail`.
+Android-only email client built with Kotlin 2.5.0, Compose Multiplatform 1.13.0, and Material 3 Expressive. Modules: `androidApp` and `sharedUI`. The latter uses Kotlin Multiplatform with Android as its only target to retain the UI structure and Compose Resources. Package: `it.maicol07.mmail`.
 
 ## Conventions
 
