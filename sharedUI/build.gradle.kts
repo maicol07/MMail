@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.symbolCraft)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.sqldelight)
 }
 
 kotlin {
@@ -56,9 +57,11 @@ kotlin {
             implementation(libs.jackson.core)
             implementation(libs.jsoup)
             implementation(libs.compose.webview)
+            implementation(libs.sqldelight.android.driver)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.json)
+            implementation(libs.sqldelight.sqlite.driver)
             implementation(libs.okhttp.mockwebserver)
         }
     }
@@ -69,6 +72,17 @@ tasks.matching { it.name.startsWith("compile") }.configureEach {
 }
 
 compose.resources { packageOfResClass = "it.maicol07.mmail.resources" }
+
+sqldelight {
+    databases {
+        create("MailDatabase") {
+            packageName = "it.maicol07.mmail.db"
+            // Committed schema snapshots let verifySqlDelightMigration check every future .sqm file.
+            schemaOutputDirectory = file("src/commonMain/sqldelight/databases")
+            verifyMigrations = true
+        }
+    }
+}
 
 symbolCraft {
     outputDirectory = "build/generated/source/symbolcraft/commonMain/kotlin"
