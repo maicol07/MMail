@@ -72,6 +72,29 @@ class GmailClientTest {
         }
     }
 
+    @Test fun searchCombinesTermsWithTheFolderAndPagesWithItsToken() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/"))
+            server.enqueue(MockResponse().setBody("""{"messages":[{"id":"Opaque/ID="}],"nextPageToken":"token-2"}"""))
+            server.enqueue(MockResponse().setBody(message().toString()))
+            val first = client.search(MailboxState(), Folder.Inbox, "from:alice", null)
+            val inbox = server.takeRequest().requestUrl!!
+            assertEquals("(from:alice)", inbox.queryParameter("q"))
+            assertEquals("INBOX", inbox.queryParameter("labelIds"))
+            server.takeRequest()
+            assertEquals(ServerSearch(Folder.Inbox, "from:alice", "token-2"), first.search)
+            assertTrue(first.nextPages.isEmpty())
+            server.enqueue(MockResponse().setBody("""{}"""))
+            val archive = client.search(first, Folder.Archive, "from:alice", "token-2")
+            val request = server.takeRequest().requestUrl!!
+            assertEquals("-in:inbox -in:trash -in:spam (from:alice)", request.queryParameter("q"))
+            assertNull(request.queryParameter("labelIds"))
+            assertEquals("token-2", request.queryParameter("pageToken"))
+            assertEquals(ServerSearch(Folder.Archive, "from:alice", null), archive.search)
+        }
+    }
+
     private fun message(): JSONObject = JSONObject("""{
       "id":"Opaque/ID=","threadId":"thread","internalDate":"1700000000000",
       "labelIds":["INBOX","UNREAD","STARRED","Label_Project"],"snippet":"Preview",

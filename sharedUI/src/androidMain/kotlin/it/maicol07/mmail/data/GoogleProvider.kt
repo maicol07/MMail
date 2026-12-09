@@ -173,6 +173,8 @@ class GoogleProvider(activity: ComponentActivity) : NativeAttachmentProvider(act
     override suspend fun loadFolders(): List<AccountFolder> = gmail { loadFolders() }
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = gmail { loadFolder(mailbox, folder) }
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = gmail { loadMore(mailbox, folder) }
+    override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
+        gmail { search(mailbox, folder, query, cursor) }
     override suspend fun loadMessage(mail: Mail): Mail = gmail { loadMessage(mail) }
     override suspend fun markRead(id: String) = gmail { markRead(id) }
     override suspend fun setStarred(id: String, starred: Boolean) = gmail { setStarred(id, starred) }

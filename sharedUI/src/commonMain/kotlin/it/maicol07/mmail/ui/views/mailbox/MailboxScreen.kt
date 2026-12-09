@@ -81,6 +81,8 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
         val sentNotice = stringResource(Res.string.message_sent)
         val draftResumed = stringResource(Res.string.draft_resumed)
         val messages = mailbox.messagesIn(folder, query, filter)
+        // Once submitted, paging continues the server search instead of the folder.
+        val search = mailbox.searchFor(folder, query)
         val selected = mailbox.messages.find { it.id == selectedId }
         val toggleStar: (String) -> Unit = { id ->
             perform { viewModel.toggleStar(id) }
@@ -169,10 +171,10 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             if (selected != null) {
-                                MessageToolbar(selected, onBack = { selectedId = null }, onStar = { toggleStar(selected.id) })
+                                MessageToolbar(selected, onBack = { selectedId = null }, onStar = { toggleStar(selected.id) }.takeUnless { selected.readOnly })
                             } else {
                                 SearchBarDefaults.InputField(
-                                    query = query, onQueryChange = { query = it }, onSearch = {},
+                                    query = query, onQueryChange = { query = it }, onSearch = { perform { viewModel.search(folder, it) } },
                                     // The list filters in place, so the field never expands into a search view.
                                     expanded = false, onExpandedChange = {},
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -214,7 +216,7 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                                 // Mark read after opening so unread filtering does not remove the shared source mid-transition.
                                 LaunchedEffect(transition.currentState, busy) {
                                     if (busy || failure != null) return@LaunchedEffect
-                                    mailbox.messages.find { it.id == transition.currentState && it.unread }?.let { mail ->
+                                    mailbox.messages.find { it.id == transition.currentState && it.unread && !it.readOnly }?.let { mail ->
                                         perform { viewModel.markRead(mail.id) }
                                     }
                                 }
@@ -232,9 +234,9 @@ fun MailboxScreen(viewModel: MailboxViewModel, renderingPreferences: RenderingPr
                                         onAttachment = { mail -> perform { viewModel.openAttachments(mail) } },
                                         onFilter = { filter = it; selectedId = null },
                                         onArchive = if (Folder.Archive in mailbox.unavailableFolders) null else { mail -> moveMail(mail, Folder.Archive) },
-                                        hasMore = mailbox.hasMore(folder), loading = busy, loadFailed = failure != null,
+                                        hasMore = search?.let { it.next != null } ?: mailbox.hasMore(folder), loading = busy, loadFailed = failure != null,
                                         onRefresh = { perform { selectedId = viewModel.reload(folder, selectedId) } },
-                                        onLoadMore = { perform { viewModel.loadMore(folder) } },
+                                        onLoadMore = { perform { if (search != null) viewModel.searchMore(folder, query) else viewModel.loadMore(folder) } },
                                         scrollState = listScrollState, visibilityScope = visibilityScope, modifier = modifier,
                                     )
                                 }

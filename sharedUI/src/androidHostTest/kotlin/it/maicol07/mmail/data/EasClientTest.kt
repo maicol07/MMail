@@ -51,6 +51,46 @@ class EasClientTest {
         }
     }
 
+    @Test fun searchesTheFolderAndFetchesReadOnlyHitsByLongId() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = EasClient(credentials, "device", server.url("/eas"))
+            server.enqueue(response(folders()))
+            client.loadFolders()
+            server.takeRequest()
+            val synced = client.decode("synced", Folder.Inbox, message())
+            fun hit(id: String, subject: String) = eas("15:Result", eas("0:Class", "Email"), eas("15:LongId", id), eas("0:CollectionId", "Folder/A"),
+                eas("15:Properties", *message().children.map { if (it.tag == "2:Subject") eas("2:Subject", subject) else it }.toTypedArray()))
+            server.enqueue(response(eas("15:Search", eas("15:Status", "1"), eas("15:Response", eas("15:Store", eas("15:Status", "1"),
+                hit("Long/1", "Subject"), hit("Long/2", "Other"), eas("15:Range", "0-49"), eas("15:Total", "60"))))))
+            val found = client.search(MailboxState(listOf(synced)), Folder.Inbox, "hello", null)
+            val store = EasWbxml.decode(server.takeRequest().body.readByteArray()).child("15:Store")!!
+            val query = store.child("15:Query")!!.child("15:And")!!
+            assertEquals("Folder/A", query.value("0:CollectionId"))
+            assertEquals("hello", query.value("15:FreeText"))
+            assertEquals("0-49", store.child("15:Options")!!.value("15:Range"))
+            assertNotNull(store.child("15:Options")!!.child("15:RebuildResults"))
+            // The first hit duplicates the synced message and is dropped.
+            val hit = found.messages.last()
+            assertEquals(listOf("synced", "~Long/2"), found.messages.map { it.id })
+            assertTrue(hit.readOnly)
+            assertEquals(ServerSearch(Folder.Inbox, "hello", "50"), found.search)
+            server.enqueue(response(eas("20:ItemOperations", eas("20:Status", "1"), eas("20:Response", eas("20:Fetch",
+                eas("20:Status", "1"), eas("15:LongId", "Long/2"), eas("20:Properties", *message().children.toTypedArray()))))))
+            val opened = client.loadMessage(hit)
+            assertTrue(opened.readOnly)
+            assertEquals("Long/2", EasWbxml.decode(server.takeRequest().body.readByteArray()).child("20:Fetch")!!.value("15:LongId"))
+            assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> { client.markRead(hit.id) }.failure)
+            server.enqueue(response(eas("15:Search", eas("15:Status", "1"), eas("15:Response", eas("15:Store", eas("15:Status", "1"),
+                eas("15:Result"), eas("15:Total", "60"))))))
+            val last = client.search(found, Folder.Inbox, "hello", "50")
+            val options = EasWbxml.decode(server.takeRequest().body.readByteArray()).child("15:Store")!!.child("15:Options")!!
+            assertEquals("50-99", options.value("15:Range"))
+            assertNull(options.child("15:RebuildResults"))
+            assertNull(last.search!!.next)
+        }
+    }
+
     private val credentials = EasCredentials("https://exchange.example.com", "DOMAIN\\user", "test-password", "user@example.com")
     private fun response(root: EasElement): MockResponse = MockResponse().setBody(Buffer().write(EasWbxml.encode(root)))
     private fun folders() = eas("7:FolderSync", eas("7:Status", "1"), eas("7:SyncKey", "folders-key"), eas("7:Changes",

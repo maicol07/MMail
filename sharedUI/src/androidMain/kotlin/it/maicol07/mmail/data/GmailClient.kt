@@ -69,10 +69,23 @@ internal class GmailClient(
         val source = if (folder == Folder.Starred) state.nextPages.keys.firstOrNull { it != Folder.Trash } ?: return state else folder
         return page(state, source, state.nextPages[source] ?: return state)
     }
-    private suspend fun page(state: MailboxState, folder: Folder, cursor: String?): MailboxState = json {
+    private suspend fun page(state: MailboxState, folder: Folder, cursor: String?): MailboxState {
+        val (messages, next) = fetchPage(folder, null, cursor)
+        return state.copy(messages = (state.messages + messages).distinctBy { it.id }, loadedFolders = state.loadedFolders + folder,
+            nextPages = (state.nextPages - folder).let { if (next == null) it else it + (folder to next) })
+    }
+
+    suspend fun search(state: MailboxState, folder: Folder, terms: String, cursor: String?): MailboxState {
+        val (messages, next) = fetchPage(folder, terms, cursor)
+        return state.withSearchResults(folder, terms, messages, next)
+    }
+
+    /** Lists one page of [folder], optionally narrowed by Gmail search [terms], and returns its messages and page token. */
+    private suspend fun fetchPage(folder: Folder, terms: String?, cursor: String?): Pair<List<Mail>, String?> = json {
         val query = mutableMapOf("maxResults" to "100", "includeSpamTrash" to "true")
-        if (folder == Folder.Archive) query["q"] = "-in:inbox -in:trash -in:spam"
-        else query["labelIds"] = systemLabels[folder] ?: folder.id
+        val filters = listOfNotNull("-in:inbox -in:trash -in:spam".takeIf { folder == Folder.Archive }, terms?.let { "($it)" })
+        if (filters.isNotEmpty()) query["q"] = filters.joinToString(" ")
+        if (folder != Folder.Archive) query["labelIds"] = systemLabels[folder] ?: folder.id
         cursor?.let { query["pageToken"] = it }
         val page = request("GET", listOf("messages"), query)
         val values = page.optJSONArray("messages") ?: JSONArray()
@@ -86,8 +99,7 @@ internal class GmailClient(
         }
         val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
         if (next != null && next == cursor) throw MailProviderException(MailFailure.InvalidResponse)
-        state.copy(messages = (state.messages + messages).distinctBy { it.id }, loadedFolders = state.loadedFolders + folder,
-            nextPages = (state.nextPages - folder).let { if (next == null) it else it + (folder to next) })
+        messages to next
     }
 
     suspend fun loadMessage(mail: Mail): Mail = json {

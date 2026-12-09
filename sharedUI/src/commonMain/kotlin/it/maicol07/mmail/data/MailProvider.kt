@@ -9,6 +9,8 @@ interface MailProvider {
     suspend fun loadFolders(): List<AccountFolder> = emptyList()
     suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = loadMore(mailbox, folder)
     suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState
+    /** Searches [folder] on the server; a null [cursor] starts a new search, otherwise continues [MailboxState.search]. */
+    suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState
     suspend fun loadMessage(mail: Mail): Mail
     suspend fun markRead(id: String)
     suspend fun setStarred(id: String, starred: Boolean)

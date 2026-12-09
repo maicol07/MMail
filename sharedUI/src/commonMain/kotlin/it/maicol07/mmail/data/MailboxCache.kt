@@ -54,7 +54,7 @@ class MailboxCache(private val database: MailDatabase, private val dispatcher: C
                 queries.insertFolderState(Folder_state(accountId, folder.id, mailbox.nextPages[folder],
                     folder in mailbox.loadedFolders, folder in mailbox.unavailableFolders))
             }
-            mailbox.messages.forEachIndexed { index, mail ->
+            mailbox.messages.filterNot { it.readOnly }.forEachIndexed { index, mail ->
                 val position = index.toLong()
                 queries.insertMessage(Message(accountId, position, mail.id, mail.sender, mail.address, mail.subject, mail.body,
                     mail.folder.id, mail.unread, mail.starred, mail.hasAttachments, mail.recipient, mail.webLink, mail.htmlBody, mail.receivedAt))

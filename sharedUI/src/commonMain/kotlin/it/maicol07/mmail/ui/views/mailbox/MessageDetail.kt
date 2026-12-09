@@ -140,7 +140,7 @@ fun SharedTransitionScope.MessageDetail(
                 Spacer(Modifier.height(88.dp))
             }
         }
-        MessageActions(
+        if (!mail.readOnly) MessageActions(
             mail, unavailableFolders, onMove, onReply,
             Modifier.align(toolbarAlignment).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(16.dp),
         )
@@ -181,7 +181,7 @@ private fun MessageActions(mail: Mail, unavailableFolders: Set<Folder>, onMove: 
 
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun MessageToolbar(mail: Mail, onBack: () -> Unit, onStar: () -> Unit) {
+fun MessageToolbar(mail: Mail, onBack: () -> Unit, onStar: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -189,7 +189,7 @@ fun MessageToolbar(mail: Mail, onBack: () -> Unit, onStar: () -> Unit) {
             Icon(Icons.ArrowBackW500Rounded, stringResource(Res.string.back))
         }
         Spacer(Modifier.weight(1f))
-        FilledTonalIconToggleButton(
+        if (onStar != null) FilledTonalIconToggleButton(
             checked = mail.starred, onCheckedChange = { onStar() }, shapes = IconButtonDefaults.toggleableShapes(),
             modifier = Modifier.size(48.dp),
             colors = IconButtonDefaults.filledTonalIconToggleButtonColors(

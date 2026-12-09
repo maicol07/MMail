@@ -43,7 +43,12 @@ data class Mail(
     val attachments: List<MailAttachment> = emptyList(),
     /** Epoch milliseconds when the server received the message, if known. */
     val receivedAt: Long? = null,
+    /** A server search hit that the provider can open but not modify; never persisted. */
+    val readOnly: Boolean = false,
 )
+
+/** Server-side search results merged into the mailbox for [folder] and the trimmed [query]; [next] continues paging. */
+data class ServerSearch(val folder: Folder, val query: String, val next: String?)
 
 data class MailboxState(
     val messages: List<Mail> = emptyList(),
@@ -51,7 +56,14 @@ data class MailboxState(
     val folders: List<AccountFolder> = emptyList(),
     val loadedFolders: Set<Folder> = emptySet(),
     val unavailableFolders: Set<Folder> = emptySet(),
+    val search: ServerSearch? = null,
 ) {
+    fun searchFor(folder: Folder, query: String): ServerSearch? = search?.takeIf { it.folder == folder && it.query == query.trim() }
+
+    /** Adds search hits without replacing messages already loaded, which may carry opened bodies. */
+    fun withSearchResults(folder: Folder, query: String, results: List<Mail>, next: String?): MailboxState =
+        copy(messages = (messages + results).distinctBy { it.id }, search = ServerSearch(folder, query, next))
+
     fun hasMore(folder: Folder): Boolean = if (folder == Folder.Starred) nextPages.keys.any { it != Folder.Trash } else folder in nextPages
 
     fun messagesIn(folder: Folder, query: String, filter: MailFilter): List<Mail> = messages.filter { mail ->

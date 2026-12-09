@@ -296,6 +296,8 @@ internal class TestMailProvider : MailProvider {
         this.mailbox = mailbox.copy(messages = mailbox.messages + olderMessage, nextPages = mailbox.nextPages - folder)
         return this.mailbox
     }
+    override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
+        mailbox.withSearchResults(folder, query, emptyList(), null)
     override suspend fun loadMessage(mail: Mail): Mail {
         messageLoads++
         return mail.copy(body = fullBody, htmlBody = htmlBody)

@@ -33,9 +33,23 @@ internal class GraphClient(
 
     private fun folderUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/mailFolders").addPathSegment(id).build()
 
-    private fun messagePage(folder: Folder): HttpUrl = folderUrl(folder.graphName).newBuilder().addPathSegment("messages")
+    private fun messages(folder: Folder): HttpUrl.Builder = folderUrl(folder.graphName).newBuilder().addPathSegment("messages")
         .addQueryParameter("\$select", "id,from,toRecipients,subject,bodyPreview,receivedDateTime,isRead,flag,hasAttachments,webLink")
+
+    private fun messagePage(folder: Folder): HttpUrl = messages(folder)
         .addQueryParameter("\$orderby", "receivedDateTime desc").addQueryParameter("\$top", "100").build()
+
+    /** Graph orders `$search` results by relevance and rejects `$orderby`; the list sorts them by date. */
+    suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState {
+        val url = if (cursor == null) messages(folder).addQueryParameter("\$search", "\"${query.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+            .addQueryParameter("\$top", "50").build() else link(cursor)
+        val (messages, next) = fetchPage(folder, url)
+        return mailbox.withSearchResults(folder, query, messages, next)
+    }
+
+    private fun link(value: String): HttpUrl = try { value.toHttpUrl() } catch (exception: IllegalArgumentException) {
+        throw MailProviderException(MailFailure.InvalidResponse, exception)
+    }
 
     suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState =
         if (folder == Folder.Starred || folder in mailbox.loadedFolders) mailbox else loadPage(mailbox, folder, messagePage(folder))
@@ -98,13 +112,20 @@ internal class GraphClient(
     suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState {
         val source = if (folder == Folder.Starred) mailbox.nextPages.keys.firstOrNull { it != Folder.Trash } ?: return mailbox else folder
         val next = mailbox.nextPages[source] ?: return mailbox
-        val url = try { next.toHttpUrl() } catch (exception: IllegalArgumentException) {
-            throw MailProviderException(MailFailure.InvalidResponse, exception)
-        }
-        return loadPage(mailbox, source, url)
+        return loadPage(mailbox, source, link(next))
     }
 
     private suspend fun loadPage(mailbox: MailboxState, folder: Folder, url: HttpUrl): MailboxState {
+        val (messages, next) = fetchPage(folder, url)
+        return mailbox.copy(
+            messages = (mailbox.messages + messages).distinctBy { it.id },
+            nextPages = (mailbox.nextPages - folder).let { if (next == null) it else it + (folder to next) },
+            loadedFolders = mailbox.loadedFolders + folder,
+        )
+    }
+
+    /** Returns the page's summaries and its next link. */
+    private suspend fun fetchPage(folder: Folder, url: HttpUrl): Pair<List<Mail>, String?> {
         val page = request("GET", url)
         try {
             val values = page.getJSONArray("value")
@@ -114,11 +135,7 @@ internal class GraphClient(
             }
             val next = if (page.isNull("@odata.nextLink")) null else page.getString("@odata.nextLink")
             if (next == url.toString()) throw MailProviderException(MailFailure.InvalidResponse)
-            return mailbox.copy(
-                messages = (mailbox.messages + messages).distinctBy { it.id },
-                nextPages = (mailbox.nextPages - folder).let { if (next == null) it else it + (folder to next) },
-                loadedFolders = mailbox.loadedFolders + folder,
-            )
+            return messages to next
         } catch (exception: JSONException) {
             throw MailProviderException(MailFailure.InvalidResponse, exception)
         }

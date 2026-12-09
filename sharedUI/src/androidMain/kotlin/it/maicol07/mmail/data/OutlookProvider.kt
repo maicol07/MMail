@@ -186,6 +186,8 @@ class OutlookProvider(
     override suspend fun loadFolders(): List<AccountFolder> = graph.loadFolders()
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadFolder(mailbox, folder)
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadMore(mailbox, folder)
+    override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
+        graph.search(mailbox, folder, query, cursor)
     override suspend fun loadMessage(mail: Mail): Mail = graph.loadMessage(mail)
     override suspend fun setStarred(id: String, starred: Boolean) = graph.setStarred(id, starred)
     override suspend fun move(id: String, destination: Folder) = graph.move(id, destination)

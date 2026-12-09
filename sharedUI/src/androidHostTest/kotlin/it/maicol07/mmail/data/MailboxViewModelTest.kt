@@ -243,6 +243,27 @@ class MailboxViewModelTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun serverSearchPagesItsOwnCursorAndNeverPersistsReadOnlyHits() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val cache = testMailboxCache()
+            val viewModel = MailboxViewModel(AccountsProvider(), cache)
+            advanceUntilIdle()
+            viewModel.perform { viewModel.search(Folder.Starred, "Subject") }
+            advanceUntilIdle()
+            assertNull(viewModel.mailbox.search)
+            viewModel.perform { viewModel.search(Folder.Inbox, " Subject ") }
+            advanceUntilIdle()
+            assertEquals("1", viewModel.mailbox.searchFor(Folder.Inbox, "Subject")?.next)
+            assertNull(viewModel.mailbox.searchFor(Folder.Inbox, "Other"))
+            viewModel.perform { viewModel.searchMore(Folder.Inbox, "Subject") }
+            advanceUntilIdle()
+            assertEquals(listOf("same-id", "hit-0", "hit-1"), viewModel.mailbox.messages.map { it.id })
+            assertNull(viewModel.mailbox.search?.next)
+            assertEquals(listOf("same-id", "hit-0"), cache.load("a")?.messages?.map { it.id })
+        } finally { Dispatchers.resetMain() }
+    }
+
     private class AccountsProvider(override val kind: ProviderKind = ProviderKind.Outlook) : AccountMailProvider {
         var attachmentFailure: MailFailure? = null
         var saves = 0
@@ -261,6 +282,9 @@ class MailboxViewModelTest {
             loadedFolders = setOf(Folder.Inbox),
         )
         override suspend fun loadMore(mailbox: MailboxState, folder: Folder) = mailbox
+        override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?) =
+            mailbox.withSearchResults(folder, query, listOf(Mail("hit-${cursor ?: 0}", "Hit", "hit@example.com", query, "Body", readOnly = cursor != null)),
+                if (cursor == null) "1" else null)
         override suspend fun loadMessage(mail: Mail) = mail
         override suspend fun photo(address: String?): ByteArray? = null
         override suspend fun markRead(id: String) = Unit

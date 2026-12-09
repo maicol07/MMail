@@ -143,6 +143,18 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
 
     suspend fun loadFolder(folder: Folder) { mailbox = provider.loadFolder(mailbox, folder) }
     suspend fun loadMore(folder: Folder) { mailbox = provider.loadMore(mailbox, folder) }
+
+    /** Starts a server search in [folder]; the virtual Starred folder only filters loaded messages. */
+    suspend fun search(folder: Folder, query: String) {
+        val terms = query.trim()
+        if (terms.isEmpty() || folder == Folder.Starred) return
+        mailbox = provider.search(mailbox, folder, terms, null)
+    }
+
+    suspend fun searchMore(folder: Folder, query: String) {
+        val search = mailbox.searchFor(folder, query) ?: return
+        mailbox = provider.search(mailbox, folder, search.query, search.next ?: return)
+    }
     suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
         provider.send(recipient, subject, body, replyTo)
         // Sent Items reloads when shown instead of refreshing every folder after each send.

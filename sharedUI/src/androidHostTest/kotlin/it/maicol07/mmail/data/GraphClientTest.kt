@@ -145,6 +145,28 @@ class GraphClientTest {
         return MockResponse().setBody(json.toString())
     }
 
+    @Test fun searchesTheFolderWithQuotedKqlAndPagesWithoutChangingFolderCursors() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GraphClient({ "token" }, server.url("/v1.0/"))
+            server.enqueue(page(message(), server.url("/v1.0/search-next").toString()))
+            val existing = MailboxState(nextPages = mapOf(Folder.Inbox to "inbox-next"))
+            val first = client.search(existing, Folder.Inbox, "say \"hi\"", null)
+            val request = server.takeRequest().requestUrl!!
+            assertEquals("/v1.0/me/mailFolders/inbox/messages", request.encodedPath)
+            assertEquals("\"say \\\"hi\\\"\"", request.queryParameter("\$search"))
+            assertNull(request.queryParameter("\$orderby"))
+            assertEquals(ServerSearch(Folder.Inbox, "say \"hi\"", server.url("/v1.0/search-next").toString()), first.search)
+            assertEquals(existing.nextPages, first.nextPages)
+            assertEquals("immutable/id=", first.messages.single().id)
+            server.enqueue(page(message().put("id", "second")))
+            val second = client.search(first, Folder.Inbox, "say \"hi\"", first.search!!.next)
+            assertEquals("/v1.0/search-next", server.takeRequest().path)
+            assertEquals(listOf("immutable/id=", "second"), second.messages.map { it.id })
+            assertNull(second.search!!.next)
+        }
+    }
+
     @Test
     fun decodesGraphFieldsAndRejectsMalformedResponses() {
         val mail = decodeMail(message(), Folder.Inbox, "Full body")

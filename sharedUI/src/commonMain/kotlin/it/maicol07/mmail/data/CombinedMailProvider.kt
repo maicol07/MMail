@@ -61,6 +61,8 @@ class CombinedMailProvider(
     override suspend fun loadFolders(): List<AccountFolder> = current.loadFolders()
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = current.loadFolder(mailbox, folder)
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = current.loadMore(mailbox, folder)
+    override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
+        current.search(mailbox, folder, query, cursor)
     override suspend fun loadMessage(mail: Mail): Mail = current.loadMessage(mail)
     override suspend fun markRead(id: String) = current.markRead(id)
     override suspend fun setStarred(id: String, starred: Boolean) = current.setStarred(id, starred)

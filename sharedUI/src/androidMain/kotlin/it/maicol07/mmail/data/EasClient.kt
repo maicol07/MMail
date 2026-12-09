@@ -126,18 +126,45 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         return state.copy(messages = messages, loadedFolders = state.loadedFolders + folder,
             nextPages = (state.nextPages - folder).let { if (more) it + (folder to next) else it })
     }
-    suspend fun loadMessage(mail: Mail): Mail = decode(mail.id, mail.folder, messageProperties(mail))
+    suspend fun loadMessage(mail: Mail): Mail = decode(mail.id, mail.folder, messageProperties(mail)).copy(readOnly = mail.readOnly)
 
     private suspend fun messageProperties(mail: Mail): EasElement {
-        val (folderId, serverId) = locate(mail.id)
+        val longId = mail.id.takeIf { mail.readOnly }?.removePrefix(SEARCH_ID_PREFIX)
+        val target = if (longId != null) listOf(eas("15:LongId", longId))
+            else locate(mail.id).let { (folderId, serverId) -> listOf(eas("0:CollectionId", folderId), eas("0:ServerId", serverId)) }
         val root = command("ItemOperations", eas("20:ItemOperations", eas("20:Fetch", eas("20:Store", "Mailbox"),
-            eas("0:CollectionId", folderId), eas("0:ServerId", serverId), eas("20:Options", eas("17:BodyPreference", eas("17:Type", "2"))))))
+            *target.toTypedArray(), eas("20:Options", eas("17:BodyPreference", eas("17:Type", "2"))))))
             ?: throw MailProviderException(MailFailure.InvalidResponse)
         success(root, "20:Status")
         val result = root.child("20:Response")?.child("20:Fetch") ?: throw MailProviderException(MailFailure.InvalidResponse)
         success(result, "20:Status")
-        if (result.value("0:CollectionId") != folderId || result.value("0:ServerId") != serverId) throw MailProviderException(MailFailure.InvalidResponse)
+        if (target.any { result.value(it.tag) != it.text }) throw MailProviderException(MailFailure.InvalidResponse)
         return result.child("20:Properties") ?: throw MailProviderException(MailFailure.InvalidResponse)
+    }
+
+    /** Search hits carry a LongId but no ServerId, so they can be fetched but not changed or moved. */
+    suspend fun search(state: MailboxState, folder: Folder, terms: String, cursor: String?): MailboxState {
+        val collection = folderIds[folder] ?: throw MailProviderException(MailFailure.Rejected)
+        val start = if (cursor == null) 0 else cursor.toIntOrNull() ?: throw MailProviderException(MailFailure.InvalidResponse)
+        val options = listOfNotNull(eas("15:RebuildResults").takeIf { cursor == null }, eas("15:Range", "$start-${start + SEARCH_PAGE - 1}"),
+            eas("17:BodyPreference", eas("17:Type", "2"), eas("17:TruncationSize", "512")))
+        val root = command("Search", eas("15:Search", eas("15:Store", eas("15:Name", "Mailbox"),
+            eas("15:Query", eas("15:And", eas("0:Class", "Email"), eas("0:CollectionId", collection), eas("15:FreeText", terms))),
+            eas("15:Options", *options.toTypedArray())))) ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(root, "15:Status")
+        val store = root.child("15:Response")?.child("15:Store") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(store, "15:Status")
+        val loaded = state.messages.filter { it.folder == folder && !it.readOnly }
+        // An empty result set is a single Result without children.
+        val hits = store.children.filter { it.tag == "15:Result" && it.children.isNotEmpty() }.map { result ->
+            val longId = result.value("15:LongId")
+            if (longId.isBlank() || result.value("0:CollectionId") != collection) throw MailProviderException(MailFailure.InvalidResponse)
+            decode(SEARCH_ID_PREFIX + longId, folder, result.child("15:Properties") ?: throw MailProviderException(MailFailure.InvalidResponse))
+                .copy(readOnly = true)
+        // ponytail: hits have no ServerId, so synced duplicates are matched by date, sender and subject.
+        }.filterNot { hit -> loaded.any { it.receivedAt == hit.receivedAt && it.address == hit.address && it.subject == hit.subject } }
+        val total = store.child("15:Total")?.text?.let { it.toIntOrNull() ?: throw MailProviderException(MailFailure.InvalidResponse) } ?: 0
+        return state.withSearchResults(folder, terms, hits, (start + SEARCH_PAGE).takeIf { it < total }?.toString())
     }
 
     suspend fun loadAttachments(mail: Mail): List<MailAttachment> =
@@ -218,6 +245,10 @@ internal class EasClient(private val credentials: EasCredentials, private val de
             receivedAt = received.toInstant().toEpochMilli())
     }
 }
+
+private const val SEARCH_PAGE = 50
+/** '~' is outside the Base64url alphabet used by synced message IDs. */
+private const val SEARCH_ID_PREFIX = "~"
 
 internal fun easEndpoint(server: String): HttpUrl {
     val url = try { server.toHttpUrl() } catch (exception: IllegalArgumentException) { throw MailProviderException(MailFailure.Rejected, exception) }

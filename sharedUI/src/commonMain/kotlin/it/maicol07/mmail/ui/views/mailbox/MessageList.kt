@@ -127,7 +127,7 @@ fun SharedTransitionScope.MessageList(
                 itemsIndexed(sectionMessages, key = { _, mail -> mail.id }) { index, mail ->
                     MessageRow(
                         mail, index, sectionMessages.lastIndex, selectedId == mail.id,
-                        onOpen, onStar, onAttachment, onArchive?.takeIf { mail.folder != Folder.Archive && mail.folder != Folder.Trash },
+                        onOpen, onStar, onAttachment, onArchive?.takeIf { mail.folder != Folder.Archive && mail.folder != Folder.Trash && !mail.readOnly },
                         visibilityScope, Modifier.animateItem(fadeInSpec = fadeSpec, placementSpec = placementSpec, fadeOutSpec = fadeSpec),
                     )
                 }
@@ -263,7 +263,7 @@ private fun SharedTransitionScope.MessageRow(
                         )
                     }
                 }
-                MailAction(
+                if (!mail.readOnly) MailAction(
                     if (mail.starred) Icons.StarW500RoundedFill else Icons.StarW500Rounded,
                     stringResource(if (mail.starred) Res.string.remove_star else Res.string.add_star),
                     onClick = { onStar(mail.id) },
