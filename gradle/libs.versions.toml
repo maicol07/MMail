@@ -11,8 +11,16 @@ okhttp = "4.12.0"
 koin = "4.2.2"
 lifecycle = "2.11.0"
 navigation3 = "1.2.0"
+androidx-navigation3 = "1.2.0"
 serialization = "1.12.0"
 coroutines = "1.11.0"
+playServicesAuth = "22.0.0"
+kxml = "2.3.0"
+androidMail = "1.6.7"
+json = "20240303"
+jacksonCore = "2.22.4"
+jsoup = "1.23.2"
+composeWebview = "0.33.6"
 
 [libraries]
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose" }
@@ -26,20 +34,20 @@ compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", ve
 androidx-activityCompose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 materialKolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 msal = { module = "com.microsoft.identity.client:msal", version.ref = "msal" }
-google-auth = { module = "com.google.android.gms:play-services-auth", version = "22.0.0" }
-kxml = { module = "net.sf.kxml:kxml2", version = "2.3.0" }
-android-mail = { module = "com.sun.mail:android-mail", version = "1.6.7" }
-android-activation = { module = "com.sun.mail:android-activation", version = "1.6.7" }
+google-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
+kxml = { module = "net.sf.kxml:kxml2", version.ref = "kxml" }
+android-mail = { module = "com.sun.mail:android-mail", version.ref = "androidMail" }
+android-activation = { module = "com.sun.mail:android-activation", version.ref = "androidMail" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
-json = { module = "org.json:json", version = "20240303" }
-jackson-core = { module = "com.fasterxml.jackson.core:jackson-core", version = "2.22.4" }
-jsoup = { module = "org.jsoup:jsoup", version = "1.23.2" }
-compose-webview = { module = "io.github.kevinnzou:compose-webview", version = "0.33.6" }
+json = { module = "org.json:json", version.ref = "json" }
+jackson-core = { module = "com.fasterxml.jackson.core:jackson-core", version.ref = "jacksonCore" }
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+compose-webview = { module = "io.github.kevinnzou:compose-webview", version.ref = "composeWebview" }
 koin-compose = { module = "io.insert-koin:koin-compose", version.ref = "koin" }
 koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", version.ref = "koin" }
 lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
+navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "androidx-navigation3" }
 navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
