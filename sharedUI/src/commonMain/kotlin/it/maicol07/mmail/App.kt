@@ -37,6 +37,12 @@ fun App(
         val viewModel = koinViewModel<MailboxViewModel>(key = "mailbox:${provider.hashCode()}")
         val registry = koinInject<ProviderRegistry>()
         var addingAccount by remember { mutableStateOf(false) }
+        val signIn: (ProviderKind, EasCredentials?) -> Unit = { kind, credentials ->
+            viewModel.performExclusive {
+                viewModel.signIn(kind, credentials)
+                addingAccount = false
+            }
+        }
         val state by viewModel.uiState.collectAsState()
         LaunchedEffect(state.accountId) { if (state.accountId != null) addingAccount = false }
         val backStack = rememberNavBackStack(Destination.Mailbox)
@@ -65,12 +71,7 @@ fun App(
             }
         }
         AppTheme(isSystemInDarkTheme()) {
-            if (addingAccount) AddAccountDialog(registry, state, onDismiss = { addingAccount = false }) { kind, credentials ->
-                viewModel.performExclusive {
-                    viewModel.signIn(kind, credentials)
-                    addingAccount = false
-                }
-            }
+            if (addingAccount) AddAccountDialog(registry, state, onDismiss = { addingAccount = false }, onSignIn = signIn)
             CompositionLocalProvider(
                 LocalAvatarLoader provides avatarLoader,
                 LocalAvatarOptions provides renderingPreferences.options,
@@ -84,6 +85,8 @@ fun App(
                             savedScreens.SaveableStateProvider(state.accountId ?: "signed-out") {
                                 MailboxScreen(viewModel, renderingPreferences, onSettings = { backStack.add(Destination.Settings) },
                                     onAddAccount = if (registry.providers.isEmpty()) null else { { addingAccount = true } },
+                                    registry = registry.takeIf { it.providers.isNotEmpty() },
+                                    onSignIn = if (registry.providers.isEmpty()) null else signIn,
                                     openRequest = openRequest?.takeIf { it.accountId == state.accountId }, onOpenRequestHandled = onOpenRequestHandled)
                             }
                         }

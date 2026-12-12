@@ -8,7 +8,6 @@
     <string name="accounts">Account</string>
     <string name="accounts_description">Gestisci gli account collegati e cambia casella di posta.</string>
     <string name="add_account">Aggiungi account</string>
-    <string name="add_outlook_account">Aggiungi account Microsoft</string>
     <string name="sender_pictures">Immagini dei mittenti</string>
     <string name="sender_pictures_description">Mostra le foto dei mittenti, poi Gravatar, le icone dei domini o le iniziali.</string>
     <string name="directory_pictures">Foto Outlook e della directory</string>
@@ -67,7 +66,6 @@
     <string name="draft_resumed">Ripresa la composizione già iniziata</string>
     <string name="personal_mail">LA TUA POSTA</string>
     <string name="working">Connessione al server di posta…</string>
-    <string name="connect_outlook">Collega il tuo account Microsoft per leggere e inviare email.</string>
     <string name="outlook_configuration_required">Outlook non è configurato. Aggiungi la registrazione Microsoft a local.properties e ricompila.</string>
     <string name="sign_in_outlook">Accedi con Microsoft</string>
     <string name="sign_out">Disconnetti</string>
@@ -87,10 +85,7 @@
     <string name="error_send_uncertain">Impossibile confermare l’invio. Controlla la posta inviata prima di inviare di nuovo.</string>
     <string name="message_sent">Il server di posta ha accettato il messaggio per l’invio</string>
     <string name="send_notice">Il messaggio verrà inviato dall’account selezionato.</string>
-    <string name="add_google_account">Aggiungi account Google</string>
     <string name="cancel">Annulla</string>
-    <string name="add_eas_account">Aggiungi account Exchange ActiveSync</string>
-    <string name="connect_mail_account">Collega un account Microsoft, Google o Exchange ActiveSync.</string>
     <string name="connect_account">Collega</string>
     <string name="eas_server">URL del server (HTTPS)</string>
     <string name="email_address">Indirizzo email</string>
@@ -126,4 +121,22 @@
         <item quantity="one">%1$d nuovo messaggio</item>
         <item quantity="other">%1$d nuovi messaggi</item>
     </plurals>
+    <string name="onboarding_title">Benvenuto in MMail</string>
+    <string name="onboarding_subtitle">Una casella espressiva per i tuoi account Microsoft, Google ed Exchange.</string>
+    <string name="onboarding_feature_accounts">Tutti gli account insieme</string>
+    <string name="onboarding_feature_accounts_description">Passa tra caselle Microsoft, Google ed Exchange ActiveSync.</string>
+    <string name="onboarding_feature_offline">Pronta appena la apri</string>
+    <string name="onboarding_feature_offline_description">La casella viene memorizzata sul dispositivo e aggiornata in background.</string>
+    <string name="onboarding_feature_privacy">Privata per impostazione predefinita</string>
+    <string name="onboarding_feature_privacy_description">Immagini remote, script e stili restano bloccati finché non li consenti.</string>
+    <string name="onboarding_get_started">Inizia</string>
+    <string name="choose_provider">Scegli un provider di posta</string>
+    <string name="choose_provider_description">Puoi aggiungere gli altri account più tardi dalle impostazioni.</string>
+    <string name="provider_outlook">Microsoft</string>
+    <string name="provider_outlook_description">Outlook.com, Microsoft 365</string>
+    <string name="provider_google">Google</string>
+    <string name="provider_google_description">Gmail, Google Workspace</string>
+    <string name="provider_eas">Exchange ActiveSync</string>
+    <string name="provider_eas_description">Server Exchange locale</string>
+    <string name="provider_not_configured">Non disponibile in questa build</string>
 </resources>

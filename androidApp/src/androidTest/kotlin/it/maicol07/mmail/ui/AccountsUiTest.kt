@@ -43,9 +43,9 @@ class AccountsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("Add Google account").performClick()
+        compose.onNodeWithText("Google", substring = false).performClick()
         compose.runOnIdle { assertTrue(selected == ProviderKind.Google && credentials == null) }
-        compose.onNodeWithText("Add Exchange ActiveSync account").performClick()
+        compose.onNodeWithText("Exchange ActiveSync", substring = false).performClick()
         compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
         compose.onNodeWithText("Server URL (HTTPS)").performTextInput("http://exchange.example.com")
         compose.onNodeWithText("Email address", substring = false).performTextInput("user@example.com")

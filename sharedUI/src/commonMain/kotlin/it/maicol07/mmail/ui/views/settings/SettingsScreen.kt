@@ -15,6 +15,7 @@ import it.maicol07.mmail.data.*
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
+import it.maicol07.mmail.ui.components.label
 import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
 import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
 import it.maicol07.mmail.ui.navigation.Destination
@@ -82,7 +83,7 @@ fun SettingsScreen(
                             ListItem(
                                 selected = account.id == state.accountId,
                                 onClick = { onAccount(account.id) }, enabled = !state.busy,
-                                supportingContent = { Text(account.provider.name) },
+                                supportingContent = { Text(stringResource(account.provider.label)) },
                                 leadingContent = { SenderAvatar(account.address, 0, address = account.address, owner = account.id == state.accountId) },
                                 trailingContent = { RadioButton(account.id == state.accountId, onClick = null, enabled = !state.busy) },
                                 shapes = ListItemDefaults.expressiveSegmentedShapes(index, state.accounts.size),

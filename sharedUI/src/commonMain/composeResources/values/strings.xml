@@ -8,7 +8,6 @@
     <string name="accounts">Accounts</string>
     <string name="accounts_description">Manage connected accounts and switch mailboxes.</string>
     <string name="add_account">Add account</string>
-    <string name="add_outlook_account">Add Microsoft account</string>
     <string name="sender_pictures">Sender pictures</string>
     <string name="sender_pictures_description">Show sender photos, then Gravatar, domain icons or initials.</string>
     <string name="directory_pictures">Outlook and directory photos</string>
@@ -67,7 +66,6 @@
     <string name="draft_resumed">Resumed your existing draft</string>
     <string name="personal_mail">YOUR MAIL</string>
     <string name="working">Connecting to the mail server…</string>
-    <string name="connect_outlook">Connect your Microsoft account to read and send mail.</string>
     <string name="outlook_configuration_required">Outlook is not configured. Add the Microsoft app registration to local.properties and rebuild.</string>
     <string name="sign_in_outlook">Sign in with Microsoft</string>
     <string name="sign_out">Sign out</string>
@@ -87,10 +85,7 @@
     <string name="error_send_uncertain">Sending could not be confirmed. Check Sent mail before sending again.</string>
     <string name="message_sent">The mail server accepted the message for sending</string>
     <string name="send_notice">This message will be sent from the selected account.</string>
-    <string name="add_google_account">Add Google account</string>
     <string name="cancel">Cancel</string>
-    <string name="add_eas_account">Add Exchange ActiveSync account</string>
-    <string name="connect_mail_account">Connect a Microsoft, Google or Exchange ActiveSync account.</string>
     <string name="connect_account">Connect</string>
     <string name="eas_server">Server URL (HTTPS)</string>
     <string name="email_address">Email address</string>
@@ -126,4 +121,22 @@
         <item quantity="one">%1$d new message</item>
         <item quantity="other">%1$d new messages</item>
     </plurals>
+    <string name="onboarding_title">Welcome to MMail</string>
+    <string name="onboarding_subtitle">One expressive inbox for your Microsoft, Google and Exchange accounts.</string>
+    <string name="onboarding_feature_accounts">Every account together</string>
+    <string name="onboarding_feature_accounts_description">Switch between Microsoft, Google and Exchange ActiveSync mailboxes.</string>
+    <string name="onboarding_feature_offline">Ready when you open it</string>
+    <string name="onboarding_feature_offline_description">The mailbox is cached on this device and refreshed in the background.</string>
+    <string name="onboarding_feature_privacy">Private by default</string>
+    <string name="onboarding_feature_privacy_description">Remote images, scripts and styles stay blocked until you allow them.</string>
+    <string name="onboarding_get_started">Get started</string>
+    <string name="choose_provider">Choose a mail provider</string>
+    <string name="choose_provider_description">You can add the other accounts later from Settings.</string>
+    <string name="provider_outlook">Microsoft</string>
+    <string name="provider_outlook_description">Outlook.com, Microsoft 365</string>
+    <string name="provider_google">Google</string>
+    <string name="provider_google_description">Gmail, Google Workspace</string>
+    <string name="provider_eas">Exchange ActiveSync</string>
+    <string name="provider_eas_description">On-premises Exchange server</string>
+    <string name="provider_not_configured">Not available in this build</string>
 </resources>

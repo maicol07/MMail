@@ -22,6 +22,7 @@ import it.maicol07.mmail.PlatformBackHandler
 import it.maicol07.mmail.rememberAttachmentSavePicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.MailAction
+import it.maicol07.mmail.ui.views.onboarding.OnboardingScreen
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -29,6 +30,8 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun MailboxScreen(
     viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null,
+    /** Signs in through a chosen provider; null when no provider registry is available. */
+    registry: ProviderRegistry? = null, onSignIn: ((ProviderKind, EasCredentials?) -> Unit)? = null,
     openRequest: MessageTarget? = null, onOpenRequestHandled: () -> Unit = {},
 ) {
     val provider = viewModel.provider
@@ -82,16 +85,11 @@ fun MailboxScreen(
 
     run {
         if (account == null) {
-            Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(Res.string.app_name), style = MaterialTheme.typography.headlineLarge)
-                Spacer(Modifier.height(24.dp))
-                Text(stringResource(if (onAddAccount != null) Res.string.connect_mail_account else if (provider.configured) Res.string.connect_outlook else Res.string.outlook_configuration_required))
-                failure?.let { Text(stringResource(it.title), color = MaterialTheme.colorScheme.error) }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp))
-                Button(shapes = ButtonDefaults.shapes(), onClick = { if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() } }, enabled = provider.configured && !busy) {
-                    Text(stringResource(if (onAddAccount != null) Res.string.add_account else Res.string.sign_in_outlook))
-                }
-            }
+            OnboardingScreen(
+                registry = registry, busy = busy, failure = failure,
+                configured = registry?.providers?.any { it.configured } ?: provider.configured,
+                onSignIn = onSignIn, onLegacySignIn = { viewModel.performExclusive { viewModel.signIn() } },
+            )
             return@run
         }
         val archived = stringResource(Res.string.archived)
