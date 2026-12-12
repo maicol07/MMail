@@ -3,7 +3,6 @@ agp = "9.5.3"
 kotlin = "2.5.0"
 compose = "1.13.0"
 activity = "1.13.0"
-materialKolor = "5.0.1"
 symbolCraft = "0.5.0"
 androidx-compose = "1.13.1"
 msal = "8.7.1"
@@ -34,7 +33,6 @@ compose-resources = { module = "org.jetbrains.compose.components:components-reso
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "androidx-compose" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "androidx-compose" }
 androidx-activityCompose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
-materialKolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
 msal = { module = "com.microsoft.identity.client:msal", version.ref = "msal" }
 google-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
 kxml = { module = "net.sf.kxml:kxml2", version.ref = "kxml" }

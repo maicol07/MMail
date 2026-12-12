@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.MMail" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

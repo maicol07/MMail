@@ -1,29 +1,25 @@
 package it.maicol07.mmail.ui.theme
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
-import com.materialkolor.DynamicMaterialExpressiveTheme
-import com.materialkolor.PaletteStyle
-import com.materialkolor.dynamiccolor.ColorSpec
-import com.materialkolor.rememberDynamicMaterialThemeState
+import androidx.compose.ui.Modifier
 
+/** The platform colour scheme: Material You on Android 12+, the Material baseline otherwise. */
 @Composable
-expect fun platformSeedColor(): Color
+expect fun platformColorScheme(dark: Boolean): ColorScheme
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val state = rememberDynamicMaterialThemeState(
-        isDark = dark,
-        seedColor = platformSeedColor(),
-        style = PaletteStyle.TonalSpot,
-        specVersion = ColorSpec.SpecVersion.SPEC_2025,
-    )
-    DynamicMaterialExpressiveTheme(
-        state = state,
+    MaterialExpressiveTheme(
+        colorScheme = platformColorScheme(dark),
         motionScheme = MotionScheme.expressive(),
-        content = content,
-    )
+    ) {
+        Surface(Modifier.fillMaxSize(), content = content)
+    }
 }

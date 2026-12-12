@@ -34,7 +34,6 @@ kotlin {
             implementation(libs.compose.animation)
             api(libs.compose.material3)
             implementation(libs.compose.resources)
-            implementation(libs.materialKolor)
             implementation(libs.koin.compose)
             implementation(libs.koin.compose.viewmodel)
             implementation(libs.lifecycle.viewmodel)
