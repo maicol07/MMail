@@ -1,0 +1,7 @@
+<resources>
+    <color name="launcher_background">@android:color/system_accent1_900</color>
+    <color name="launcher_shape">@android:color/system_accent1_300</color>
+    <color name="launcher_envelope">@android:color/system_accent1_900</color>
+    <color name="launcher_flap">@android:color/system_accent1_100</color>
+    <color name="launcher_sparkle">@android:color/system_accent3_200</color>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <color name="launcher_background">#241E30</color>
+    <color name="launcher_shape">#B9A6E6</color>
+    <color name="launcher_envelope">#241E30</color>
+    <color name="launcher_flap">#EADDFF</color>
+    <color name="launcher_sparkle">#FFB4AB</color>
+</resources>
