@@ -71,7 +71,8 @@ fun App(
             }
         }
         AppTheme(isSystemInDarkTheme()) {
-            if (addingAccount) AddAccountDialog(registry, state, onDismiss = { addingAccount = false }, onSignIn = signIn)
+            if (addingAccount) AddAccountDialog(registry, state, onDismiss = { addingAccount = false },
+                onDismissFailure = viewModel::dismissFailure, onSignIn = signIn)
             CompositionLocalProvider(
                 LocalAvatarLoader provides avatarLoader,
                 LocalAvatarOptions provides renderingPreferences.options,
@@ -103,7 +104,8 @@ fun App(
                                             viewModel.signOut()
                                             removed?.let { onSignedOut(it, viewModel.uiState.value.accounts) }
                                         }
-                                    })
+                                    },
+                                    onDismissFailure = viewModel::dismissFailure)
                             }
                         }
                     },

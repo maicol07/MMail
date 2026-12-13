@@ -267,6 +267,8 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
 
     fun dismissAttachments() { update { copy(attachments = null) } }
 
+    fun dismissFailure() { update { copy(failure = null) } }
+
     suspend fun openAttachment(attachment: MailAttachment) {
         val (mail, files) = state.attachments ?: return
         if (attachment !in files || !attachment.downloadable) throw MailProviderException(MailFailure.Rejected)

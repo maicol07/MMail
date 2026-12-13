@@ -19,7 +19,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismiss: () -> Unit, onSignIn: (ProviderKind, EasCredentials?) -> Unit) {
+fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismiss: () -> Unit, onDismissFailure: () -> Unit, onSignIn: (ProviderKind, EasCredentials?) -> Unit) {
     var eas by remember { mutableStateOf(false) }
     val form = rememberEasFormState()
     AlertDialog(
@@ -38,7 +38,7 @@ fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismis
                     }
                 }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                state.failure?.let { Text(stringResource(it.title), color = MaterialTheme.colorScheme.error) }
+                state.failure?.let { ErrorCard(stringResource(it.title), onDismissFailure) }
             }
         },
         confirmButton = {

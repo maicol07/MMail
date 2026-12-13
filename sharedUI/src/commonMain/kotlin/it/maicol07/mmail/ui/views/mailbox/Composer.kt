@@ -22,6 +22,7 @@ import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.Del
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.SendW500Rounded
 import it.maicol07.mmail.data.isValidRecipient
 import it.maicol07.mmail.resources.*
+import it.maicol07.mmail.ui.components.ErrorCard
 import it.maicol07.mmail.ui.components.MailAction
 import org.jetbrains.compose.resources.stringResource
 
@@ -33,6 +34,7 @@ fun Composer(
     onRecipient: (String) -> Unit, onSubject: (String) -> Unit, onBody: (String) -> Unit,
     onClose: () -> Unit, onSend: () -> Unit,
     error: String?,
+    onDismissError: () -> Unit,
     enabled: Boolean,
     draftNotice: String,
     /** Shown when editing would drop formatting the server draft has. */
@@ -108,7 +110,7 @@ fun Composer(
                         Text(draftNotice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         formattingNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Text(stringResource(Res.string.send_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        error?.let { ErrorCard(it, onDismissError, Modifier.padding(top = 8.dp)) }
                     }
                 }
             }

@@ -91,6 +91,6 @@ symbolCraft {
     materialSymbols(
         "mail", "inbox", "star", "send", "draft", "archive", "delete", "edit", "search",
         "close", "arrow_back", "reply", "menu", "filter_list", "attach_file", "settings", "folder", "report", "add", "expand_more", "person", "image", "security", "chevron_right", "more_vert",
-        "check", "shield", "description", "tune", "download", "share", "dns", "arrow_forward",
+        "check", "shield", "description", "tune", "download", "share", "dns", "arrow_forward", "error",
     ) { bothFills(500, SymbolVariant.ROUNDED) }
 }

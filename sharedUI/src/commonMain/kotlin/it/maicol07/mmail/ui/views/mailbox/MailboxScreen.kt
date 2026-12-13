@@ -21,6 +21,7 @@ import it.maicol07.mmail.data.*
 import it.maicol07.mmail.PlatformBackHandler
 import it.maicol07.mmail.rememberAttachmentSavePicker
 import it.maicol07.mmail.resources.*
+import it.maicol07.mmail.ui.components.ErrorCard
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.views.onboarding.OnboardingScreen
 import kotlinx.coroutines.delay
@@ -116,7 +117,7 @@ fun MailboxScreen(
     run {
         if (account == null) {
             OnboardingScreen(
-                registry = registry, busy = busy, failure = failure,
+                registry = registry, busy = busy, failure = failure, onDismissFailure = viewModel::dismissFailure,
                 configured = registry?.providers?.any { it.configured } ?: provider.configured,
                 onSignIn = onSignIn, onLegacySignIn = { viewModel.performExclusive { viewModel.signIn() } },
             )
@@ -254,10 +255,18 @@ fun MailboxScreen(
                                 )
                             }
                             failure?.let { error ->
-                                Text(stringResource(error.title), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
-                                if (error == MailFailure.Authentication) TextButton(onClick = {
-                                    if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() }
-                                }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.connect_account)) }
+                                ErrorCard(
+                                    stringResource(error.title), viewModel::dismissFailure, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    action = if (error == MailFailure.Authentication) {
+                                        {
+                                            TextButton(onClick = {
+                                                if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() }
+                                            }, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
+                                                Text(stringResource(Res.string.connect_account))
+                                            }
+                                        }
+                                    } else null,
+                                )
                             }
                             SharedTransitionLayout(Modifier.weight(1f).padding(end = if (twoPanes) 16.dp else 0.dp)) {
                                 val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -354,7 +363,7 @@ fun MailboxScreen(
         }
         state.attachments?.let { (mail, files) ->
             val message = mail.copy(attachments = files)
-            AttachmentSheet(files, busy, failure,
+            AttachmentSheet(files, busy, failure, onDismissFailure = viewModel::dismissFailure,
                 onOpen = { file -> perform { viewModel.openAttachment(file) } },
                 onSave = { file -> saveAttachment(message, file) },
                 onShare = { file -> perform { viewModel.shareAttachment(message, file) } },
@@ -367,7 +376,7 @@ fun MailboxScreen(
         )
         if (composing) Composer(
             recipient, subject, body, from = account, replying = replyTo != null,
-            error = failure?.let { stringResource(it.title) },
+            error = failure?.let { stringResource(it.title) }, onDismissError = viewModel::dismissFailure,
             enabled = !busy,
             draftNotice = stringResource(when (state.draftStatus.takeIf { provider.savesDrafts }) {
                 null -> if (provider.savesDrafts) Res.string.draft_autosave else Res.string.draft_notice

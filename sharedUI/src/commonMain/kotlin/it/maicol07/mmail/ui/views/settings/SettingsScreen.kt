@@ -13,6 +13,7 @@ import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
 import it.maicol07.mmail.PlatformBackHandler
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.resources.*
+import it.maicol07.mmail.ui.components.ErrorCard
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.label
@@ -31,7 +32,7 @@ import org.jetbrains.compose.resources.stringResource
 fun SettingsScreen(
     destination: Destination, preferences: RenderingPreferences, state: MailboxUiState, registry: ProviderRegistry,
     onNavigate: (Destination) -> Unit, onBack: () -> Unit,
-    onAccount: (String) -> Unit, onAddAccount: () -> Unit, onSignOut: () -> Unit,
+    onAccount: (String) -> Unit, onAddAccount: () -> Unit, onSignOut: () -> Unit, onDismissFailure: () -> Unit,
 ) {
     PlatformBackHandler(true, onBack)
     val title = when (destination) {
@@ -97,7 +98,7 @@ fun SettingsScreen(
                         Text(stringResource(Res.string.sign_out), color = MaterialTheme.colorScheme.error)
                     }
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    state.failure?.let { Text(stringResource(it.title), color = MaterialTheme.colorScheme.error) }
+                    state.failure?.let { ErrorCard(stringResource(it.title), onDismissFailure) }
                 }
                 Destination.Mailbox -> Unit
             }

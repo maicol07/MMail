@@ -47,6 +47,7 @@ fun OnboardingScreen(
     registry: ProviderRegistry?,
     busy: Boolean,
     failure: MailFailure?,
+    onDismissFailure: () -> Unit,
     configured: Boolean,
     onSignIn: ((ProviderKind, EasCredentials?) -> Unit)?,
     onLegacySignIn: () -> Unit,
@@ -99,12 +100,7 @@ fun OnboardingScreen(
             }
             Spacer(Modifier.height(24.dp))
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 16.dp))
-            failure?.let {
-                Text(
-                    stringResource(it.title), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 16.dp),
-                )
-            }
+            failure?.let { ErrorCard(stringResource(it.title), onDismissFailure, Modifier.padding(bottom = 16.dp)) }
             if (!configured && onSignIn == null) {
                 Text(
                     stringResource(Res.string.outlook_configuration_required), color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -39,7 +39,7 @@ class AccountsUiTest {
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
                 AppTheme(false) {
-                    AddAccountDialog(registry, MailboxUiState(), {}) { kind, value -> selected = kind; credentials = value }
+                    AddAccountDialog(registry, MailboxUiState(), {}, {}) { kind, value -> selected = kind; credentials = value }
                 }
             }
         }
