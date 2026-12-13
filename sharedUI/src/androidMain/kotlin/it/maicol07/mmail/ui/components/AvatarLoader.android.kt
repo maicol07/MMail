@@ -48,16 +48,25 @@ private class ProviderAvatarLoader(private val provider: AccountMailProvider?) :
         return requests.withPermit {
             synchronized(cache) { if (cache.containsKey(key)) return@withPermit cache[key] }
             var image: ImageBitmap? = null
+            // Transient failures are not cached, so a later composition (e.g. re-enabling a source) retries them.
+            var transient = false
             if (owner || options.directoryPictures) {
                 try {
                     val bytes = provider.photo(if (owner || address.equals(provider.activeAccount?.address, ignoreCase = true)) null else address)
                     image = withContext(Dispatchers.IO) { bytes?.let { decode(it) } }
                 } catch (exception: MailProviderException) {
                     Log.d("MMail", "operation=avatar source=directory failure=${exception.failure}")
+                    transient = exception.failure == MailFailure.Network || exception.failure == MailFailure.Throttled
                 }
             }
-            if (!owner && image == null && options.gravatar) image = download(gravatarUrl(address))
-            if (!owner && image == null && options.favicons) image = faviconUrl(address)?.let { download(it) }
+            try {
+                if (!owner && image == null && options.gravatar) image = download(gravatarUrl(address))
+                if (!owner && image == null && options.favicons) image = faviconUrl(address)?.let { download(it) }
+            } catch (exception: IOException) {
+                Log.d("MMail", "operation=avatar source=external failure=Network")
+                transient = true
+            }
+            if (image == null && transient) return@withPermit null
             synchronized(cache) {
                 if (cache.size >= 128) cache.remove(cache.keys.first())
                 cache[key] = image
@@ -66,24 +75,21 @@ private class ProviderAvatarLoader(private val provider: AccountMailProvider?) :
         }
     }
 
+    /** Returns null when the source has no usable picture; throws [IOException] for transient failures. */
     private suspend fun download(url: HttpUrl): ImageBitmap? = withContext(Dispatchers.IO) {
-        try {
-            client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                if (response.isRedirect && url.host == "www.google.com") {
-                    val target = response.header("Location")?.let { url.resolve(it) }
-                    if (target?.scheme == "https" && target.host.matches(Regex("t[0-3]\\.gstatic\\.com")) && target.encodedPath == "/faviconV2") {
-                        return@use download(target)
-                    }
+        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (response.isRedirect && url.host == "www.google.com") {
+                val target = response.header("Location")?.let { url.resolve(it) }
+                if (target?.scheme == "https" && target.host.matches(Regex("t[0-3]\\.gstatic\\.com")) && target.encodedPath == "/faviconV2") {
+                    return@use download(target)
                 }
-                if (!response.isSuccessful) return@use null
-                val source = response.body?.source() ?: return@use null
-                source.request(2_097_153L)
-                if (source.buffer.size > 2_097_152L) return@use null
-                decode(source.readByteArray())
             }
-        } catch (exception: IOException) {
-            Log.d("MMail", "operation=avatar source=external failure=Network")
-            null
+            if (response.code == 429 || response.code >= 500) throw IOException("HTTP ${response.code}")
+            if (!response.isSuccessful) return@use null
+            val source = response.body?.source() ?: return@use null
+            source.request(2_097_153L)
+            if (source.buffer.size > 2_097_152L) return@use null
+            decode(source.readByteArray())
         }
     }
 
