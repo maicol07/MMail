@@ -24,6 +24,8 @@ import org.jsoup.Jsoup
  */
 private val mailboxPermits = Semaphore(4)
 
+private val summaryFields = listOf("id", "from", "toRecipients", "subject", "bodyPreview", "receivedDateTime", "isRead", "flag", "hasAttachments", "webLink")
+
 internal class GraphClient(
     private val token: suspend () -> String,
     private val baseUrl: HttpUrl = "https://graph.microsoft.com/v1.0/".toHttpUrl(),
@@ -65,8 +67,13 @@ internal class GraphClient(
                 val values = page.getJSONArray("value")
                 for (index in 0 until values.length()) {
                     val value = values.getJSONObject(index)
-                    if (value.has("@removed")) removed.add(value.getString("id"))
-                    else upserts.add(decodeMail(value, folder, value.getString("bodyPreview")))
+                    val id = value.getString("id")
+                    when {
+                        value.has("@removed") -> removed.add(id)
+                        summaryFields.all(value::has) -> upserts.add(decodeMail(value, folder, value.getString("bodyPreview")))
+                        // Incremental rounds can list only the changed properties, so read the whole summary.
+                        else -> summary(id, folder)?.let(upserts::add) ?: removed.add(id)
+                    }
                 }
                 if (!page.isNull("@odata.deltaLink")) {
                     val delta = page.getString("@odata.deltaLink")
@@ -99,7 +106,15 @@ internal class GraphClient(
     private fun folderUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/mailFolders").addPathSegment(id).build()
 
     private fun messages(folder: Folder, path: String = "messages"): HttpUrl.Builder = folderUrl(folder.graphName).newBuilder().addPathSegments(path)
-        .addQueryParameter("\$select", "id,from,toRecipients,subject,bodyPreview,receivedDateTime,isRead,flag,hasAttachments,webLink")
+        .addQueryParameter("\$select", summaryFields.joinToString(","))
+
+    /** Returns null when the message no longer exists. */
+    private suspend fun summary(id: String, folder: Folder): Mail? = try {
+        val value = request("GET", messageUrl(id).newBuilder().addQueryParameter("\$select", summaryFields.joinToString(",")).build())
+        decodeMail(value, folder, value.getString("bodyPreview"))
+    } catch (exception: MailProviderException) {
+        if ((exception.cause as? MailHttpException)?.statusCode == 404) null else throw exception
+    }
 
     private fun messagePage(folder: Folder): HttpUrl = messages(folder)
         .addQueryParameter("\$orderby", "receivedDateTime desc").addQueryParameter("\$top", "100").build()

@@ -207,6 +207,27 @@ class GraphClientTest {
         }
     }
 
+    @Test fun deltaReadsFullSummariesForPartialChanges() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GraphClient({ "token" }, server.url("/v1.0/"))
+            val kept = decodeMail(message(), Folder.Inbox, "Body")
+            val gone = kept.copy(id = "gone")
+            val deltaLink = server.url("/v1.0/me/mailFolders/inbox/messages/delta?\$deltatoken=1").toString()
+            val loaded = MailboxState(listOf(kept, gone), loadedFolders = setOf(Folder.Inbox), syncCursors = mapOf(Folder.Inbox to deltaLink))
+            server.enqueue(MockResponse().setBody(JSONObject().put("value", org.json.JSONArray()
+                .put(JSONObject().put("id", "immutable/id=").put("isRead", true))
+                .put(JSONObject().put("id", "gone").put("isRead", true))).put("@odata.deltaLink", "${deltaLink}2").toString()))
+            server.enqueue(MockResponse().setBody(message().put("isRead", true).toString()))
+            server.enqueue(MockResponse().setResponseCode(404))
+            val synced = client.sync(loaded)
+            server.takeRequest()
+            assertEquals("/v1.0/me/messages/immutable%2Fid=", server.takeRequest().requestUrl!!.encodedPath)
+            assertEquals(listOf("immutable/id="), synced.messages.map { it.id })
+            assertFalse(synced.messages.single().unread)
+        }
+    }
+
     @Test fun searchesTheFolderWithQuotedKqlAndPagesWithoutChangingFolderCursors() = runBlocking {
         MockWebServer().use { server ->
             server.start()
