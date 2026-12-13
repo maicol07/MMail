@@ -136,6 +136,12 @@ fun MailboxScreen(
     }
 
     run {
+        if (!state.restored) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                LoadingIndicator()
+            }
+            return@run
+        }
         if (account == null) {
             OnboardingScreen(
                 registry = registry, busy = busy, failure = failure, onDismissFailure = viewModel::dismissFailure,

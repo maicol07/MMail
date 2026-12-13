@@ -309,6 +309,46 @@ class MailboxViewModelTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun startupMarksRestoredAfterRestoreAccountBeforeRefreshCompletes() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val restoreGate = CompletableDeferred<Unit>()
+            val refreshGate = CompletableDeferred<Unit>()
+            val base = AccountsProvider()
+            val provider = object : AccountMailProvider by base {
+                override suspend fun restoreAccount(): String? {
+                    restoreGate.await()
+                    return base.restoreAccount()
+                }
+                override suspend fun sync(mailbox: MailboxState): MailboxState {
+                    refreshGate.await()
+                    return base.sync(mailbox)
+                }
+            }
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            runCurrent()
+            assertFalse(viewModel.uiState.value.restored)
+            assertNull(viewModel.uiState.value.account)
+            restoreGate.complete(Unit)
+            runCurrent()
+            assertTrue(viewModel.uiState.value.restored)
+            assertEquals("a@example.com", viewModel.uiState.value.account)
+            assertTrue(viewModel.uiState.value.busy)
+            refreshGate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.busy)
+
+            val failing = object : AccountMailProvider by AccountsProvider() {
+                override suspend fun restoreAccount(): String? = throw MailProviderException(MailFailure.Authentication)
+            }
+            val failedViewModel = MailboxViewModel(failing, testMailboxCache())
+            advanceUntilIdle()
+            assertTrue(failedViewModel.uiState.value.restored)
+            assertNull(failedViewModel.uiState.value.account)
+            assertEquals(MailFailure.Authentication, failedViewModel.uiState.value.failure)
+        } finally { Dispatchers.resetMain() }
+    }
+
     private class AccountsProvider(override val kind: ProviderKind = ProviderKind.Outlook) : AccountMailProvider {
         var attachmentFailure: MailFailure? = null
         var saves = 0

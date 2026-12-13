@@ -12,6 +12,7 @@ data class MailboxUiState(
     val account: String? = null,
     val accountId: String? = null,
     val accounts: List<MailAccount> = emptyList(),
+    val restored: Boolean = false,
     val busy: Boolean = false,
     val failure: MailFailure? = null,
     val attachments: Pair<Mail, List<MailAttachment>>? = null,
@@ -43,8 +44,11 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
 
     init {
         perform {
-            val address = provider.restoreAccount()
-            activate(address)
+            val address = try {
+                provider.restoreAccount().also { activate(it) }
+            } finally {
+                update { copy(restored = true) }
+            }
             if (address != null) refresh()
             (provider as? CombinedMailProvider)?.restoreFailure?.let { throw it }
         }
