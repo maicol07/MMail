@@ -184,7 +184,15 @@ class OutlookProvider(
             throw exception
         }
     }
-    override suspend fun sync(mailbox: MailboxState): MailboxState = graph.sync(mailbox)
+    override suspend fun sync(mailbox: MailboxState): MailboxState = try {
+        graph.sync(mailbox)
+    } catch (exception: MailProviderException) {
+        // Class and source line only: exception messages may quote message fields.
+        val cause = exception.cause ?: exception
+        Log.w("MMail", "operation=sync failure=${exception.failure} cause=${cause.javaClass.simpleName} " +
+            "at=${cause.stackTrace.firstOrNull { it.className.startsWith("it.maicol07") }}")
+        throw exception
+    }
     override suspend fun markRead(id: String) = graph.markRead(id)
     override suspend fun loadFolders(): List<AccountFolder> = graph.loadFolders()
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadFolder(mailbox, folder)
