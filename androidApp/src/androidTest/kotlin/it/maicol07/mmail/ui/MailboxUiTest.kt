@@ -197,9 +197,9 @@ class MailboxUiTest(
     @Test
     fun messagePermissionsRemainLocalAndPlainTextCanReplaceHtml() {
         provider.htmlBody = "<p>Formatted content</p>"
-        val content = if (languageTag == "it") "Opzioni del contenuto" else "Content options"
-        val images = if (languageTag == "it") "Carica immagini" else "Load images"
-        val styles = if (languageTag == "it") "Stili e caratteri esterni" else "External styles and fonts"
+        val content = if (languageTag == "it") "Contenuto messaggi" else "Message content"
+        val images = if (languageTag == "it") "Immagini" else "Images"
+        val styles = if (languageTag == "it") "Stili esterni" else "External styles"
         val plain = if (languageTag == "it") "Mostra testo semplice" else "Show plain text"
         val blocked = if (languageTag == "it") "Immagini e stili remoti bloccati" else "Remote images and styles blocked"
         showApp()
@@ -221,7 +221,7 @@ class MailboxUiTest(
         provider.htmlBody = "<p>Notification paragraph</p>".repeat(60)
         val plain = if (languageTag == "it") "Mostra testo semplice" else "Show plain text"
         val formatted = if (languageTag == "it") "Mostra messaggio formattato" else "Show formatted message"
-        val content = if (languageTag == "it") "Opzioni del contenuto" else "Content options"
+        val content = if (languageTag == "it") "Contenuto messaggi" else "Message content"
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
         compose.onNodeWithContentDescription(content).performClick()
@@ -247,9 +247,9 @@ class MailboxUiTest(
         provider.htmlBody = "<p>Formatted content</p>"
         val menu = if (languageTag == "it") "Apri cartelle" else "Open folders"
         val settings = if (languageTag == "it") "Impostazioni" else "Settings"
-        val images = if (languageTag == "it") "Carica immagini" else "Load images"
+        val images = if (languageTag == "it") "Immagini" else "Images"
         val navigateBack = if (languageTag == "it") "Indietro" else "Back"
-        val content = if (languageTag == "it") "Opzioni del contenuto" else "Content options"
+        val content = if (languageTag == "it") "Contenuto messaggi" else "Message content"
         showApp()
         compose.onNodeWithContentDescription(menu).performClick()
         compose.onNodeWithText(settings).performScrollTo().performClick()

@@ -167,7 +167,7 @@ private fun ContentOptionsSheet(
         ) {
             Text(stringResource(Res.string.content_options), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(Res.string.message_content_scope), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            RenderingOptionsControls(options, onOptionsChange)
+            RenderingOptionsControls(options, onOptionsChange, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
             FilledTonalButton(onClick = onTogglePlainText, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(if (plainText) Res.string.show_html else Res.string.show_plain_text))
             }

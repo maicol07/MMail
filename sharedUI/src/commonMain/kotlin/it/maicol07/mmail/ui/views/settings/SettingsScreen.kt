@@ -1,5 +1,8 @@
 package it.maicol07.mmail.ui.views.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +21,7 @@ import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.label
 import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
+import it.maicol07.mmail.ui.components.layout.expressiveSegmentedColors
 import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
 import it.maicol07.mmail.ui.navigation.Destination
 import it.maicol07.mmail.ui.views.mailbox.MailboxUiState
@@ -27,7 +31,7 @@ import it.maicol07.mmail.ui.views.mailbox.title
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     destination: Destination, preferences: RenderingPreferences, state: MailboxUiState, registry: ProviderRegistry,
@@ -41,40 +45,67 @@ fun SettingsScreen(
         Destination.Accounts -> Res.string.accounts
         else -> Res.string.settings
     }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text(stringResource(title)) }, navigationIcon = {
-            MailAction(Icons.ArrowBackW500Rounded, stringResource(Res.string.navigate_back), onBack)
-        })
-    }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            TopAppBar(title = { Text(stringResource(title)) }, navigationIcon = {
+                MailAction(Icons.ArrowBackW500Rounded, stringResource(Res.string.navigate_back), onBack)
+            })
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             when (destination) {
                 Destination.Settings -> {
-                    Text(stringResource(Res.string.settings_app), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    SettingsSectionHeader(Res.string.settings_app)
                     SegmentedListLayout {
-                        SettingsLink(Res.string.content_options, Res.string.rendering_defaults, Icons.SecurityW500Rounded, 0, 2) { onNavigate(Destination.Content) }
+                        SettingsLink(Res.string.content_options, Res.string.content_options_description, Icons.SecurityW500Rounded, 0, 2) { onNavigate(Destination.Content) }
                         SettingsLink(Res.string.sender_pictures, Res.string.sender_pictures_description, Icons.ImageW500Rounded, 1, 2) { onNavigate(Destination.SenderPictures) }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(Res.string.accounts), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    SettingsLink(Res.string.accounts, Res.string.accounts_description, Icons.PersonW500Rounded, 0, 1) { onNavigate(Destination.Accounts) }
+                    Spacer(Modifier.height(8.dp))
+                    SettingsSectionHeader(Res.string.accounts)
+                    SegmentedListLayout {
+                        SettingsLink(Res.string.manage_accounts, Res.string.accounts_description, Icons.PersonW500Rounded, 0, 1) { onNavigate(Destination.Accounts) }
+                    }
                 }
                 Destination.Content -> {
-                    Text(stringResource(Res.string.rendering_defaults), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(Res.string.rendering_defaults),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
                     RenderingOptionsControls(preferences.options, preferences::update)
                 }
                 Destination.SenderPictures -> {
                     val options = preferences.options
                     SegmentedListLayout {
-                        RenderingSwitch(Res.string.sender_pictures, Res.string.sender_pictures_description, options.senderPictures, 0, if (options.senderPictures) 4 else 1) {
+                        RenderingSwitch(Res.string.sender_pictures_toggle, Res.string.sender_pictures_toggle_description, options.senderPictures, 0, 1) {
                             preferences.update(options.copy(senderPictures = it))
                         }
-                        if (options.senderPictures) {
-                            RenderingSwitch(Res.string.directory_pictures, Res.string.directory_pictures_description, options.directoryPictures, 1, 4) {
-                                preferences.update(options.copy(directoryPictures = it))
+                    }
+                    AnimatedVisibility(
+                        visible = options.senderPictures,
+                        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                        exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Spacer(Modifier.height(4.dp))
+                            SettingsSectionHeader(Res.string.sender_pictures_sources)
+                            SegmentedListLayout {
+                                RenderingSwitch(Res.string.directory_pictures, Res.string.directory_pictures_description, options.directoryPictures, 0, 3) {
+                                    preferences.update(options.copy(directoryPictures = it))
+                                }
+                                RenderingSwitch(Res.string.gravatar, Res.string.gravatar_description, options.gravatar, 1, 3) {
+                                    preferences.update(options.copy(gravatar = it))
+                                }
+                                RenderingSwitch(Res.string.favicons, Res.string.favicons_description, options.favicons, 2, 3) {
+                                    preferences.update(options.copy(favicons = it))
+                                }
                             }
-                            RenderingSwitch(Res.string.gravatar, Res.string.gravatar_description, options.gravatar, 2, 4) { preferences.update(options.copy(gravatar = it)) }
-                            RenderingSwitch(Res.string.favicons, Res.string.favicons_description, options.favicons, 3, 4) { preferences.update(options.copy(favicons = it)) }
                         }
                     }
                 }
@@ -88,14 +119,21 @@ fun SettingsScreen(
                                 leadingContent = { SenderAvatar(account.address, 0, address = account.address, owner = account.id == state.accountId) },
                                 trailingContent = { RadioButton(account.id == state.accountId, onClick = null, enabled = !state.busy) },
                                 shapes = ListItemDefaults.expressiveSegmentedShapes(index, state.accounts.size),
-                                colors = ListItemDefaults.segmentedColors(),
+                                colors = ListItemDefaults.expressiveSegmentedColors(),
                             ) { Text(account.address) }
                         }
                     }
-                    Button(onClick = onAddAccount, enabled = !state.busy && registry.providers.any { it.configured },
-                        shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.add_account)) }
-                    if (state.account != null) TextButton(onClick = onSignOut, enabled = !state.busy, shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(Res.string.sign_out), color = MaterialTheme.colorScheme.error)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = onAddAccount, enabled = !state.busy && registry.providers.any { it.configured },
+                            shapes = ButtonDefaults.shapes(),
+                        ) { Text(stringResource(Res.string.add_account)) }
+                        if (state.account != null) TextButton(onClick = onSignOut, enabled = !state.busy, shapes = ButtonDefaults.shapes()) {
+                            Text(stringResource(Res.string.sign_out), color = MaterialTheme.colorScheme.error)
+                        }
                     }
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.failure?.let { ErrorCard(stringResource(it.title), onDismissFailure) }
@@ -104,6 +142,16 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SettingsSectionHeader(title: StringResource) {
+    Text(
+        stringResource(title),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 8.dp),
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -117,6 +165,7 @@ private fun SettingsLink(title: StringResource, description: StringResource, ico
             }
         },
         trailingContent = { Icon(Icons.ChevronRightW500Rounded, null) },
-        shapes = ListItemDefaults.expressiveSegmentedShapes(index, count), colors = ListItemDefaults.segmentedColors(),
+        shapes = ListItemDefaults.expressiveSegmentedShapes(index, count),
+        colors = ListItemDefaults.expressiveSegmentedColors(),
     ) { Text(stringResource(title)) }
 }
