@@ -44,6 +44,24 @@ class GraphClientTest {
         }
     }
 
+    @Test fun keepsAtMostFourConcurrentRequestsPerMailbox() = runBlocking {
+        MockWebServer().use { server ->
+            val active = java.util.concurrent.atomic.AtomicInteger()
+            val peak = java.util.concurrent.atomic.AtomicInteger()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    peak.accumulateAndGet(active.incrementAndGet(), ::maxOf)
+                    Thread.sleep(100)
+                    active.decrementAndGet()
+                    return MockResponse().setBody("""{"value":[]}""")
+                }
+            }
+            server.start()
+            GraphClient({ "token" }, server.url("/v1.0/")).loadMailbox()
+            assertEquals(4, peak.get())
+        }
+    }
+
     @Test fun rejectsForeignAttachmentPaginationBeforeSendingTokens() = runBlocking {
         MockWebServer().use { server ->
             server.start()

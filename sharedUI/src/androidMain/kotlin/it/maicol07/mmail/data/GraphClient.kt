@@ -6,6 +6,8 @@ import java.time.format.DateTimeParseException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -15,6 +17,12 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.jsoup.Jsoup
+
+/**
+ * Graph allows four concurrent requests per app and mailbox; more return 429 (MailboxConcurrency).
+ * ponytail: one process-wide gate also serializes different accounts; key it by account if multi-account sync is slow.
+ */
+private val mailboxPermits = Semaphore(4)
 
 internal class GraphClient(
     private val token: suspend () -> String,
@@ -303,13 +311,15 @@ internal class GraphClient(
         if (!attachment.downloadable) throw MailProviderException(MailFailure.Rejected)
         val url = messageUrl(mail.id).newBuilder().addPathSegment("attachments")
             .addPathSegment(attachment.id).addPathSegment("\$value").build()
-        http.stream(authorized("GET", url, null)) { input ->
-            destination.outputStream().use { input.copyTo(it) }
+        mailboxPermits.withPermit {
+            http.stream(authorized("GET", url, null)) { input ->
+                destination.outputStream().use { input.copyTo(it) }
+            }
         }
     }
 
     private suspend fun request(method: String, url: HttpUrl, body: JSONObject? = null, sending: Boolean = false): JSONObject {
-        val text = http.execute(authorized(method, url, body), sending).toString(Charsets.UTF_8)
+        val text = mailboxPermits.withPermit { http.execute(authorized(method, url, body), sending) }.toString(Charsets.UTF_8)
         return try {
             if (text.isBlank()) JSONObject() else JSONObject(text)
         } catch (exception: JSONException) {
