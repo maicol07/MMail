@@ -27,6 +27,7 @@
     <string name="trash">Trash</string>
     <string name="compose">Compose</string>
     <string name="search">Search mail</string>
+    <string name="search_in_folder">Search in %1$s</string>
     <string name="clear_search">Clear search</string>
     <string name="menu">Open folders</string>
     <string name="filters">Filters</string>

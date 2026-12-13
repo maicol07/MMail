@@ -3,12 +3,14 @@ package it.maicol07.mmail.ui.views.mailbox
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -86,25 +88,41 @@ fun SharedTransitionScope.MessageList(
         ) {
             item {
                 Column(
-                    Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(folderTitle(folder), style = MaterialTheme.typography.headlineLargeEmphasized, fontWeight = FontWeight.Bold)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(
-                            stringResource(Res.string.message_count, messages.size),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            folderTitle(folder),
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                         val unread = messages.count { it.unread }
-                        if (unread > 0) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                        if (unread > 0) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                                Text(
+                                    stringResource(Res.string.unread_count, unread),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        } else if (messages.isNotEmpty()) {
                             Text(
-                                stringResource(Res.string.unread_count, unread), style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                stringResource(Res.string.message_count, messages.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    FilterButtonGroup(filter, onFilter)
+                    FilterChipRow(filter, onFilter)
                 }
             }
             if (messages.isEmpty()) {
@@ -113,7 +131,7 @@ fun SharedTransitionScope.MessageList(
                         Icons.SearchW500Rounded,
                         stringResource(if (query.isBlank() && filter == MailFilter.All) Res.string.no_messages else Res.string.no_results),
                         stringResource(if (query.isBlank() && filter == MailFilter.All) Res.string.empty_folder else Res.string.try_search),
-                        Modifier.fillParentMaxHeight(0.7f),
+                        Modifier.fillParentMaxWidth().fillParentMaxHeight(0.7f),
                     )
                 }
             }
@@ -147,26 +165,31 @@ private fun dateSection(epochMillis: Long): StringResource {
     }
 }
 
+val MailFilter.title: StringResource
+    get() = when (this) {
+        MailFilter.All -> Res.string.all
+        MailFilter.Unread -> Res.string.unread
+        MailFilter.Attachments -> Res.string.attachments
+    }
+
 @Composable
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private fun FilterButtonGroup(filter: MailFilter, onFilter: (MailFilter) -> Unit) {
-    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        MailFilter.entries.forEachIndexed { index, item ->
-            ToggleButton(
-                checked = filter == item, onCheckedChange = { onFilter(item) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton },
-                shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    MailFilter.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-            ) {
-                if (filter == item) {
-                    Icon(Icons.CheckW500Rounded, null, Modifier.size(ToggleButtonDefaults.IconSize))
-                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                }
-                Text(stringResource(item.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+private fun FilterChipRow(filter: MailFilter, onFilter: (MailFilter) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MailFilter.entries.forEach { item ->
+            val selected = filter == item
+            FilterChip(
+                selected = selected,
+                onClick = { onFilter(item) },
+                label = { Text(stringResource(item.title)) },
+                leadingIcon = if (selected) ({
+                    Icon(Icons.CheckW500Rounded, null, Modifier.size(FilterChipDefaults.IconSize))
+                }) else null,
+                shape = CircleShape,
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
         }
     }
 }

@@ -34,17 +34,14 @@ import org.junit.runners.Parameterized
 class MailboxUiTest(
     private val languageTag: String,
     private val unread: String,
-    private val filters: String,
-    private val showMessages: String,
-    private val activeFilters: String,
     private val back: String,
 ) {
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun locales(): List<Array<String>> = listOf(
-            arrayOf("en", "Unread", "Filters", "Show messages", "Filters: Unread", "Back to messages"),
-            arrayOf("it", "Da leggere", "Filtri", "Mostra messaggi", "Filtri: Da leggere", "Torna ai messaggi"),
+            arrayOf("en", "Unread", "Back to messages"),
+            arrayOf("it", "Da leggere", "Torna ai messaggi"),
         )
     }
 
@@ -130,17 +127,12 @@ class MailboxUiTest(
     }
 
     @Test
-    fun filterSheetAndUnreadNavigationKeepTheOpenedMessageVisible() {
+    fun unreadFilterAndNavigationKeepTheOpenedMessageVisible() {
         showApp()
-        compose.onNode(hasText(unread) and isToggleable()).assertIsOff()
-        compose.onNodeWithContentDescription(filters).performClick()
-        compose.onNode(hasText(unread) and isSelectable()).performClick()
-        compose.onNodeWithText(showMessages).performClick()
-        compose.onNodeWithContentDescription(activeFilters).assertExists()
-        compose.onNode(hasText(unread) and isToggleable()).assertIsOn()
+        val unreadChip = compose.onNode(hasText(unread) and isSelectable())
+        unreadChip.assertIsNotSelected().performClick().assertIsSelected()
         compose.onNodeWithText(provider.message.subject).performClick()
         compose.onNodeWithContentDescription(back).assertIsDisplayed()
-        compose.onNodeWithContentDescription(activeFilters).assertDoesNotExist()
         compose.onNodeWithText(provider.message.body).assertExists()
         compose.onNodeWithContentDescription(back).performClick()
         compose.onNodeWithText(provider.message.subject).assertDoesNotExist()
@@ -154,8 +146,8 @@ class MailboxUiTest(
         compose.onNodeWithTag("message-list").performScrollToIndex(20)
         compose.waitUntil { provider.pagesLoaded == 1 }
         compose.onNode(isDialog()).assertDoesNotExist()
-        compose.onNodeWithContentDescription(filters).performClick()
-        compose.onNodeWithText(showMessages).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("message-list").performScrollToIndex(0)
+        compose.onNode(hasText(unread) and isSelectable()).assertIsDisplayed()
         compose.runOnIdle { provider.nextPageGate?.complete(Unit) }
         compose.onNodeWithTag("message-list").performScrollToNode(hasText(provider.olderMessage.subject))
         compose.onNodeWithText(provider.olderMessage.subject).assertIsDisplayed()
