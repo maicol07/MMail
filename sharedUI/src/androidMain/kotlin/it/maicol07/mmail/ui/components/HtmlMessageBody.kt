@@ -1,10 +1,12 @@
 package it.maicol07.mmail.ui.components
 
+import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -15,6 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import com.kevinnzou.web.AccompanistWebViewClient
@@ -25,11 +30,23 @@ import it.maicol07.mmail.data.RenderingOptions
 import it.maicol07.mmail.resources.Res
 import it.maicol07.mmail.resources.error_open_link
 import org.jetbrains.compose.resources.stringResource
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
 actual fun HtmlMessageBody(html: String, modifier: Modifier, options: RenderingOptions, onReady: () -> Unit) {
-    val document = remember(html, options) { emailHtmlDocument(html, options) }
+    val colors = MaterialTheme.colorScheme
+    val backgroundArgb = colors.surfaceContainerLowest.toArgb()
+    val dark = colors.surfaceContainerLowest.luminance() < 0.5f
+    val theme = remember(dark, backgroundArgb, colors.onSurface, colors.primary) {
+        EmailTheme(
+            dark = dark,
+            background = colors.surfaceContainerLowest.toCssHex(),
+            foreground = colors.onSurface.toCssHex(),
+            link = colors.primary.toCssHex(),
+        )
+    }
+    val document = remember(html, options, theme) { emailHtmlDocument(html, options, theme) }
     val uriHandler = LocalUriHandler.current
     val linkError = stringResource(Res.string.error_open_link)
     val textZoom = (LocalDensity.current.fontScale * 100).roundToInt()
@@ -40,7 +57,8 @@ actual fun HtmlMessageBody(html: String, modifier: Modifier, options: RenderingO
         var webView by remember { mutableStateOf<WebView?>(null) }
         SideEffect {
             webView?.let { view ->
-                view.applyRenderingOptions(options, textZoom)
+                view.setBackgroundColor(backgroundArgb)
+                view.applyRenderingOptions(options, textZoom, dark)
                 if (state.content != content) {
                     // Navigating replaces the script context without collapsing the native view's layout.
                     view.stopLoading()
@@ -76,6 +94,7 @@ actual fun HtmlMessageBody(html: String, modifier: Modifier, options: RenderingO
         ComposeWebView(
             state = state, modifier = modifier.clipToBounds(), captureBackPresses = false, client = client,
             onCreated = { view ->
+                view.setBackgroundColor(backgroundArgb)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
                 view.settings.apply {
                     allowFileAccess = false
@@ -87,7 +106,7 @@ actual fun HtmlMessageBody(html: String, modifier: Modifier, options: RenderingO
                     builtInZoomControls = true
                     displayZoomControls = false
                 }
-                view.applyRenderingOptions(options, textZoom)
+                view.applyRenderingOptions(options, textZoom, dark)
                 webView = view
             },
             onDispose = { view -> view.stopLoading(); view.destroy() },
@@ -95,12 +114,17 @@ actual fun HtmlMessageBody(html: String, modifier: Modifier, options: RenderingO
     }
 }
 
-private fun WebView.applyRenderingOptions(options: RenderingOptions, textZoom: Int) {
+private fun Color.toCssHex(): String = "#%06x".format(Locale.US, toArgb() and 0xFFFFFF)
+
+private fun WebView.applyRenderingOptions(options: RenderingOptions, textZoom: Int, dark: Boolean) {
     settings.apply {
         javaScriptEnabled = options.javaScript
         blockNetworkLoads = !options.images && !options.javaScript && !options.externalStyles
         blockNetworkImage = !options.images
         loadsImagesAutomatically = options.images
         this.textZoom = textZoom
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            isAlgorithmicDarkeningAllowed = dark
+        }
     }
 }

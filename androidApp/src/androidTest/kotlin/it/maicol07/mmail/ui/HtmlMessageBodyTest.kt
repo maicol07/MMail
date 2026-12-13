@@ -1,5 +1,7 @@
 package it.maicol07.mmail.ui
 
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.webkit.WebView
 import android.util.Base64
 import android.view.View
@@ -14,7 +16,10 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.toArgb
+import it.maicol07.mmail.ui.theme.AppTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -171,6 +176,24 @@ class HtmlMessageBodyTest {
             assertTrue(disabled.settings.blockNetworkImage)
             assertFalse(disabled.settings.allowFileAccess)
             assertFalse(disabled.settings.allowContentAccess)
+        }
+    }
+
+    @Test
+    fun darkThemeMatchesSurfaceBackgroundAndEnablesAlgorithmicDarkening() {
+        var expectedBackground = 0
+        compose.setContent {
+            AppTheme(dark = true) {
+                expectedBackground = MaterialTheme.colorScheme.surfaceContainerLowest.toArgb()
+                HtmlMessageBody("<p>Dark email</p>", Modifier.fillMaxWidth())
+            }
+        }
+        compose.runOnIdle {
+            val view = findWebView(compose.activity.window.decorView)!!
+            assertEquals(expectedBackground, (view.background as ColorDrawable).color)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                assertTrue(view.settings.isAlgorithmicDarkeningAllowed)
+            }
         }
     }
 }

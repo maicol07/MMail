@@ -78,4 +78,22 @@ class EmailHtmlTest {
         assertTrue(stylesOnly.select("script,iframe,[onclick]").isEmpty())
         assertTrue(stylesOnly.select("meta[http-equiv]").attr("content").contains("font-src https: data:"))
     }
+
+    @Test
+    fun darkThemeUsesThemeColorsAndPreservesOnlyDarkColorSchemeMeta() {
+        val darkTheme = EmailTheme(dark = true, background = "#0f0d13", foreground = "#e6e0e9", link = "#d0bcff")
+        val plain = Jsoup.parse(emailHtmlDocument("<p>Hello</p>", theme = darkTheme))
+        val baseStyle = plain.head().select("style").single().html()
+        assertTrue(baseStyle.contains("background:#0f0d13"))
+        assertTrue(baseStyle.contains("color:#e6e0e9"))
+        assertTrue(baseStyle.contains("a{color:#d0bcff}"))
+        assertTrue(!baseStyle.contains("color-scheme:light"))
+        assertTrue(plain.head().select("meta[name=color-scheme]").isEmpty())
+
+        val darkAware = Jsoup.parse(emailHtmlDocument("""<html><head><meta name="color-scheme" content="light  dark"></head><body><p>Hi</p></body></html>""", theme = darkTheme))
+        assertEquals("light dark", darkAware.head().select("meta[name=color-scheme]").attr("content"))
+
+        val lightOnly = Jsoup.parse(emailHtmlDocument("""<html><head><meta name="color-scheme" content="only light"></head><body><p>Hi</p></body></html>""", theme = darkTheme))
+        assertTrue(lightOnly.head().select("meta[name=color-scheme]").isEmpty())
+    }
 }

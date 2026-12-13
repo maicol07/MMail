@@ -5,8 +5,23 @@ import org.jsoup.safety.Cleaner
 import org.jsoup.safety.Safelist
 import it.maicol07.mmail.data.RenderingOptions
 
-internal fun emailHtmlDocument(html: String, options: RenderingOptions = RenderingOptions()): String {
+internal data class EmailTheme(
+    val dark: Boolean = false,
+    val background: String = "#ffffff",
+    val foreground: String = "#202124",
+    val link: String = "#1a73e8",
+)
+
+private val DARK_COLOR_SCHEMES = setOf("dark", "light dark", "dark light")
+
+internal fun emailHtmlDocument(
+    html: String,
+    options: RenderingOptions = RenderingOptions(),
+    theme: EmailTheme = EmailTheme(),
+): String {
     val source = Jsoup.parse(html)
+    val darkColorScheme = source.head().selectFirst("meta[name=color-scheme]")?.attr("content")
+        ?.trim()?.lowercase()?.replace(Regex("\\s+"), " ")?.takeIf { it in DARK_COLOR_SCHEMES }
     source.body().prependChildren(source.head().select("style,link[rel=stylesheet],script"))
     val safelist = Safelist.relaxed()
         .addTags("style", "font", "center")
@@ -44,8 +59,13 @@ internal fun emailHtmlDocument(html: String, options: RenderingOptions = Renderi
     document.head().appendElement("meta").attr("http-equiv", "Content-Security-Policy")
         .attr("content", "default-src 'none'; style-src $styles; script-src $scripts; img-src $images; font-src $fonts; connect-src $connections; form-action 'none'; base-uri 'none'")
     document.head().appendElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1")
+    if (theme.dark && darkColorScheme != null) {
+        document.head().appendElement("meta").attr("name", "color-scheme").attr("content", darkColorScheme)
+    }
+    // Omit color-scheme in dark mode unless the email declares dark support, so WebView algorithmic darkening can adapt light-only templates.
+    val schemeRule = if (theme.dark) "" else "color-scheme:light;"
     document.head().appendElement("style").text(
-        "html{color-scheme:light;background:#fff;color:#202124}body{margin:0;padding:8px;font:16px sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}",
+        "html{${schemeRule}background:${theme.background};color:${theme.foreground}}body{margin:0;padding:8px;font:16px sans-serif;overflow-wrap:anywhere}a{color:${theme.link}}img{max-width:100%;height:auto}",
     )
     return document.outerHtml()
 }
