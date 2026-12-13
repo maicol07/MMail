@@ -25,7 +25,11 @@ import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.views.onboarding.OnboardingScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.compose.resources.stringResource
+
+// Inside the scrollable drawer a quick tap starts the ripple on release; closing at once hides it.
+private val DrawerRippleDelay = 150.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -136,11 +140,11 @@ fun MailboxScreen(
             folderId = it.id
             filter = MailFilter.All
             selectedId = null
-            scope.launch { drawerState.close() }
+            scope.launch { delay(DrawerRippleDelay); drawerState.close() }
             perform { viewModel.loadFolder(it) }
         }
         val openSettings: () -> Unit = {
-            scope.launch { drawerState.close(); onSettings() }
+            scope.launch { delay(DrawerRippleDelay); drawerState.close(); onSettings() }
         }
         val selectAccount: (String) -> Unit = { id ->
             scope.launch { drawerState.close(); perform { viewModel.selectAccount(id) } }
