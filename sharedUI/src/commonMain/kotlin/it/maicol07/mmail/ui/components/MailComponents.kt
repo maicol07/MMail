@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.key
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Alignment
@@ -82,12 +83,19 @@ fun SenderAvatar(
         1 -> colors.tertiaryContainer to colors.onTertiaryContainer
         else -> colors.secondaryContainer to colors.onSecondaryContainer
     }
-    Surface(modifier = modifier.size(size), shape = shape, color = background, contentColor = foreground) {
+    val loaded = image
+    Surface(
+        modifier = modifier.size(size),
+        shape = shape,
+        color = if (loaded == null) background else Color.Transparent,
+        contentColor = foreground,
+    ) {
         Box(contentAlignment = Alignment.Center) {
-            if (image == null) {
+            if (loaded == null) {
                 Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            } else {
+                Image(loaded, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
             }
-            image?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit) }
         }
     }
 }

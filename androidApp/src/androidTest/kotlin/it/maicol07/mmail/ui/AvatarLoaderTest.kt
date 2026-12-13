@@ -1,10 +1,19 @@
 package it.maicol07.mmail.ui
 
+import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import it.maicol07.mmail.data.RenderingOptions
@@ -38,6 +47,27 @@ class AvatarLoaderTest {
         compose.onNodeWithText("A").assertDoesNotExist()
         compose.runOnIdle { address.value = "missing@example.com" }
         compose.onNodeWithText("A").assertExists()
+    }
+
+    @Test
+    fun loadedImageHidesContainerBackground() {
+        val transparentWithPixel = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply {
+            setPixel(0, 0, Color.RED)
+        }.asImageBitmap()
+        val loader = object : AvatarLoader {
+            override suspend fun load(address: String, owner: Boolean, options: RenderingOptions): ImageBitmap =
+                transparentWithPixel
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalAvatarLoader provides loader) {
+                Box(Modifier.background(ComposeColor.White).testTag("avatar-host")) {
+                    SenderAvatar("Alice", 0, address = "logo@example.com")
+                }
+            }
+        }
+        compose.waitForIdle()
+        val captured = compose.onNodeWithTag("avatar-host").captureToImage().asAndroidBitmap()
+        assertEquals(Color.WHITE, captured.getPixel(captured.width / 2, captured.height / 2))
     }
 
     @Test
