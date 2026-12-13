@@ -21,6 +21,16 @@ interface MailProvider {
     suspend fun setStarred(id: String, starred: Boolean)
     suspend fun move(id: String, destination: Folder)
     suspend fun send(recipient: String, subject: String, body: String, replyTo: String?)
+    /** Whether drafts can be saved on the server; otherwise they stay in memory. */
+    val savesDrafts: Boolean get() = false
+    /** Creates a server draft when [id] is null, otherwise replaces draft [id]; returns the draft ID. Never retried. */
+    suspend fun saveDraft(id: String?, draft: Draft): String = throw MailProviderException(MailFailure.Rejected)
+    /** The server draft ID of a message listed in Drafts. */
+    suspend fun draftId(mail: Mail): String = throw MailProviderException(MailFailure.Rejected)
+    /** Saves [draft] into draft [id] and sends it, which removes it from Drafts. Never retried. */
+    suspend fun sendDraft(id: String, draft: Draft): Unit = throw MailProviderException(MailFailure.Rejected)
+    /** Deletes draft [id] from the server. Never retried. */
+    suspend fun deleteDraft(id: String): Unit = throw MailProviderException(MailFailure.Rejected)
     suspend fun loadAttachments(mail: Mail): List<MailAttachment>
     suspend fun openAttachment(mail: Mail, attachment: MailAttachment)
     suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String)
@@ -30,6 +40,9 @@ interface MailProvider {
 data class MailAttachment(val id: String, val name: String, val contentType: String, val downloadable: Boolean = true, val size: Long? = null) {
     init { require(size == null || size >= 0) }
 }
+
+/** Composer content; Outlook does not save a [recipient] that is not a valid address yet. */
+data class Draft(val recipient: String, val subject: String, val body: String, val replyTo: String?)
 
 enum class ProviderKind { Outlook, Google, ExchangeActiveSync }
 

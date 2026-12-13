@@ -102,4 +102,17 @@ class MailboxTest {
         ))
         assertEquals(listOf("label", "new"), current.newInboxMail(previous).map { it.id })
     }
+
+    @Test
+    fun withoutFolderDropsOnlyThatFolderAndItsCursors() {
+        val mailbox = MailboxState(
+            listOf(Mail("draft", "S", "s@example.com", "S", "B", Folder.Drafts), Mail("inbox", "S", "s@example.com", "S", "B")),
+            nextPages = mapOf(Folder.Drafts to "p", Folder.Inbox to "q"), loadedFolders = setOf(Folder.Drafts, Folder.Inbox),
+            syncCursors = mapOf(Folder.Drafts to "d"),
+        ).withoutFolder(Folder.Drafts)
+        assertEquals(listOf("inbox"), mailbox.messages.map { it.id })
+        assertEquals(setOf(Folder.Inbox), mailbox.loadedFolders)
+        assertEquals(setOf(Folder.Inbox), mailbox.nextPages.keys)
+        assertTrue(mailbox.syncCursors.isEmpty())
+    }
 }

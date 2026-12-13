@@ -195,6 +195,11 @@ class OutlookProvider(
     override suspend fun setStarred(id: String, starred: Boolean) = graph.setStarred(id, starred)
     override suspend fun move(id: String, destination: Folder) = graph.move(id, destination)
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = graph.send(recipient, subject, body, replyTo)
+    override val savesDrafts = true
+    override suspend fun saveDraft(id: String?, draft: Draft): String = graph.saveDraft(id, draft)
+    override suspend fun draftId(mail: Mail): String = mail.id
+    override suspend fun sendDraft(id: String, draft: Draft) = graph.sendDraft(id, draft)
+    override suspend fun deleteDraft(id: String) = graph.deleteDraft(id)
 
     override suspend fun listAttachments(mail: Mail): List<MailAttachment> = graph.loadAttachments(mail)
     override suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File) =

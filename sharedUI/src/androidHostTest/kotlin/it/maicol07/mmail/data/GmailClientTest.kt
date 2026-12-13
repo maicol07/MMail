@@ -12,6 +12,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONArray
 import org.json.JSONObject
 
 class GmailClientTest {
@@ -127,10 +128,63 @@ class GmailClientTest {
             server.enqueue(MockResponse().setBody("""{}"""))
             val archive = client.search(first, Folder.Archive, "from:alice", "token-2")
             val request = server.takeRequest().requestUrl!!
-            assertEquals("-in:inbox -in:trash -in:spam (from:alice)", request.queryParameter("q"))
+            assertEquals("-in:inbox -in:trash -in:spam -in:drafts (from:alice)", request.queryParameter("q"))
             assertNull(request.queryParameter("labelIds"))
             assertEquals("token-2", request.queryParameter("pageToken"))
             assertEquals(ServerSearch(Folder.Archive, "from:alice", null), archive.search)
+        }
+    }
+
+    @Test fun draftsKeepTheirThreadAreFoundByMessageIdAndSendThroughTheDraftsApi() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/"))
+            server.enqueue(MockResponse().setBody("""{"id":"draft-1","message":{"id":"m1"}}"""))
+            assertEquals("draft-1", client.saveDraft(null, Draft("partial@", "Subject", "Body", null)))
+            val created = server.takeRequest()
+            assertEquals("POST", created.method)
+            assertEquals("/gmail/drafts", created.path)
+            val raw = String(Base64.getUrlDecoder().decode(JSONObject(created.body.readUtf8()).getJSONObject("message").getString("raw")))
+            assertTrue("To: partial@" in raw)
+            server.enqueue(MockResponse().setBody("""{"id":"draft-1","message":{"id":"m1","threadId":"t1","payload":{"headers":[{"name":"In-Reply-To","value":"<original@example.com>"}]}}}"""))
+            server.enqueue(MockResponse().setBody("""{"id":"draft-1","message":{"id":"m2"}}"""))
+            client.saveDraft("draft-1", Draft("to@example.com", "Subject", "Body", null))
+            server.takeRequest()
+            val updated = server.takeRequest()
+            assertEquals("PUT", updated.method)
+            assertEquals("/gmail/drafts/draft-1", updated.path)
+            val resource = JSONObject(updated.body.readUtf8())
+            assertEquals("draft-1", resource.getString("id"))
+            assertEquals("t1", resource.getJSONObject("message").getString("threadId"))
+            assertTrue("In-Reply-To: <original@example.com>" in String(Base64.getUrlDecoder().decode(resource.getJSONObject("message").getString("raw"))))
+            val m2 = Mail("m2", "", "", "Subject", "Body", Folder.Drafts)
+            val m2Metadata = """{"id":"m2","payload":{"headers":[{"name":"Message-ID","value":"<m2@example.com>"}]}}"""
+            server.enqueue(MockResponse().setBody(m2Metadata))
+            server.enqueue(MockResponse().setBody("""{"drafts":[{"id":"draft-1","message":{"id":"m2"}}]}"""))
+            assertEquals("draft-1", client.draftId(m2))
+            server.takeRequest()
+            assertEquals("rfc822msgid:<m2@example.com>", server.takeRequest().requestUrl!!.queryParameter("q"))
+            // A search index that has not caught up falls back to scanning every draft.
+            server.enqueue(MockResponse().setBody(m2Metadata))
+            server.enqueue(MockResponse().setBody("""{}"""))
+            server.enqueue(MockResponse().setBody("""{"drafts":[{"id":"draft-0","message":{"id":"m0"}}],"nextPageToken":"p2"}"""))
+            server.enqueue(MockResponse().setBody("""{"drafts":[{"id":"draft-1","message":{"id":"m2"}}]}"""))
+            assertEquals("draft-1", client.draftId(m2))
+            repeat(2) { server.takeRequest() }
+            assertNull(server.takeRequest().requestUrl!!.queryParameter("q"))
+            assertEquals("p2", server.takeRequest().requestUrl!!.queryParameter("pageToken"))
+            server.enqueue(MockResponse().setBody("""{"id":"draft-1","message":{"id":"m2","threadId":"t1","payload":{"headers":[]}}}"""))
+            server.enqueue(MockResponse().setBody("""{"id":"sent-1"}"""))
+            client.sendDraft("draft-1", Draft("to@example.com", "Subject", "Body", null))
+            server.takeRequest()
+            assertEquals("/gmail/drafts/send", server.takeRequest().path)
+            server.enqueue(MockResponse().setResponseCode(204))
+            client.deleteDraft("draft-1")
+            val deleted = server.takeRequest()
+            assertEquals("DELETE", deleted.method)
+            assertEquals("/gmail/drafts/draft-1", deleted.path)
+            assertEquals(Folder.Drafts, client.decode(message().put("labelIds", JSONArray(listOf("DRAFT")))).folder)
+            assertFalse(Folder.Archive in client.decode(message().put("labelIds", JSONArray(listOf("DRAFT")))).labels)
         }
     }
 

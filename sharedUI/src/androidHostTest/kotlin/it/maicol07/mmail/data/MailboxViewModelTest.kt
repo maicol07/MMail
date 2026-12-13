@@ -265,6 +265,50 @@ class MailboxViewModelTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun autosaveUpdatesOneServerDraftAndSendingItSkipsLaterQueuedSaves() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val provider = AccountsProvider()
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            advanceUntilIdle()
+            viewModel.newDraft()
+            viewModel.autosave(Draft("", "Hi", "", null))
+            viewModel.autosave(Draft("", "Hi", "Body", null))
+            advanceUntilIdle()
+            viewModel.autosave(Draft("", "Hi", "Body", null))
+            assertEquals(listOf("save:null", "save:draft-1"), provider.draftCalls)
+            val gate = CompletableDeferred<Unit>()
+            viewModel.perform { gate.await() }
+            viewModel.perform { viewModel.send("to@example.com", "Hi", "Body", null) }
+            // Queued while the send waits; it must not recreate the draft after sending.
+            viewModel.autosave(Draft("to@example.com", "Hi", "Body", null))
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf("save:null", "save:draft-1", "send:draft-1"), provider.draftCalls)
+            viewModel.performExclusive { viewModel.send("to@example.com", "Next", "Body", null) }
+            advanceUntilIdle()
+            assertEquals(3, provider.draftCalls.size)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun restoredDraftIdKeepsUpdatingThatDraftAndDiscardDeletesIt() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val provider = AccountsProvider()
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            advanceUntilIdle()
+            viewModel.restoreDraft("saved-before-death")
+            viewModel.autosave(Draft("", "Hi", "Body", null))
+            advanceUntilIdle()
+            assertEquals(listOf("save:saved-before-death"), provider.draftCalls)
+            viewModel.perform { viewModel.discardDraft() }
+            viewModel.autosave(Draft("", "Hi", "Body again", null))
+            advanceUntilIdle()
+            assertEquals(listOf("save:saved-before-death", "delete:saved-before-death"), provider.draftCalls)
+            assertNull(viewModel.uiState.value.draftId)
+        } finally { Dispatchers.resetMain() }
+    }
+
     private class AccountsProvider(override val kind: ProviderKind = ProviderKind.Outlook) : AccountMailProvider {
         var attachmentFailure: MailFailure? = null
         var saves = 0
@@ -293,6 +337,14 @@ class MailboxViewModelTest {
         override suspend fun setStarred(id: String, starred: Boolean) = Unit
         override suspend fun move(id: String, destination: Folder) = Unit
         override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = Unit
+        val draftCalls = mutableListOf<String>()
+        override val savesDrafts = true
+        override suspend fun saveDraft(id: String?, draft: Draft): String {
+            draftCalls += "save:$id"
+            return id ?: "draft-${draftCalls.size}"
+        }
+        override suspend fun sendDraft(id: String, draft: Draft) { draftCalls += "send:$id" }
+        override suspend fun deleteDraft(id: String) { draftCalls += "delete:$id" }
         override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = listOf(MailAttachment("file", "file.pdf", "application/pdf"))
         override suspend fun openAttachment(mail: Mail, attachment: MailAttachment) {
             attachmentFailure?.let { throw MailProviderException(it) }

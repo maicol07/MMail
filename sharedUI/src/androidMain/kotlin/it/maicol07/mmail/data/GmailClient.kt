@@ -27,7 +27,7 @@ internal class GmailClient(
 ) {
     private val http = MailHttp
     private val requests = Semaphore(6)
-    private val systemLabels = mapOf(Folder.Inbox to "INBOX", Folder.Sent to "SENT", Folder.Trash to "TRASH", Folder.Junk to "SPAM")
+    private val systemLabels = mapOf(Folder.Inbox to "INBOX", Folder.Sent to "SENT", Folder.Drafts to "DRAFT", Folder.Trash to "TRASH", Folder.Junk to "SPAM")
     private val metadataFields = run {
         var fields = "partId,filename,mimeType,headers,body(attachmentId,size)"
         // ponytail: 12 nested multiparts cover real mail; deeper parts are omitted rather than inflating every request URL.
@@ -40,9 +40,10 @@ internal class GmailClient(
         val bearer = token()
         val bytes = requests.withPermit {
             http.execute(Request.Builder().url(url).header("Authorization", "Bearer $bearer")
-                .method(method, if (method == "GET") null else (body ?: JSONObject()).toString().toRequestBody("application/json".toMediaType())).build(), path.last() == "send")
+                .method(method, if (method == "GET" || method == "DELETE") null else (body ?: JSONObject()).toString().toRequestBody("application/json".toMediaType())).build(), path.last() == "send")
         }
-        try { return JSONObject(bytes.toString(Charsets.UTF_8)) }
+        // DELETE answers with an empty body.
+        try { return bytes.toString(Charsets.UTF_8).let { if (it.isBlank()) JSONObject() else JSONObject(it) } }
         catch (exception: JSONException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
     }
 
@@ -126,7 +127,7 @@ internal class GmailClient(
     /** Lists one page of [folder], optionally narrowed by Gmail search [terms], and returns its messages and page token. */
     private suspend fun fetchPage(folder: Folder, terms: String?, cursor: String?): Pair<List<Mail>, String?> = json {
         val query = mutableMapOf("maxResults" to "100", "includeSpamTrash" to "true")
-        val filters = listOfNotNull("-in:inbox -in:trash -in:spam".takeIf { folder == Folder.Archive }, terms?.let { "($it)" })
+        val filters = listOfNotNull("-in:inbox -in:trash -in:spam -in:drafts".takeIf { folder == Folder.Archive }, terms?.let { "($it)" })
         if (filters.isNotEmpty()) query["q"] = filters.joinToString(" ")
         if (folder != Folder.Archive) query["labelIds"] = systemLabels[folder] ?: folder.id
         cursor?.let { query["pageToken"] = it }
@@ -213,14 +214,70 @@ internal class GmailClient(
         val mime = outgoingMime(address(), recipient, subject, body, messageId)
         val value = JSONObject().put("raw", Base64.getUrlEncoder().withoutPadding().encodeToString(mime))
         original?.let { value.put("threadId", it.getString("threadId")) }
+        sendRequest(listOf("messages", "send"), value)
+    }
+
+    /** Creates or replaces a draft; returns its draft ID, which differs from its message ID. */
+    suspend fun saveDraft(id: String?, draft: Draft): String = json {
+        val saved = request(if (id == null) "POST" else "PUT", listOfNotNull("drafts", id), body = draftResource(id, draft))
+        saved.optString("id").ifBlank { throw MailProviderException(MailFailure.InvalidResponse) }
+    }
+
+    /** Sends draft [id] with the content of [draft]; Gmail removes it from Drafts. */
+    suspend fun sendDraft(id: String, draft: Draft) = sendRequest(listOf("drafts", "send"), draftResource(id, draft))
+
+    suspend fun deleteDraft(id: String) { request("DELETE", listOf("drafts", id)) }
+
+    /**
+     * Finds the draft containing [mail] by its Message-ID; Gmail lists drafts by draft ID only.
+     * Search indexing can lag behind recent drafts, so a miss falls back to scanning every draft.
+     */
+    suspend fun draftId(mail: Mail): String = json {
+        val messageId = header(metadata(mail.id).getJSONObject("payload"), "Message-ID")
+        if (messageId.isNotBlank()) findDraft(mail, mapOf("q" to "rfc822msgid:$messageId"))?.let { return@json it }
+        findDraft(mail, emptyMap()) ?: throw MailProviderException(MailFailure.Rejected)
+    }
+
+    private suspend fun findDraft(mail: Mail, query: Map<String, String>): String? = json {
+        var cursor: String? = null
+        do {
+            val page = request("GET", listOf("drafts"), query + ("maxResults" to "500") + listOfNotNull(cursor?.let { "pageToken" to it }))
+            val drafts = page.optJSONArray("drafts") ?: JSONArray()
+            for (i in 0 until drafts.length()) {
+                val draft = drafts.getJSONObject(i)
+                if (draft.getJSONObject("message").getString("id") == mail.id) return@json draft.getString("id")
+            }
+            val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+            if (next != null && next == cursor) throw MailProviderException(MailFailure.InvalidResponse)
+            cursor = next
+        } while (cursor != null)
+        null
+    }
+
+    /** Keeps a reply's thread and Message-ID reference from the original message, or an existing draft's from the stored draft. */
+    private suspend fun draftResource(id: String?, draft: Draft): JSONObject = json {
+        val (threadId, reference) = when {
+            draft.replyTo != null -> request("GET", listOf("messages", draft.replyTo), mapOf("format" to "metadata"))
+                .let { it.getString("threadId") to header(it.getJSONObject("payload"), "Message-ID") }
+            id != null -> request("GET", listOf("drafts", id), mapOf("format" to "metadata")).getJSONObject("message")
+                .let { it.optString("threadId") to header(it.getJSONObject("payload"), "In-Reply-To") }
+            else -> "" to ""
+        }
+        val mime = draftMime(address(), draft.recipient, draft.subject, draft.body, reference.ifBlank { null })
+        val message = JSONObject().put("raw", Base64.getUrlEncoder().withoutPadding().encodeToString(mime))
+        if (threadId.isNotBlank()) message.put("threadId", threadId)
+        JSONObject().put("message", message).apply { id?.let { put("id", it) } }
+    }
+
+    /** A send whose response cannot be read may still have been accepted. */
+    private suspend fun sendRequest(path: List<String>, body: JSONObject) {
         try {
-            val sent = request("POST", listOf("messages", "send"), body = value)
+            val sent = request("POST", path, body = body)
             if (sent.optString("id").isBlank()) throw MailProviderException(MailFailure.SendUncertain)
         } catch (exception: MailProviderException) {
             if (exception.failure == MailFailure.InvalidResponse) throw MailProviderException(MailFailure.SendUncertain, exception)
             throw exception
         }
-        Unit
     }
 
     internal fun decode(value: JSONObject): Mail = json {
@@ -228,6 +285,7 @@ internal class GmailClient(
         val folder = when {
             "TRASH" in labels -> Folder.Trash
             "SPAM" in labels -> Folder.Junk
+            "DRAFT" in labels -> Folder.Drafts
             "INBOX" in labels -> Folder.Inbox
             "SENT" in labels -> Folder.Sent
             else -> Folder.Archive
@@ -252,7 +310,7 @@ internal class GmailClient(
         }
         body(payload, 0)
         val memberships = labels.map { label -> systemLabels.entries.find { it.value == label }?.key ?: Folder(label) }.toSet() + folder +
-            if (labels.none { it in setOf("INBOX", "TRASH", "SPAM") }) setOf(Folder.Archive) else emptySet()
+            if (labels.none { it in setOf("INBOX", "TRASH", "SPAM", "DRAFT") }) setOf(Folder.Archive) else emptySet()
         Mail(value.getString("id"), sender, address, decodedHeader(header(payload, "Subject")), plain ?: html?.let { Jsoup.parse(it).wholeText() } ?: value.optString("snippet"),
             folder, "UNREAD" in labels, "STARRED" in labels, attachment, decodedHeader(header(payload, "To")),
             "https://mail.google.com/mail/".toHttpUrl().newBuilder().addQueryParameter("authuser", address())

@@ -23,6 +23,7 @@ import it.maicol07.mmail.rememberAttachmentSavePicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.views.onboarding.OnboardingScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -51,6 +52,9 @@ fun MailboxScreen(
     var recipient by rememberSaveable { mutableStateOf("") }
     var subject by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
+    // Survives process death so autosaves keep updating the same server draft.
+    var draftId by rememberSaveable { mutableStateOf<String?>(null) }
+    var htmlDraft by rememberSaveable { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -58,6 +62,28 @@ fun MailboxScreen(
     val savePicker = rememberAttachmentSavePicker(viewModel::finishAttachmentSave)
     val saveAttachment: (Mail, MailAttachment) -> Unit = { mail, file ->
         perform { viewModel.prepareAttachmentSave(mail, file); savePicker(file) }
+    }
+    val composed = recipient.isNotBlank() || subject.isNotBlank() || body.isNotBlank()
+    LaunchedEffect(state.draftId) { state.draftId?.let { draftId = it } }
+    LaunchedEffect(state.accountId) { draftId?.let(viewModel::restoreDraft) }
+    val startDraft: () -> Unit = {
+        viewModel.newDraft()
+        draftId = null
+        htmlDraft = false
+    }
+    val clearComposer: () -> Unit = {
+        composing = false
+        recipient = ""
+        subject = ""
+        body = ""
+        replyTo = null
+        draftId = null
+        htmlDraft = false
+    }
+    LaunchedEffect(composing, recipient, subject, body) {
+        if (!composing || !composed) return@LaunchedEffect
+        delay(2_000)
+        viewModel.autosave(Draft(recipient, subject, body, replyTo))
     }
     LaunchedEffect(folder, busy) {
         if (!busy && failure == null && folder != Folder.Starred && folder !in mailbox.loadedFolders && mailbox.folders.any { it.folder == folder }) {
@@ -98,6 +124,7 @@ fun MailboxScreen(
         val undo = stringResource(Res.string.undo)
         val sentNotice = stringResource(Res.string.message_sent)
         val draftResumed = stringResource(Res.string.draft_resumed)
+        val draftDiscarded = stringResource(Res.string.draft_discarded)
         val messages = mailbox.messagesIn(folder, query, filter)
         // Once submitted, paging continues the server search instead of the folder.
         val search = mailbox.searchFor(folder, query)
@@ -138,7 +165,8 @@ fun MailboxScreen(
             }
         }
         val reply: (Mail) -> Unit = { mail ->
-            if (recipient.isBlank() && subject.isBlank() && body.isBlank()) {
+            if (!composed) {
+                startDraft()
                 recipient = mail.address
                 subject = mail.replySubject()
                 replyTo = mail.id
@@ -168,7 +196,7 @@ fun MailboxScreen(
                     floatingActionButton = {
                         if (selected == null || twoPanes) {
                             MediumExtendedFloatingActionButton(
-                                onClick = { composing = true },
+                                onClick = { if (!composed) startDraft(); composing = true },
                                 icon = { Icon(Icons.EditW500Rounded, null) },
                                 text = { Text(stringResource(Res.string.compose)) },
                             )
@@ -243,7 +271,20 @@ fun MailboxScreen(
                                         messages, folder, filter, query, if (twoPanes) selectedId else null,
                                         onOpen = { mail ->
                                             val openingFolder = folder
-                                            perform {
+                                            if (folder == Folder.Drafts && provider.savesDrafts && !mail.readOnly) {
+                                                if (composed) {
+                                                    scope.launch { snackbar.showSnackbar(draftResumed) }
+                                                    composing = true
+                                                } else perform {
+                                                    val draft = viewModel.resumeDraft(mail)
+                                                    recipient = draft.recipient
+                                                    subject = draft.subject
+                                                    body = draft.body
+                                                    replyTo = null
+                                                    htmlDraft = draft.htmlBody != null
+                                                    composing = true
+                                                }
+                                            } else perform {
                                                 val full = viewModel.openMessage(mail)
                                                 if (folder == openingFolder) selectedId = full.id
                                             }
@@ -324,16 +365,35 @@ fun MailboxScreen(
             recipient, subject, body, from = account, replying = replyTo != null,
             error = failure?.let { stringResource(it.title) },
             enabled = !busy,
+            draftNotice = stringResource(when (state.draftStatus.takeIf { provider.savesDrafts }) {
+                null -> if (provider.savesDrafts) Res.string.draft_autosave else Res.string.draft_notice
+                DraftStatus.Saving -> Res.string.draft_saving
+                DraftStatus.Saved -> Res.string.draft_saved
+                DraftStatus.Failed -> Res.string.draft_failed
+            }),
+            formattingNotice = if (htmlDraft) stringResource(Res.string.draft_formatting) else null,
+            onDiscard = {
+                viewModel.performExclusive {
+                    viewModel.discardDraft()
+                    clearComposer()
+                    scope.launch { snackbar.showSnackbar(draftDiscarded) }
+                }
+            },
             onRecipient = { recipient = it }, onSubject = { subject = it }, onBody = { body = it },
-            onClose = { if (!busy) composing = false },
+            onClose = {
+                if (!busy) {
+                    composing = false
+                    // Save immediately instead of waiting for the debounce, then reload Drafts when shown.
+                    if (composed && provider.savesDrafts) {
+                        viewModel.autosave(Draft(recipient, subject, body, replyTo))
+                        perform { viewModel.forgetDrafts() }
+                    }
+                }
+            },
             onSend = {
                 viewModel.performExclusive {
                     viewModel.send(recipient, subject, body, replyTo)
-                    composing = false
-                    recipient = ""
-                    subject = ""
-                    body = ""
-                    replyTo = null
+                    clearComposer()
                     scope.launch { snackbar.showSnackbar(sentNotice) }
                 }
             },

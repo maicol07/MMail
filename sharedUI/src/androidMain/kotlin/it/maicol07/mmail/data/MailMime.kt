@@ -8,15 +8,25 @@ import javax.mail.MessagingException
 import javax.mail.Session
 import javax.mail.internet.InternetAddress
 import javax.mail.internet.MimeMessage
+import javax.mail.internet.MimeUtility
 
-internal fun outgoingMime(from: String, recipient: String, subject: String, body: String, replyMessageId: String?): ByteArray {
+internal fun outgoingMime(from: String, recipient: String, subject: String, body: String, replyMessageId: String?): ByteArray =
+    mime(from, recipient, subject, body, replyMessageId) { setRecipients(Message.RecipientType.TO, InternetAddress.parse(recipient, true)) }
+
+/** Drafts keep the recipient as typed, even when it is not a complete address yet. */
+internal fun draftMime(from: String, recipient: String, subject: String, body: String, replyMessageId: String?): ByteArray =
+    mime(from, recipient, subject, body, replyMessageId) {
+        if (recipient.isNotBlank()) setHeader("To", MimeUtility.fold(4, MimeUtility.encodeText(recipient.trim(), "UTF-8", null)))
+    }
+
+private fun mime(from: String, recipient: String, subject: String, body: String, replyMessageId: String?, recipients: MimeMessage.() -> Unit): ByteArray {
     if (listOf(from, recipient, subject, replyMessageId.orEmpty()).any { '\r' in it || '\n' in it }) {
         throw MailProviderException(MailFailure.Rejected)
     }
     try {
         val message = MimeMessage(Session.getInstance(Properties())).apply {
             setFrom(InternetAddress(from, true))
-            setRecipients(Message.RecipientType.TO, InternetAddress.parse(recipient, true))
+            recipients()
             setSubject(subject, "UTF-8")
             setText(body, "UTF-8")
             sentDate = Date()

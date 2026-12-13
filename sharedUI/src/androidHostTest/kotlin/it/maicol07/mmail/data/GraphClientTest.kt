@@ -76,8 +76,8 @@ class GraphClientTest {
             assertEquals(listOf(Folder.Inbox, Folder("custom/id="), Folder("child")), folders.map { it.folder })
             assertEquals(Folder("custom/id="), folders.last().parent)
             assertEquals(3, folders.first().unreadCount)
-            assertEquals(8, server.requestCount)
-            repeat(6) { server.takeRequest() }
+            assertEquals(9, server.requestCount)
+            repeat(standard.size + 1) { server.takeRequest() }
             assertTrue(server.takeRequest().path!!.startsWith("/v1.0/me/mailFolders/custom%2Fid=/childFolders"))
             assertEquals("/v1.0/folder-page2", server.takeRequest().path)
             server.enqueue(page(message()))
@@ -85,7 +85,7 @@ class GraphClientTest {
             assertEquals(Folder("custom/id="), loaded.messages.single().folder)
             assertTrue(server.takeRequest().path!!.startsWith("/v1.0/me/mailFolders/custom%2Fid=/messages"))
             assertEquals(loaded, client.loadFolder(loaded, Folder("custom/id=")))
-            assertEquals(9, server.requestCount)
+            assertEquals(10, server.requestCount)
         }
     }
 
@@ -93,13 +93,13 @@ class GraphClientTest {
     fun rejectsForeignFolderPaginationBeforeRequestingTokens() = runBlocking {
         MockWebServer().use { server ->
             server.start()
-            repeat(5) { server.enqueue(MockResponse().setBody("{\"id\":\"standard-$it\"}")) }
+            repeat(6) { server.enqueue(MockResponse().setBody("{\"id\":\"standard-$it\"}")) }
             server.enqueue(MockResponse().setBody("""{"value":[],"@odata.nextLink":"https://attacker.example/v1.0/folders"}"""))
             var tokens = 0
             val client = GraphClient({ tokens++; "test-token" }, server.url("/v1.0/"))
             assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> { client.loadFolders() }.failure)
-            assertEquals(6, tokens)
-            assertEquals(6, server.requestCount)
+            assertEquals(7, tokens)
+            assertEquals(7, server.requestCount)
         }
     }
 
@@ -313,6 +313,40 @@ class GraphClientTest {
             assertEquals("/v1.0/me/sendMail", send.path)
             assertTrue(JSONObject(send.body.readUtf8()).getBoolean("saveToSentItems"))
             assertTrue(server.takeRequest().path!!.endsWith("/reply"))
+        }
+    }
+
+    @Test
+    fun draftsAreCreatedAsRepliesUpdatedInPlaceAndSentWithoutABody() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setBody("{\"id\":\"draft/id=\"}"))
+            server.enqueue(MockResponse().setBody("{\"id\":\"draft/id=\"}"))
+            server.enqueue(MockResponse().setBody("{\"id\":\"draft/id=\"}"))
+            server.enqueue(MockResponse().setResponseCode(202))
+            val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
+            assertEquals("draft/id=", client.saveDraft(null, Draft("partial@", "Re: Subject", "Reply", "immutable/id=")))
+            assertEquals("draft/id=", client.saveDraft("draft/id=", Draft("", "Re: Subject", "Reply", "immutable/id=")))
+            client.sendDraft("draft/id=", Draft("recipient@example.com", "Re: Subject", "Reply", "immutable/id="))
+            val created = server.takeRequest()
+            assertEquals("/v1.0/me/messages/immutable%2Fid=/createReply", created.path)
+            val message = JSONObject(created.body.readUtf8()).getJSONObject("message")
+            assertFalse(message.has("toRecipients"))
+            assertEquals("Reply", message.getJSONObject("body").getString("content"))
+            val updated = server.takeRequest()
+            assertEquals("PATCH", updated.method)
+            assertEquals("/v1.0/me/messages/draft%2Fid=", updated.path)
+            assertEquals(0, JSONObject(updated.body.readUtf8()).getJSONArray("toRecipients").length())
+            assertEquals("PATCH", server.takeRequest().method)
+            val send = server.takeRequest()
+            assertEquals("POST", send.method)
+            assertEquals("/v1.0/me/messages/draft%2Fid=/send", send.path)
+            assertEquals(0L, send.bodySize)
+            server.enqueue(MockResponse().setResponseCode(204))
+            client.deleteDraft("draft/id=")
+            val deleted = server.takeRequest()
+            assertEquals("DELETE", deleted.method)
+            assertEquals("/v1.0/me/messages/draft%2Fid=", deleted.path)
         }
     }
 

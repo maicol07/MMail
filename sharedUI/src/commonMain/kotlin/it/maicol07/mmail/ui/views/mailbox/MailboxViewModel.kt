@@ -15,7 +15,15 @@ data class MailboxUiState(
     val busy: Boolean = false,
     val failure: MailFailure? = null,
     val attachments: Pair<Mail, List<MailAttachment>>? = null,
+    val draftStatus: DraftStatus? = null,
+    /** The active account's server draft being edited. */
+    val draftId: String? = null,
 )
+
+enum class DraftStatus { Saving, Saved, Failed }
+
+/** A server draft and the content it last received, unknown after the process was recreated. */
+private data class ServerDraft(val id: String, val saved: Draft?)
 
 class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCache) : StateViewModel<MailboxUiState>(MailboxUiState()) {
     private var pendingSave: Triple<String?, Mail, MailAttachment>? = null
@@ -23,6 +31,10 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
     private val mailboxes = mutableMapOf<String, MailboxState>()
     private var persisted: Pair<String, MailboxState>? = null
     private val operations = Mutex()
+    /** The server draft being edited, per account. */
+    private val drafts = mutableMapOf<String, ServerDraft>()
+    /** Changes when a composition starts or is sent, so autosaves queued earlier are skipped. */
+    private var draftGeneration = 0
     // Only touched from the main dispatcher used by viewModelScope.
     private var pending = 0
     var mailbox: MailboxState
@@ -76,7 +88,7 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val managed = provider as? AccountMailProvider
         val id = managed?.activeAccount?.id ?: address
         val restored = id?.let { mailboxes[it] ?: cache.load(it) } ?: MailboxState()
-        update { copy(account = address, accountId = id, accounts = managed?.accounts.orEmpty(), mailbox = restored, attachments = null) }
+        update { copy(account = address, accountId = id, accounts = managed?.accounts.orEmpty(), mailbox = restored, attachments = null, draftId = id?.let { drafts[it]?.id }) }
     }
 
     private fun shownThisSession(id: String?): Boolean = id != null && (id == state.accountId || id in mailboxes)
@@ -165,9 +177,81 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         mailbox = provider.search(mailbox, folder, search.query, search.next ?: return)
     }
     suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
-        provider.send(recipient, subject, body, replyTo)
+        val account = state.accountId
+        val draft = account?.let(drafts::get)
+        draftGeneration++
+        if (draft == null) provider.send(recipient, subject, body, replyTo)
+        else provider.sendDraft(draft.id, Draft(recipient, subject, body, replyTo))
+        account?.let(drafts::remove)
+        update { copy(draftStatus = null, draftId = null) }
         // Sent Items reloads when shown instead of refreshing every folder after each send.
         mailbox = mailbox.copy(loadedFolders = mailbox.loadedFolders - Folder.Sent, nextPages = mailbox.nextPages - Folder.Sent)
+        if (draft != null) forgetDrafts()
+    }
+
+    /** Starts a new composition; its first autosave creates a new server draft. */
+    fun newDraft() {
+        state.accountId?.let(drafts::remove)
+        draftGeneration++
+        update { copy(draftStatus = null, draftId = null) }
+    }
+
+    /** Reattaches the composer to server draft [id] after the process was recreated, so autosaves keep updating it. */
+    fun restoreDraft(id: String) {
+        val account = state.accountId ?: return
+        if (account in drafts) return
+        drafts[account] = ServerDraft(id, null)
+        update { copy(draftId = id) }
+    }
+
+    /** Deletes the server draft, if any; the composition ends only after the server confirms. */
+    suspend fun discardDraft() {
+        val account = state.accountId
+        val draft = account?.let(drafts::get)
+        draftGeneration++
+        draft?.let { provider.deleteDraft(it.id) }
+        account?.let(drafts::remove)
+        update { copy(draftStatus = null, draftId = null) }
+        if (draft != null) forgetDrafts()
+    }
+
+    /** Loads a message listed in Drafts for editing; autosaves and sending then replace that server draft. */
+    suspend fun resumeDraft(mail: Mail): Mail {
+        val account = state.accountId ?: throw MailProviderException(MailFailure.Authentication)
+        val full = provider.loadMessage(mail)
+        val id = provider.draftId(full)
+        drafts[account] = ServerDraft(id, Draft(full.recipient, full.subject, full.body, null))
+        draftGeneration++
+        update { copy(draftStatus = DraftStatus.Saved, draftId = id) }
+        return full
+    }
+
+    /**
+     * Saves [draft] behind queued operations without marking the mailbox busy, so typing never disables the composer.
+     * Writes are never cancelled or retried; autosaves queued before the composition changed are skipped.
+     */
+    fun autosave(draft: Draft) {
+        val account = state.accountId ?: return
+        if (!provider.savesDrafts || drafts[account]?.saved == draft) return
+        val generation = draftGeneration
+        update { copy(draftStatus = DraftStatus.Saving) }
+        viewModelScope.launch {
+            operations.withLock {
+                if (generation != draftGeneration || account != state.accountId) return@withLock
+                val status = try {
+                    drafts[account] = ServerDraft(provider.saveDraft(drafts[account]?.id, draft), draft)
+                    DraftStatus.Saved
+                } catch (exception: MailProviderException) {
+                    DraftStatus.Failed
+                }
+                if (generation == draftGeneration) update { copy(draftStatus = status, draftId = drafts[account]?.id) }
+            }
+        }
+    }
+
+    /** Drops the listed drafts after they changed on the server; Drafts reloads when shown. */
+    fun forgetDrafts() {
+        if (provider.savesDrafts) mailbox = mailbox.withoutFolder(Folder.Drafts)
     }
 
     /** Reloads the mailbox and the open message; returns the open message ID if it still exists. */

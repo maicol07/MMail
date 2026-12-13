@@ -39,6 +39,7 @@ fun folderTitle(folder: Folder): String {
         Folder.Inbox -> Res.string.inbox
         Folder.Starred -> Res.string.starred
         Folder.Sent -> Res.string.sent
+        Folder.Drafts -> Res.string.drafts
         Folder.Archive -> Res.string.archive
         Folder.Trash -> Res.string.trash
         Folder.Junk -> Res.string.junk
@@ -136,6 +137,7 @@ private fun FolderItem(mailbox: MailboxState, folder: Folder, selected: Folder, 
                 Folder.Inbox -> Icons.InboxW500Rounded
                 Folder.Starred -> Icons.StarW500Rounded
                 Folder.Sent -> Icons.SendW500Rounded
+                Folder.Drafts -> Icons.DraftW500Rounded
                 Folder.Archive -> Icons.ArchiveW500Rounded
                 Folder.Trash -> Icons.DeleteW500Rounded
                 Folder.Junk -> Icons.ReportW500Rounded

@@ -89,7 +89,7 @@ symbolCraft {
     cacheEnabled = true
     generatePreview = false
     materialSymbols(
-        "mail", "inbox", "star", "send", "archive", "delete", "edit", "search",
+        "mail", "inbox", "star", "send", "draft", "archive", "delete", "edit", "search",
         "close", "arrow_back", "reply", "menu", "filter_list", "attach_file", "settings", "folder", "report", "add", "expand_more", "person", "image", "security", "chevron_right", "more_vert",
         "check", "shield", "description", "tune", "download", "share", "dns", "arrow_forward",
     ) { bothFills(500, SymbolVariant.ROUNDED) }

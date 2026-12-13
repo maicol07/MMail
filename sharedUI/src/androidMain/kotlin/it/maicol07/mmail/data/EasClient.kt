@@ -49,7 +49,7 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         val aliases = values.associate { value ->
             val id = value.value("7:ServerId")
             if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
-            id to when (value.value("7:Type")) { "2" -> Folder.Inbox; "4" -> Folder.Trash; "5" -> Folder.Sent; else -> Folder(id) }
+            id to when (value.value("7:Type")) { "2" -> Folder.Inbox; "3" -> Folder.Drafts; "4" -> Folder.Trash; "5" -> Folder.Sent; else -> Folder(id) }
         }
         if (aliases.size != values.size) throw MailProviderException(MailFailure.InvalidResponse)
         val decoded = values.filter { it.value("7:Type") in setOf("1", "2", "3", "4", "5", "6", "12") }.map { value ->

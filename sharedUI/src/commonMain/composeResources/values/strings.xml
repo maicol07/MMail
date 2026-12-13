@@ -64,6 +64,16 @@
     <string name="invalid_recipient">Enter a valid email address</string>
     <string name="draft_notice">Your text stays available while the app is open.</string>
     <string name="draft_resumed">Resumed your existing draft</string>
+    <string name="drafts">Drafts</string>
+    <string name="draft_autosave">Drafts are saved to your account while you type.</string>
+    <string name="draft_saving">Saving draft…</string>
+    <string name="draft_saved">Draft saved</string>
+    <string name="draft_failed">Draft not saved. It will be saved again when you edit it.</string>
+    <string name="discard">Discard</string>
+    <string name="discard_draft">Discard draft</string>
+    <string name="discard_draft_confirm">This draft will be deleted, including the copy saved to your account.</string>
+    <string name="draft_discarded">Draft discarded</string>
+    <string name="draft_formatting">This draft has formatting. Editing it here saves it as plain text.</string>
     <string name="personal_mail">YOUR MAIL</string>
     <string name="working">Connecting to the mail server…</string>
     <string name="outlook_configuration_required">Outlook is not configured. Add the Microsoft app registration to local.properties and rebuild.</string>

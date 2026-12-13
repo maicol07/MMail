@@ -7,10 +7,11 @@ data class Folder(val id: String) {
         val Inbox = Folder("inbox")
         val Starred = Folder("virtual:starred")
         val Sent = Folder("sentitems")
+        val Drafts = Folder("drafts")
         val Archive = Folder("archive")
         val Trash = Folder("deleteditems")
         val Junk = Folder("junkemail")
-        val entries = listOf(Inbox, Starred, Sent, Archive, Trash, Junk)
+        val entries = listOf(Inbox, Starred, Sent, Drafts, Archive, Trash, Junk)
     }
 }
 
@@ -99,6 +100,12 @@ data class MailboxState(
             mail.unread && mail.id !in known && (mail.folder == Folder.Inbox || Folder.Inbox in mail.labels) && (mail.receivedAt ?: Long.MIN_VALUE) > newest
         }.sortedByDescending { it.receivedAt }
     }
+
+    /** Forgets [folder]'s messages and cursors so it reloads from the server when shown. */
+    fun withoutFolder(folder: Folder): MailboxState = copy(
+        messages = messages.filterNot { it.folder == folder }, loadedFolders = loadedFolders - folder,
+        nextPages = nextPages - folder, syncCursors = syncCursors - folder,
+    )
 
     fun markRead(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(unread = false) else it })
     fun toggleStar(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(starred = !it.starred) else it })

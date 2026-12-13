@@ -240,6 +240,35 @@ internal class GraphClient(
         }
     }
 
+    /** Creates (as a reply when [Draft.replyTo] is set) or updates a draft message; returns its ID. */
+    suspend fun saveDraft(id: String?, draft: Draft): String {
+        val message = draftMessage(draft)
+        val saved = when {
+            id != null -> request("PATCH", messageUrl(id), message)
+            draft.replyTo != null -> request("POST", messageUrl(draft.replyTo).newBuilder().addPathSegment("createReply").build(), JSONObject().put("message", message))
+            else -> request("POST", baseUrl.resolve("me/messages")!!, message)
+        }
+        return saved.optString("id").ifBlank { throw MailProviderException(MailFailure.InvalidResponse) }
+    }
+
+    suspend fun sendDraft(id: String, draft: Draft) {
+        require(isValidRecipient(draft.recipient) && draft.subject.isNotBlank() && draft.body.isNotBlank())
+        request("PATCH", messageUrl(id), draftMessage(draft))
+        request("POST", messageUrl(id).newBuilder().addPathSegment("send").build(), sending = true)
+    }
+
+    suspend fun deleteDraft(id: String) { request("DELETE", messageUrl(id)) }
+
+    /** A blank recipient clears the draft's recipients; an incomplete address leaves them unchanged. */
+    private fun draftMessage(draft: Draft): JSONObject {
+        val message = JSONObject().put("subject", draft.subject).put("body", JSONObject().put("contentType", "Text").put("content", draft.body))
+        val recipient = draft.recipient.trim()
+        if (recipient.isEmpty() || isValidRecipient(recipient)) message.put("toRecipients", JSONArray().apply {
+            if (recipient.isNotEmpty()) put(JSONObject().put("emailAddress", JSONObject().put("address", recipient)))
+        })
+        return message
+    }
+
     private fun messageUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/messages").addPathSegment(id).build()
 
     suspend fun loadAttachments(mail: Mail): List<MailAttachment> {
@@ -295,7 +324,8 @@ internal class GraphClient(
             throw MailProviderException(MailFailure.InvalidResponse)
         }
         return Request.Builder().url(url).header("Authorization", "Bearer ${token()}").header("Prefer", if (url.encodedPath.endsWith("/delta")) "IdType=\"ImmutableId\", odata.maxpagesize=100" else "IdType=\"ImmutableId\"")
-            .method(method, body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            .method(method, body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())
+                ?: ByteArray(0).toRequestBody().takeIf { method == "POST" }).build()
     }
 }
 

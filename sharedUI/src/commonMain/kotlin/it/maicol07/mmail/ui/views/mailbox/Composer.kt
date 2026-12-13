@@ -7,7 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,6 +18,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.CloseW500Rounded
+import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.DeleteW500Rounded
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.SendW500Rounded
 import it.maicol07.mmail.data.isValidRecipient
 import it.maicol07.mmail.resources.*
@@ -33,7 +34,12 @@ fun Composer(
     onClose: () -> Unit, onSend: () -> Unit,
     error: String?,
     enabled: Boolean,
+    draftNotice: String,
+    /** Shown when editing would drop formatting the server draft has. */
+    formattingNotice: String?,
+    onDiscard: () -> Unit,
 ) {
+    var confirmingDiscard by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
@@ -46,6 +52,7 @@ fun Composer(
                         stringResource(if (replying) Res.string.reply else Res.string.new_message),
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
                     )
+                    if (enabled) MailAction(Icons.DeleteW500Rounded, stringResource(Res.string.discard_draft), { confirmingDiscard = true })
                     Button(
                         shapes = ButtonDefaults.shapes(),
                         onClick = onSend, enabled = enabled && isValidRecipient(recipient) && subject.isNotBlank() && body.isNotBlank(),
@@ -98,12 +105,21 @@ fun Composer(
                     }
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(Res.string.draft_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(draftNotice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        formattingNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Text(stringResource(Res.string.send_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }
         }
+        if (confirmingDiscard) AlertDialog(
+            onDismissRequest = { confirmingDiscard = false },
+            icon = { Icon(Icons.DeleteW500Rounded, null) },
+            title = { Text(stringResource(Res.string.discard_draft)) },
+            text = { Text(stringResource(Res.string.discard_draft_confirm)) },
+            confirmButton = { TextButton({ confirmingDiscard = false; onDiscard() }) { Text(stringResource(Res.string.discard)) } },
+            dismissButton = { TextButton({ confirmingDiscard = false }) { Text(stringResource(Res.string.cancel)) } },
+        )
     }
 }
