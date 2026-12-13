@@ -184,7 +184,10 @@ class MailboxUiTest(
             "<p>Long paragraph for scrolling</p>".repeat(40)
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
-        compose.onNodeWithTag("message-html").assertExists()
+        val rootBounds = compose.onNodeWithTag("mailbox-root").getUnclippedBoundsInRoot()
+        val htmlBounds = compose.onNodeWithTag("message-html").getUnclippedBoundsInRoot()
+        assertEquals(rootBounds.left.value, htmlBounds.left.value, 0.5f)
+        assertEquals(rootBounds.right.value, htmlBounds.right.value, 0.5f)
         compose.onNodeWithText("file.pdf").performScrollTo().assertHasClickAction().performClick()
         compose.runOnIdle { assertEquals(1, provider.attachmentsOpened) }
         compose.onNodeWithContentDescription(back).performClick()
@@ -196,11 +199,16 @@ class MailboxUiTest(
         provider.htmlBody = "<p>Formatted content</p>"
         val content = if (languageTag == "it") "Opzioni del contenuto" else "Content options"
         val images = if (languageTag == "it") "Carica immagini" else "Load images"
+        val styles = if (languageTag == "it") "Stili e caratteri esterni" else "External styles and fonts"
         val plain = if (languageTag == "it") "Mostra testo semplice" else "Show plain text"
+        val blocked = if (languageTag == "it") "Immagini e stili remoti bloccati" else "Remote images and styles blocked"
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithText(blocked).assertIsDisplayed()
         compose.onNodeWithContentDescription(content).performClick()
         compose.onNodeWithText(images).performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(styles).performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText(blocked).assertDoesNotExist()
         compose.runOnIdle { assertEquals(RenderingOptions(), renderingPreferences.options) }
         compose.onNodeWithText(plain).performScrollTo().performClick()
         compose.onNodeWithTag("message-html").assertDoesNotExist()
