@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.MailW500Rounded
@@ -28,7 +29,12 @@ fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismis
         title = { Text(stringResource(if (eas) Res.string.provider_eas else Res.string.add_account)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AnimatedContent(eas) { showEas ->
+                val motionScheme = MaterialTheme.motionScheme
+                val layoutDirection = LocalLayoutDirection.current
+                AnimatedContent(
+                    eas,
+                    transitionSpec = { expressiveStepTransition(motionScheme, layoutDirection, forward = targetState) },
+                ) { showEas ->
                     if (showEas) EasCredentialsFields(form, enabled = !state.busy)
                     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(stringResource(Res.string.choose_provider_description), style = MaterialTheme.typography.bodyMedium)

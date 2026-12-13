@@ -1,13 +1,7 @@
 package it.maicol07.mmail.ui.views.onboarding
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,8 +12,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
@@ -75,15 +69,12 @@ fun OnboardingScreen(
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(32.dp))
-            val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
-            val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val motionScheme = MaterialTheme.motionScheme
+            val layoutDirection = LocalLayoutDirection.current
             AnimatedContent(
                 step, Modifier.fillMaxWidth(),
                 transitionSpec = {
-                    val forward = targetState.ordinal > initialState.ordinal
-                    (slideInHorizontally(spatial) { if (forward) it / 4 else -it / 4 } + fadeIn(effects))
-                        .togetherWith(slideOutHorizontally(spatial) { if (forward) -it / 4 else it / 4 } + fadeOut(effects))
-                        .using(SizeTransform(clip = false))
+                    expressiveStepTransition(motionScheme, layoutDirection, forward = targetState.ordinal > initialState.ordinal)
                 },
             ) { current ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -136,7 +127,7 @@ fun OnboardingScreen(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OnboardingHero(step: OnboardingStep) {
-    val rotation by animateFloatAsState(step.ordinal * 20f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "Onboarding mark")
+    val rotation by animateFloatAsState(step.ordinal * 20f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "Onboarding mark")
     Surface(
         Modifier.size(120.dp).graphicsLayer { rotationZ = rotation },
         shape = MaterialShapes.Cookie9Sided.toShape(), color = MaterialTheme.colorScheme.primaryContainer,

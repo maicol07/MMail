@@ -1,8 +1,11 @@
 package it.maicol07.mmail
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
@@ -19,6 +22,7 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.dsl.koinApplication
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun App(
     provider: MailProvider,
@@ -78,9 +82,14 @@ fun App(
                 LocalAvatarOptions provides renderingPreferences.options,
                 LocalAccountFolders provides state.mailbox.folders,
             ) {
+                val motionScheme = MaterialTheme.motionScheme
+                val layoutDirection = LocalLayoutDirection.current
                 NavDisplay(
                     backStack = backStack,
                     onBack = { if (backStack.size > 1) backStack.removeLast() },
+                    transitionSpec = { expressiveSharedAxisX(motionScheme, layoutDirection, forward = true) },
+                    popTransitionSpec = { expressiveSharedAxisX(motionScheme, layoutDirection, forward = false) },
+                    predictivePopTransitionSpec = { edge -> expressivePredictivePop(motionScheme, edge) },
                     entryProvider = entryProvider {
                         entry(Destination.Mailbox) {
                             savedScreens.SaveableStateProvider(state.accountId ?: "signed-out") {
@@ -94,8 +103,8 @@ fun App(
                         for (destination in Destination.entries.filter { it != Destination.Mailbox }) {
                             entry(destination) {
                                 SettingsScreen(destination, renderingPreferences, state, registry,
-                                    onNavigate = { backStack.add(it) },
-                                    onBack = { if (backStack.size > 1) backStack.removeLast() },
+                                    onNavigate = { if (backStack.lastOrNull() == destination) backStack.add(it) },
+                                    onBack = { if (backStack.lastOrNull() == destination && backStack.size > 1) backStack.removeLast() },
                                     onAccount = { id -> viewModel.perform { viewModel.selectAccount(id) } },
                                     onAddAccount = { addingAccount = true },
                                     onSignOut = {

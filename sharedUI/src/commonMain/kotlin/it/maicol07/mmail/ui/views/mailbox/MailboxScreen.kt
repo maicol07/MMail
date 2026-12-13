@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
@@ -27,6 +26,8 @@ import it.maicol07.mmail.rememberAttachmentSavePicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.ErrorCard
 import it.maicol07.mmail.ui.components.MailAction
+import it.maicol07.mmail.ui.components.expressiveFadeThrough
+import it.maicol07.mmail.ui.components.expressiveSharedAxisX
 import it.maicol07.mmail.ui.views.onboarding.OnboardingScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -34,7 +35,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.compose.resources.stringResource
 
 // Inside the scrollable drawer a quick tap starts the ripple on release; closing at once hides it.
-private val DrawerRippleDelay = 150.milliseconds
+private val DrawerRippleDelay = 80.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -172,7 +173,7 @@ fun MailboxScreen(
             perform { viewModel.loadFolder(it) }
         }
         val openSettings: () -> Unit = {
-            scope.launch { delay(DrawerRippleDelay); drawerState.close(); onSettings() }
+            scope.launch { delay(DrawerRippleDelay); drawerState.snapTo(DrawerValue.Closed); onSettings() }
         }
         val selectAccount: (String) -> Unit = { id ->
             scope.launch { drawerState.close(); perform { viewModel.selectAccount(id) } }
@@ -318,8 +319,9 @@ fun MailboxScreen(
                             }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                             SharedTransitionLayout(Modifier.fillMaxSize().padding(end = if (twoPanes) 16.dp else 0.dp)) {
-                                val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-                                val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+                                val motionScheme = MaterialTheme.motionScheme
+                                var zIndexCounter by remember { mutableFloatStateOf(0f) }
+                                val targetZIndex = remember(selectedId) { ++zIndexCounter }
                                 val transition = updateTransition(selectedId, label = "Mail navigation")
                                 // Mark read after opening so unread filtering does not remove the shared source mid-transition.
                                 LaunchedEffect(transition.currentState, busy) {
@@ -367,9 +369,15 @@ fun MailboxScreen(
                                         modifier = Modifier.weight(1f).fillMaxHeight(),
                                         contentKey = { it },
                                         transitionSpec = {
-                                            (fadeIn(fadeSpec) + slideInHorizontally(spatialSpec) {
-                                                if (targetState == null) -it / 12 else it / 12
-                                            } togetherWith fadeOut(fadeSpec)).using(null)
+                                            (if (twoPanes) {
+                                                expressiveFadeThrough(motionScheme, targetContentZIndex = targetZIndex)
+                                            } else {
+                                                expressiveSharedAxisX(
+                                                    motionScheme, layoutDirection,
+                                                    forward = targetState != null, slideFraction = 0.16f,
+                                                    targetContentZIndex = targetZIndex,
+                                                )
+                                            }).using(null)
                                         },
                                     ) { messageId ->
                                         val mail = mailbox.messages.find { it.id == messageId }
