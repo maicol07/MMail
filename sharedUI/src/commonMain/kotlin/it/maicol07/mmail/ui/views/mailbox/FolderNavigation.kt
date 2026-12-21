@@ -1,22 +1,21 @@
 package it.maicol07.mmail.ui.views.mailbox
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -26,9 +25,7 @@ import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.resources.*
-import it.maicol07.mmail.ui.components.SenderAvatar
-import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
-import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 val LocalAccountFolders = staticCompositionLocalOf<List<AccountFolder>> { emptyList() }
@@ -50,146 +47,369 @@ fun folderTitle(folder: Folder): String {
 
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun FolderNavigation(
+fun FolderNavigationRail(
     mailbox: MailboxState,
     selected: Folder,
     onSelect: (Folder) -> Unit,
-    account: String,
     onSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-    accounts: List<MailAccount> = emptyList(),
+    railState: WideNavigationRailState,
+    permanent: Boolean,
+    hideOnCollapse: Boolean,
+    account: String = "",
     accountId: String? = null,
-    busy: Boolean = false,
-    onAccount: (String) -> Unit = {},
-    onAddAccount: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val railExpanded = railState.targetValue == WideNavigationRailValue.Expanded
+    val railColors = WideNavigationRailDefaults.colors(
+        containerColor = colors.surfaceContainerLow,
+        modalContainerColor = colors.surfaceContainerLow,
+    )
+    val header: @Composable () -> Unit = {
+        if (railExpanded) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = colors.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                ) {
+                    Surface(
+                        shape = MaterialShapes.Cookie9Sided.toShape(),
+                        color = colors.primaryContainer,
+                        contentColor = colors.onPrimaryContainer,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.MailW500RoundedFill, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            stringResource(Res.string.app_name),
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (account.isNotBlank()) {
+                            Text(
+                                account,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    FilledTonalIconButton(
+                        onClick = { scope.launch { railState.collapse() } },
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            if (hideOnCollapse) Icons.CloseW500Rounded else Icons.MenuW500Rounded,
+                            contentDescription = stringResource(Res.string.close_folders),
+                        )
+                    }
+                }
+            }
+        } else {
+            Box(Modifier.padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+                FilledTonalIconButton(
+                    onClick = { scope.launch { railState.expand() } },
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.MenuW500Rounded, contentDescription = stringResource(Res.string.menu))
+                }
+            }
+        }
+    }
+    val content: @Composable () -> Unit = {
+        FolderNavigationContent(
+            mailbox = mailbox,
+            selected = selected,
+            onSelect = onSelect,
+            onSettings = onSettings,
+            railExpanded = railExpanded,
+            onExpandRail = { scope.launch { railState.expand() } },
+            accountId = accountId,
+        )
+    }
+    if (permanent) {
+        WideNavigationRail(
+            modifier = modifier,
+            state = railState,
+            colors = railColors,
+            header = header,
+            content = content,
+        )
+    } else {
+        ModalWideNavigationRail(
+            modifier = modifier,
+            state = railState,
+            hideOnCollapse = hideOnCollapse,
+            expandedShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+            colors = railColors,
+            header = header,
+            content = content,
+        )
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun FolderNavigationContent(
+    mailbox: MailboxState,
+    selected: Folder,
+    onSelect: (Folder) -> Unit,
+    onSettings: () -> Unit,
+    railExpanded: Boolean,
+    onExpandRail: () -> Unit,
+    accountId: String?,
+) {
+    val colors = MaterialTheme.colorScheme
     val otherFolders = mailbox.folders.map { it.folder }.filterNot { it in Folder.entries }
     val standardFolders = Folder.entries.filterNot { it in mailbox.unavailableFolders }
     var otherFoldersExpanded by rememberSaveable(accountId) { mutableStateOf(selected !in Folder.entries) }
-    Column(modifier.padding(horizontal = 16.dp, vertical = 24.dp).verticalScroll(rememberScrollState())
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
-            Icon(Icons.MailW500Rounded, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(stringResource(Res.string.app_name), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+
+    Column(
+        modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp),
+    ) {
+        if (railExpanded) {
+            Text(
+                stringResource(Res.string.personal_mail),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.primary,
+                modifier = Modifier.padding(start = 24.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
+            )
         }
-        Spacer(Modifier.height(32.dp))
-        AccountHeader(account, accounts, accountId, busy, onAccount, onAddAccount)
-        Text(
-            stringResource(Res.string.personal_mail), style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp),
-        )
-        SegmentedListLayout {
-            standardFolders.forEachIndexed { index, folder ->
-                FolderItem(mailbox, folder, selected, onSelect, index, standardFolders.size)
-            }
+        standardFolders.forEach { folder ->
+            FolderRailItem(mailbox, folder, selected, onSelect, railExpanded)
         }
         if (otherFolders.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
             val stateLabel = stringResource(if (otherFoldersExpanded) Res.string.expanded else Res.string.collapsed)
-            val rotation by animateFloatAsState(if (otherFoldersExpanded) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec())
-            SegmentedListLayout {
-                ListItem(
-                    onClick = { otherFoldersExpanded = !otherFoldersExpanded },
-                    modifier = Modifier.semantics { stateDescription = stateLabel },
-                    shapes = ListItemDefaults.expressiveSegmentedShapes(0, if (otherFoldersExpanded) otherFolders.size + 1 else 1),
-                    colors = ListItemDefaults.segmentedColors(),
-                    leadingContent = { Icon(Icons.FolderW500Rounded, null) },
-                    trailingContent = { Icon(Icons.ExpandMoreW500Rounded, null, Modifier.rotate(rotation)) },
-                ) { Text(stringResource(Res.string.other_folders)) }
-                AnimatedVisibility(
-                    visible = otherFoldersExpanded,
-                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            val rotation by animateFloatAsState(
+                if (otherFoldersExpanded) 180f else 0f,
+                MaterialTheme.motionScheme.fastSpatialSpec(),
+            )
+            if (railExpanded) {
+                val groupContainerColor by animateColorAsState(
+                    if (otherFoldersExpanded) colors.surfaceContainer else colors.surfaceContainerLow,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                )
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = groupContainerColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    SegmentedListLayout {
-                        otherFolders.forEachIndexed { index, folder ->
-                            FolderItem(mailbox, folder, selected, onSelect, index + 1, otherFolders.size + 1)
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        WideNavigationRailItem(
+                            selected = false,
+                            onClick = { otherFoldersExpanded = !otherFoldersExpanded },
+                            railExpanded = true,
+                            colors = folderRailItemColors(),
+                            modifier = Modifier.semantics { stateDescription = stateLabel },
+                            icon = {
+                                Icon(
+                                    if (otherFoldersExpanded) Icons.FolderW500RoundedFill else Icons.FolderW500Rounded,
+                                    contentDescription = null,
+                                )
+                            },
+                            label = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        stringResource(Res.string.other_folders),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Icon(
+                                        Icons.ExpandMoreW500Rounded,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp).rotate(rotation),
+                                    )
+                                }
+                            },
+                        )
+                        AnimatedVisibility(
+                            visible = otherFoldersExpanded,
+                            enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                            exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                        ) {
+                            Column {
+                                otherFolders.forEach { folder ->
+                                    FolderRailItem(mailbox, folder, selected, onSelect, railExpanded = true)
+                                }
+                            }
                         }
                     }
                 }
+            } else {
+                HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                WideNavigationRailItem(
+                    selected = false,
+                    onClick = {
+                        otherFoldersExpanded = true
+                        onExpandRail()
+                    },
+                    railExpanded = false,
+                    colors = folderRailItemColors(),
+                    modifier = Modifier.semantics { stateDescription = stateLabel },
+                    icon = { Icon(Icons.FolderW500Rounded, contentDescription = null) },
+                    label = {
+                        Text(
+                            stringResource(Res.string.other_folders),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
             }
         }
-        Spacer(Modifier.height(16.dp))
-        ListItem(
-            onClick = onSettings,
-            shapes = ListItemDefaults.expressiveSegmentedShapes(0, 1), colors = ListItemDefaults.segmentedColors(),
-            leadingContent = { Icon(Icons.SettingsW500Rounded, null) },
-        ) { Text(stringResource(Res.string.settings)) }
+        if (railExpanded) {
+            Spacer(Modifier.height(4.dp))
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = colors.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                WideNavigationRailItem(
+                    selected = false,
+                    onClick = onSettings,
+                    railExpanded = true,
+                    colors = folderRailItemColors(),
+                    icon = { Icon(Icons.SettingsW500Rounded, contentDescription = null) },
+                    label = {
+                        Text(
+                            stringResource(Res.string.settings),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    },
+                )
+            }
+        } else {
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            WideNavigationRailItem(
+                selected = false,
+                onClick = onSettings,
+                railExpanded = false,
+                colors = folderRailItemColors(),
+                icon = { Icon(Icons.SettingsW500Rounded, contentDescription = null) },
+                label = { Text(stringResource(Res.string.settings), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
     }
+}
+
+@Composable
+private fun folderRailItemColors(): NavigationItemColors {
+    val colors = MaterialTheme.colorScheme
+    return WideNavigationRailItemDefaults.colors(
+        selectedIndicatorColor = colors.primaryContainer,
+        selectedIconColor = colors.onPrimaryContainer,
+        selectedTextColorStartIconPosition = colors.onPrimaryContainer,
+        selectedTextColorTopIconPosition = colors.primary,
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FolderItem(mailbox: MailboxState, folder: Folder, selected: Folder, onSelect: (Folder) -> Unit, index: Int, count: Int) {
-    val unread = mailbox.folders.find { it.folder == folder }?.unreadCount ?: mailbox.messagesIn(folder, "", MailFilter.Unread).size
+private fun FolderRailItem(
+    mailbox: MailboxState,
+    folder: Folder,
+    selected: Folder,
+    onSelect: (Folder) -> Unit,
+    railExpanded: Boolean,
+) {
+    val unread = mailbox.folders.find { it.folder == folder }?.unreadCount
+        ?: mailbox.messagesIn(folder, "", MailFilter.Unread).size
     val isSelected = selected == folder
     val colors = MaterialTheme.colorScheme
-    ListItem(
-        selected = isSelected, onClick = { onSelect(folder) },
-        shapes = ListItemDefaults.expressiveSegmentedShapes(index, count).copy(selectedShape = CircleShape),
-        colors = ListItemDefaults.segmentedColors(
-            selectedContainerColor = colors.primaryContainer, selectedContentColor = colors.onPrimaryContainer,
-            selectedLeadingContentColor = colors.onPrimaryContainer, selectedTrailingContentColor = colors.onPrimaryContainer,
-        ),
-        leadingContent = {
-            Icon(when (folder) {
-                Folder.Inbox -> Icons.InboxW500Rounded
-                Folder.Starred -> Icons.StarW500Rounded
-                Folder.Sent -> Icons.SendW500Rounded
-                Folder.Drafts -> Icons.DraftW500Rounded
-                Folder.Archive -> Icons.ArchiveW500Rounded
-                Folder.Trash -> Icons.DeleteW500Rounded
-                Folder.Junk -> Icons.ReportW500Rounded
-                else -> Icons.FolderW500Rounded
-            }, null)
-        },
-        trailingContent = {
-            if (unread > 0) Badge(
-                containerColor = if (isSelected) colors.primary else colors.secondaryContainer,
-                contentColor = if (isSelected) colors.onPrimary else colors.onSecondaryContainer,
-            ) { Text(unread.toString(), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 4.dp)) }
-        },
-    ) { Text(folderTitle(folder), fontWeight = if (isSelected) FontWeight.Bold else null) }
-}
+    val iconVector = folderIcon(folder, isSelected)
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun AccountHeader(
-    account: String, accounts: List<MailAccount>, accountId: String?, busy: Boolean,
-    onAccount: (String) -> Unit, onAddAccount: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                SenderAvatar(account, 0, address = account, owner = true, shape = RoundedCornerShape(20.dp), size = 64.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(account, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    accounts.find { it.id == accountId }?.let { Text(it.provider.name, style = MaterialTheme.typography.labelMedium) }
-                }
+    WideNavigationRailItem(
+        selected = isSelected,
+        onClick = { onSelect(folder) },
+        railExpanded = railExpanded,
+        colors = folderRailItemColors(),
+        icon = {
+            if (!railExpanded && unread > 0) {
+                BadgedBox(
+                    badge = {
+                        Badge(
+                            containerColor = if (isSelected) colors.primary else colors.secondaryContainer,
+                            contentColor = if (isSelected) colors.onPrimary else colors.onSecondaryContainer,
+                        ) { Text(unread.toString()) }
+                    },
+                ) { Icon(iconVector, contentDescription = null) }
+            } else {
+                Icon(iconVector, contentDescription = null)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                accounts.filter { it.id != accountId }.forEach { item ->
-                    val label = stringResource(Res.string.switch_to_account, item.address)
-                    // Initials only: the owner photo endpoint belongs to the active account, not to this one.
-                    Surface(
-                        onClick = { onAccount(item.id) }, enabled = !busy, shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(48.dp).semantics { contentDescription = label },
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(item.address.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        },
+        label = {
+            if (railExpanded) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        folderTitle(folder),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (isSelected) FontWeight.Bold else null,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (unread > 0) {
+                        Badge(
+                            containerColor = if (isSelected) colors.primary else colors.secondaryContainer,
+                            contentColor = if (isSelected) colors.onPrimary else colors.onSecondaryContainer,
+                        ) {
+                            Text(
+                                unread.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
                         }
                     }
                 }
-                OutlinedIconButton(
-                    onClick = onAddAccount, enabled = !busy, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer),
-                ) { Icon(Icons.AddW500Rounded, stringResource(Res.string.add_account)) }
+            } else {
+                Text(
+                    folderTitle(folder),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-        }
-    }
+        },
+    )
+}
+
+private fun folderIcon(folder: Folder, selected: Boolean): ImageVector = when (folder) {
+    Folder.Inbox -> if (selected) Icons.InboxW500RoundedFill else Icons.InboxW500Rounded
+    Folder.Starred -> if (selected) Icons.StarW500RoundedFill else Icons.StarW500Rounded
+    Folder.Sent -> if (selected) Icons.SendW500RoundedFill else Icons.SendW500Rounded
+    Folder.Drafts -> if (selected) Icons.DraftW500RoundedFill else Icons.DraftW500Rounded
+    Folder.Archive -> if (selected) Icons.ArchiveW500RoundedFill else Icons.ArchiveW500Rounded
+    Folder.Trash -> if (selected) Icons.DeleteW500RoundedFill else Icons.DeleteW500Rounded
+    Folder.Junk -> if (selected) Icons.ReportW500RoundedFill else Icons.ReportW500Rounded
+    else -> if (selected) Icons.FolderW500RoundedFill else Icons.FolderW500Rounded
 }

@@ -34,6 +34,9 @@
     <string name="search_in_folder">Search in %1$s</string>
     <string name="clear_search">Clear search</string>
     <string name="menu">Open folders</string>
+    <string name="close_folders">Close folders</string>
+    <string name="account_switcher">Account: %1$s</string>
+    <string name="active_account">Active account</string>
     <string name="filters">Filters</string>
     <string name="filters_active">Filters: %1$s</string>
     <string name="filter_description">Choose which messages to show in the current folder.</string>

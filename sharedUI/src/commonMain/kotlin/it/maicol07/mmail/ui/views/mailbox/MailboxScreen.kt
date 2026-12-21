@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
@@ -27,14 +26,16 @@ import it.maicol07.mmail.rememberAttachmentSavePicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.ErrorCard
 import it.maicol07.mmail.ui.components.MailAction
+import it.maicol07.mmail.ui.components.expressiveFadeThrough
+import it.maicol07.mmail.ui.components.expressiveSharedAxisX
 import it.maicol07.mmail.ui.views.onboarding.OnboardingScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.compose.resources.stringResource
 
-// Inside the scrollable drawer a quick tap starts the ripple on release; closing at once hides it.
-private val DrawerRippleDelay = 150.milliseconds
+// Inside the scrollable rail a quick tap starts the ripple on release; collapsing at once hides it.
+private val RailRippleDelay = 80.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -64,11 +65,13 @@ fun MailboxScreen(
     // Survives process death so autosaves keep updating the same server draft.
     var draftId by rememberSaveable { mutableStateOf<String?>(null) }
     var htmlDraft by rememberSaveable { mutableStateOf(false) }
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val railState = rememberWideNavigationRailState(WideNavigationRailValue.Collapsed)
+    val permanentRailState = rememberWideNavigationRailState(WideNavigationRailValue.Expanded)
+    var accountSwitcherOpen by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    LaunchedEffect(drawerState.targetValue) {
-        if (drawerState.targetValue == DrawerValue.Open) {
+    LaunchedEffect(railState.targetValue) {
+        if (railState.targetValue == WideNavigationRailValue.Expanded) {
             focusManager.clearFocus()
             keyboardController?.hide()
         }
@@ -169,14 +172,15 @@ fun MailboxScreen(
             folderId = it.id
             filter = MailFilter.All
             selectedId = null
-            scope.launch { delay(DrawerRippleDelay); drawerState.close() }
+            scope.launch { delay(RailRippleDelay); railState.collapse() }
             perform { viewModel.loadFolder(it) }
         }
         val openSettings: () -> Unit = {
-            scope.launch { delay(DrawerRippleDelay); drawerState.close(); onSettings() }
+            scope.launch { delay(RailRippleDelay); railState.snapTo(WideNavigationRailValue.Collapsed); onSettings() }
         }
         val selectAccount: (String) -> Unit = { id ->
-            scope.launch { drawerState.close(); perform { viewModel.selectAccount(id) } }
+            accountSwitcherOpen = false
+            perform { viewModel.selectAccount(id) }
         }
         val moveMail: (Mail, Folder) -> Unit = { mail, destination ->
             val previousFolder = mail.folder
@@ -207,23 +211,27 @@ fun MailboxScreen(
             composing = true
         }
         val addAccount: () -> Unit = {
-            scope.launch { drawerState.close(); if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() } }
+            accountSwitcherOpen = false
+            if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val permanentNavigation = maxWidth >= 1200.dp
             val twoPanes = maxWidth >= 840.dp
             PlatformBackHandler(!composing && selectedId != null && !twoPanes) { selectedId = null }
-            ModalNavigationDrawer(
-                drawerState = drawerState, gesturesEnabled = !permanentNavigation,
-                drawerContent = {
-                    ModalDrawerSheet {
-                        FolderNavigation(mailbox, folder, selectFolder, account.orEmpty(), openSettings,
-                            Modifier.width(280.dp).fillMaxHeight(), state.accounts, state.accountId, busy,
-                            onAccount = selectAccount, onAddAccount = addAccount)
-                    }
-                },
-            ) {
+            Row(Modifier.fillMaxSize()) {
+                FolderNavigationRail(
+                    mailbox = mailbox,
+                    selected = folder,
+                    onSelect = selectFolder,
+                    onSettings = openSettings,
+                    railState = if (permanentNavigation) permanentRailState else railState,
+                    permanent = permanentNavigation,
+                    hideOnCollapse = !twoPanes,
+                    account = account,
+                    accountId = state.accountId,
+                )
                 Scaffold(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     containerColor = MaterialTheme.colorScheme.surface,
                     snackbarHost = { SnackbarHost(snackbar) },
                     floatingActionButton = {
@@ -242,72 +250,81 @@ fun MailboxScreen(
                         top = padding.calculateTopPadding(),
                         end = padding.calculateEndPadding(layoutDirection),
                     )
-                    Row(Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding)) {
-                        if (permanentNavigation) {
-                            FolderNavigation(mailbox, folder, selectFolder, account.orEmpty(), openSettings,
-                                Modifier.width(264.dp).fillMaxHeight(), state.accounts, state.accountId, busy,
-                                onAccount = selectAccount, onAddAccount = addAccount)
+                    Column(
+                        Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding).let {
+                            if (selected == null) it.nestedScroll(searchBarScrollBehavior.nestedScrollConnection) else it
+                        },
+                    ) {
+                        if (selected != null) {
+                            MessageToolbar(
+                                selected,
+                                onBack = { selectedId = null },
+                                onStar = { toggleStar(selected.id) }.takeUnless { selected.readOnly },
+                                onContentOptions = { contentOptionsOpen = true }.takeIf { selected.htmlBody != null },
+                            )
+                        } else {
+                            // AppBarWithSearch disables the soft keyboard unless paired with an expanded search view;
+                            // TopAppBar keeps enterAlways scroll behavior while letting the in-place field open the keyboard.
+                            TopAppBar(
+                                expandedHeight = 72.dp,
+                                scrollBehavior = searchBarScrollBehavior,
+                                windowInsets = WindowInsets(0),
+                                navigationIcon = {
+                                    if (!twoPanes) {
+                                        MailAction(Icons.MenuW500Rounded, stringResource(Res.string.menu), {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            scope.launch { railState.expand() }
+                                        })
+                                    }
+                                },
+                                title = {
+                                    ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
+                                        Surface(
+                                            shape = SearchBarDefaults.inputFieldShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                                        ) {
+                                            SearchBarDefaults.InputField(
+                                                query = query, onQueryChange = { query = it },
+                                                onSearch = {
+                                                    focusManager.clearFocus()
+                                                    keyboardController?.hide()
+                                                    perform { viewModel.search(folder, it) }
+                                                },
+                                                // The list filters in place, so the field never expands into a search view.
+                                                expanded = false, onExpandedChange = {},
+                                                placeholder = {
+                                                    Text(
+                                                        stringResource(Res.string.search_in_folder, folderTitle(folder)),
+                                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                },
+                                                leadingIcon = { Icon(Icons.SearchW500Rounded, null) },
+                                                trailingIcon = if (query.isNotEmpty()) ({
+                                                    MailAction(Icons.CloseW500Rounded, stringResource(Res.string.clear_search), { query = "" })
+                                                }) else null,
+                                            )
+                                        }
+                                    }
+                                },
+                                actions = {
+                                    AccountSwitcherButton(
+                                        account = account,
+                                        accounts = state.accounts,
+                                        accountId = state.accountId,
+                                        busy = busy,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            accountSwitcherOpen = true
+                                        },
+                                        onQuickSwitch = selectAccount,
+                                        modifier = Modifier.padding(end = 4.dp),
+                                    )
+                                },
+                            )
                         }
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight().let {
-                                if (selected == null) it.nestedScroll(searchBarScrollBehavior.nestedScrollConnection) else it
-                            },
-                        ) {
-                            if (selected != null) {
-                                MessageToolbar(
-                                    selected,
-                                    onBack = { selectedId = null },
-                                    onStar = { toggleStar(selected.id) }.takeUnless { selected.readOnly },
-                                    onContentOptions = { contentOptionsOpen = true }.takeIf { selected.htmlBody != null },
-                                )
-                            } else {
-                                // AppBarWithSearch disables the soft keyboard unless paired with an expanded search view;
-                                // TopAppBar keeps enterAlways scroll behavior while letting the in-place field open the keyboard.
-                                TopAppBar(
-                                    expandedHeight = 72.dp,
-                                    scrollBehavior = searchBarScrollBehavior,
-                                    windowInsets = WindowInsets(0),
-                                    navigationIcon = {
-                                        if (!permanentNavigation) {
-                                            MailAction(Icons.MenuW500Rounded, stringResource(Res.string.menu), {
-                                                focusManager.clearFocus()
-                                                keyboardController?.hide()
-                                                scope.launch { drawerState.open() }
-                                            })
-                                        }
-                                    },
-                                    title = {
-                                        ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
-                                            Surface(
-                                                shape = SearchBarDefaults.inputFieldShape,
-                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
-                                            ) {
-                                                SearchBarDefaults.InputField(
-                                                    query = query, onQueryChange = { query = it },
-                                                    onSearch = {
-                                                        focusManager.clearFocus()
-                                                        keyboardController?.hide()
-                                                        perform { viewModel.search(folder, it) }
-                                                    },
-                                                    // The list filters in place, so the field never expands into a search view.
-                                                    expanded = false, onExpandedChange = {},
-                                                    placeholder = {
-                                                        Text(
-                                                            stringResource(Res.string.search_in_folder, folderTitle(folder)),
-                                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                    },
-                                                    leadingIcon = { Icon(Icons.SearchW500Rounded, null) },
-                                                    trailingIcon = if (query.isNotEmpty()) ({
-                                                        MailAction(Icons.CloseW500Rounded, stringResource(Res.string.clear_search), { query = "" })
-                                                    }) else null,
-                                                )
-                                            }
-                                        }
-                                    },
-                                )
-                            }
                             failure?.let { error ->
                                 ErrorCard(
                                     stringResource(error.title), viewModel::dismissFailure, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -324,8 +341,9 @@ fun MailboxScreen(
                             }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                             SharedTransitionLayout(Modifier.fillMaxSize().padding(end = if (twoPanes) 16.dp else 0.dp)) {
-                                val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-                                val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+                                val motionScheme = MaterialTheme.motionScheme
+                                var zIndexCounter by remember { mutableFloatStateOf(0f) }
+                                val targetZIndex = remember(selectedId) { ++zIndexCounter }
                                 val transition = updateTransition(selectedId, label = "Mail navigation")
                                 // Mark read after opening so unread filtering does not remove the shared source mid-transition.
                                 LaunchedEffect(transition.currentState, busy) {
@@ -373,9 +391,15 @@ fun MailboxScreen(
                                         modifier = Modifier.weight(1f).fillMaxHeight(),
                                         contentKey = { it },
                                         transitionSpec = {
-                                            (fadeIn(fadeSpec) + slideInHorizontally(spatialSpec) {
-                                                if (targetState == null) -it / 12 else it / 12
-                                            } togetherWith fadeOut(fadeSpec)).using(null)
+                                            (if (twoPanes) {
+                                                expressiveFadeThrough(motionScheme, targetContentZIndex = targetZIndex)
+                                            } else {
+                                                expressiveSharedAxisX(
+                                                    motionScheme, layoutDirection,
+                                                    forward = targetState != null, slideFraction = 0.16f,
+                                                    targetContentZIndex = targetZIndex,
+                                                )
+                                            }).using(null)
                                         },
                                     ) { messageId ->
                                         val mail = mailbox.messages.find { it.id == messageId }
@@ -415,10 +439,24 @@ fun MailboxScreen(
                             }
                             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                             }
-                        }
                     }
                 }
             }
+        }
+        if (accountSwitcherOpen) {
+            AccountSwitcherSheet(
+                account = account,
+                accounts = state.accounts,
+                accountId = state.accountId,
+                busy = busy,
+                onSelectAccount = selectAccount,
+                onAddAccount = addAccount,
+                onSettings = {
+                    accountSwitcherOpen = false
+                    onSettings()
+                },
+                onDismiss = { accountSwitcherOpen = false },
+            )
         }
         state.attachments?.let { (mail, files) ->
             val message = mail.copy(attachments = files)

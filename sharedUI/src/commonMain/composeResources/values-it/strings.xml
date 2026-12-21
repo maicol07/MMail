@@ -34,6 +34,9 @@
     <string name="search_in_folder">Cerca in %1$s</string>
     <string name="clear_search">Cancella ricerca</string>
     <string name="menu">Apri cartelle</string>
+    <string name="close_folders">Chiudi cartelle</string>
+    <string name="account_switcher">Account: %1$s</string>
+    <string name="active_account">Account attivo</string>
     <string name="filters">Filtri</string>
     <string name="filters_active">Filtri: %1$s</string>
     <string name="filter_description">Scegli quali messaggi mostrare nella cartella corrente.</string>
