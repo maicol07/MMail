@@ -1,0 +1,26 @@
+services:
+  mmail-relay:
+    image: ghcr.io/maicol07/mmail-push-relay:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"
+    environment:
+      PORT: "8080"
+      RUST_LOG: "${RUST_LOG:-info}"
+      RELAY_TOKEN: "${RELAY_TOKEN:-}"
+      GMAIL_WEBHOOK_TOKEN: "${GMAIL_WEBHOOK_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/mmail-push-relay", "--healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

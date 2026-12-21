@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+
+FROM rust:1-alpine AS builder
+WORKDIR /app
+
+RUN apk add --no-cache musl-dev
+
+# Cache dependencies separately from application sources
+COPY Cargo.toml ./
+RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
+    && cargo build --release \
+    && rm -rf src
+
+COPY src ./src
+RUN touch src/main.rs && cargo build --release
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=builder /app/target/release/mmail-push-relay /usr/local/bin/mmail-push-relay
+
+EXPOSE 8080
+ENV PORT=8080
+ENV RUST_LOG=info
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD ["/usr/local/bin/mmail-push-relay", "--healthcheck"]
+
+ENTRYPOINT ["/usr/local/bin/mmail-push-relay"]
