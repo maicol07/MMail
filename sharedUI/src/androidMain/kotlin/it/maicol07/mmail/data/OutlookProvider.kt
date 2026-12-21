@@ -193,7 +193,7 @@ class OutlookProvider(
             "at=${cause.stackTrace.firstOrNull { it.className.startsWith("it.maicol07") }}")
         throw exception
     }
-    override suspend fun markRead(id: String) = graph.markRead(id)
+    override suspend fun setRead(id: String, read: Boolean) = graph.setRead(id, read)
     override suspend fun loadFolders(): List<AccountFolder> = graph.loadFolders()
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadFolder(mailbox, folder)
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadMore(mailbox, folder)

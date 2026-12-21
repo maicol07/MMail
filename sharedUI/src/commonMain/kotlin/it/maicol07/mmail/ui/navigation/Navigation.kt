@@ -4,4 +4,4 @@ import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Destination : NavKey { Mailbox, Settings, Content, SenderPictures, Notifications, Accounts }
+enum class Destination : NavKey { Mailbox, Settings, Content, SwipeActions, SenderPictures, Notifications, Accounts }

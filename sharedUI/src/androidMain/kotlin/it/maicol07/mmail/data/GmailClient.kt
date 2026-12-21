@@ -210,7 +210,7 @@ internal class GmailClient(
         }
         if (destination.length() != body.getLong("size")) throw MailProviderException(MailFailure.InvalidResponse)
     }
-    suspend fun markRead(id: String) { modify(id, emptyList(), listOf("UNREAD")) }
+    suspend fun setRead(id: String, read: Boolean) { modify(id, if (read) emptyList() else listOf("UNREAD"), if (read) listOf("UNREAD") else emptyList()) }
     suspend fun setStarred(id: String, starred: Boolean) { modify(id, if (starred) listOf("STARRED") else emptyList(), if (starred) emptyList() else listOf("STARRED")) }
     suspend fun move(id: String, destination: Folder) {
         val add = if (destination == Folder.Archive) emptyList() else listOf(systemLabels[destination] ?: destination.id)

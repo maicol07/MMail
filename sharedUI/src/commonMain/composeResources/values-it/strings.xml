@@ -202,4 +202,12 @@
     <string name="realtime_service_channel">Sincronizzazione email in tempo reale</string>
     <string name="realtime_service_title">MMail push in tempo reale</string>
     <string name="realtime_service_text">In ascolto per nuove email in background</string>
+    <string name="swipe_actions">Azioni di scorrimento</string>
+    <string name="swipe_actions_description">Cosa succede scorrendo un messaggio a sinistra o a destra</string>
+    <string name="swipe_right">Scorri a destra</string>
+    <string name="swipe_left">Scorri a sinistra</string>
+    <string name="swipe_none">Nessuna azione</string>
+    <string name="swipe_toggle_read">Segna come letto o non letto</string>
+    <string name="swipe_toggle_star">Aggiungi o rimuovi dai preferiti</string>
+    <string name="mark_unread_action">Segna come non letto</string>
 </resources>

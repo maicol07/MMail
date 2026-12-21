@@ -252,8 +252,8 @@ internal class GraphClient(
         }
     }
 
-    suspend fun markRead(id: String) {
-        request("PATCH", messageUrl(id), JSONObject().put("isRead", true))
+    suspend fun setRead(id: String, read: Boolean) {
+        request("PATCH", messageUrl(id), JSONObject().put("isRead", read))
     }
 
     suspend fun setStarred(id: String, starred: Boolean) {

@@ -40,7 +40,7 @@ class MailActionWorker(context: Context, parameters: WorkerParameters) : Corouti
             // Syncing first also prepares EAS folder IDs and sync keys for the change.
             val state = MailServices.syncAccount(applicationContext, provider, account) ?: return Result.failure()
             val changed = when (action) {
-                MailNotifications.ACTION_MARK_READ -> { provider.markRead(target.messageId); state.markRead(target.messageId) }
+                MailNotifications.ACTION_MARK_READ -> { provider.setRead(target.messageId, true); state.setRead(target.messageId, true) }
                 MailNotifications.ACTION_ARCHIVE -> { provider.move(target.messageId, Folder.Archive); state.move(target.messageId, Folder.Archive) }
                 MailNotifications.ACTION_DELETE -> { provider.move(target.messageId, Folder.Trash); state.move(target.messageId, Folder.Trash) }
                 else -> return Result.failure()

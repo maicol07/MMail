@@ -27,6 +27,9 @@ fun folderPath(folder: Folder, folders: List<AccountFolder>): String =
         .map { it.name }.toList().asReversed().joinToString(" / ")
 enum class MailFilter { All, Unread, Attachments }
 
+/** What swiping a message row does; stored by name. */
+enum class SwipeAction { None, Archive, Delete, ToggleRead, ToggleStar }
+
 data class Mail(
     val id: String,
     val sender: String,
@@ -107,8 +110,14 @@ data class MailboxState(
         nextPages = nextPages - folder, syncCursors = syncCursors - folder,
     )
 
-    fun markRead(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(unread = false) else it })
+    fun setRead(id: String, read: Boolean): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(unread = !read) else it })
     fun toggleStar(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(starred = !it.starred) else it })
+    fun canSwipe(action: SwipeAction, mail: Mail): Boolean = !mail.readOnly && when (action) {
+        SwipeAction.None -> false
+        SwipeAction.Archive -> Folder.Archive !in unavailableFolders && mail.folder != Folder.Archive && mail.folder != Folder.Trash
+        SwipeAction.Delete -> Folder.Trash !in unavailableFolders && mail.folder != Folder.Trash
+        SwipeAction.ToggleRead, SwipeAction.ToggleStar -> true
+    }
     fun move(id: String, folder: Folder): MailboxState = copy(messages = messages.map {
         if (it.id == id) it.copy(folder = folder, labels = if (it.labels.isEmpty()) emptySet() else (it.labels - setOf(Folder.Inbox, Folder.Archive, Folder.Trash, Folder.Junk)) + folder) else it
     })

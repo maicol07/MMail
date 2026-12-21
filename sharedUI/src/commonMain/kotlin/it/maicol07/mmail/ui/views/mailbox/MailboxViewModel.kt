@@ -168,9 +168,9 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         mailbox = mailbox.toggleStar(id)
     }
 
-    suspend fun markRead(id: String) {
-        provider.markRead(id)
-        mailbox = mailbox.markRead(id)
+    suspend fun setRead(id: String, read: Boolean) {
+        provider.setRead(id, read)
+        mailbox = mailbox.setRead(id, read)
     }
 
     suspend fun move(id: String, destination: Folder) {

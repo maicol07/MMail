@@ -29,12 +29,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
 import it.maicol07.mmail.data.*
@@ -51,7 +53,8 @@ import org.jetbrains.compose.resources.stringResource
 fun SharedTransitionScope.MessageList(
     messages: List<Mail>, folder: Folder, filter: MailFilter, query: String, selectedId: String?,
     onOpen: (Mail) -> Unit, onStar: (String) -> Unit, onAttachment: (Mail) -> Unit,
-    onFilter: (MailFilter) -> Unit, onArchive: ((Mail) -> Unit)?,
+    onFilter: (MailFilter) -> Unit,
+    swipeLeft: SwipeAction, swipeRight: SwipeAction, canSwipe: (SwipeAction, Mail) -> Boolean, onSwipe: (SwipeAction, Mail) -> Unit,
     hasMore: Boolean, loading: Boolean, loadFailed: Boolean,
     onLoadMore: () -> Unit, onRefresh: () -> Unit,
     scrollState: LazyListState, visibilityScope: AnimatedVisibilityScope?,
@@ -145,7 +148,8 @@ fun SharedTransitionScope.MessageList(
                 itemsIndexed(sectionMessages, key = { _, mail -> mail.id }) { index, mail ->
                     MessageRow(
                         mail, index, sectionMessages.lastIndex, selectedId == mail.id,
-                        onOpen, onStar, onAttachment, onArchive?.takeIf { mail.folder != Folder.Archive && mail.folder != Folder.Trash && !mail.readOnly },
+                        onOpen, onStar, onAttachment,
+                        swipeLeft.takeIf { canSwipe(it, mail) }, swipeRight.takeIf { canSwipe(it, mail) }, onSwipe,
                         visibilityScope, Modifier.animateItem(fadeInSpec = fadeSpec, placementSpec = placementSpec, fadeOutSpec = fadeSpec),
                     )
                 }
@@ -194,11 +198,28 @@ private fun FilterChipRow(filter: MailFilter, onFilter: (MailFilter) -> Unit) {
     }
 }
 
+private fun SwipeAction.label(mail: Mail): StringResource = when (this) {
+    SwipeAction.None -> Res.string.swipe_none
+    SwipeAction.Archive -> Res.string.archive_action
+    SwipeAction.Delete -> Res.string.delete_action
+    SwipeAction.ToggleRead -> if (mail.unread) Res.string.mark_read_action else Res.string.mark_unread_action
+    SwipeAction.ToggleStar -> if (mail.starred) Res.string.remove_star else Res.string.add_star
+}
+
+private fun SwipeAction.icon(mail: Mail): ImageVector = when (this) {
+    SwipeAction.None -> Icons.CloseW500Rounded
+    SwipeAction.Archive -> Icons.ArchiveW500Rounded
+    SwipeAction.Delete -> Icons.DeleteW500Rounded
+    SwipeAction.ToggleRead -> if (mail.unread) Icons.MarkEmailReadW500Rounded else Icons.MarkEmailUnreadW500Rounded
+    SwipeAction.ToggleStar -> if (mail.starred) Icons.StarW500Rounded else Icons.StarW500RoundedFill
+}
+
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 private fun SharedTransitionScope.MessageRow(
     mail: Mail, index: Int, lastIndex: Int, selected: Boolean,
-    onOpen: (Mail) -> Unit, onStar: (String) -> Unit, onAttachment: (Mail) -> Unit, onArchive: ((Mail) -> Unit)?,
+    onOpen: (Mail) -> Unit, onStar: (String) -> Unit, onAttachment: (Mail) -> Unit,
+    swipeLeft: SwipeAction?, swipeRight: SwipeAction?, onSwipe: (SwipeAction, Mail) -> Unit,
     visibilityScope: AnimatedVisibilityScope?, modifier: Modifier,
 ) {
     val shape = RoundedCornerShape(
@@ -215,25 +236,50 @@ private fun SharedTransitionScope.MessageRow(
         },
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
     )
-    val archiveLabel = stringResource(Res.string.archive_action)
+    val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val startToEnd = if (leftToRight) swipeRight else swipeLeft
+    val endToStart = if (leftToRight) swipeLeft else swipeRight
     val dismissState = rememberSwipeToDismissBoxState()
+    val direction by remember(dismissState) { derivedStateOf { dismissState.dismissDirection } }
     val scope = rememberCoroutineScope()
+    val swiped by rememberUpdatedState { value: SwipeToDismissBoxValue ->
+        (if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart)?.let { onSwipe(it, mail) }
+    }
+    // SwipeToDismissBox calls a changed callback again until the row is back, which would repeat toggles; keep one instance.
+    // The row returns to place; the provider removes it from the folder only after the move succeeds.
+    val onDismiss = remember(dismissState) {
+        { value: SwipeToDismissBoxValue ->
+            swiped(value)
+            scope.launch { dismissState.reset() }
+            Unit
+        }
+    }
+    val swipeActions = listOfNotNull(swipeLeft, swipeRight).distinct().map { it to stringResource(it.label(mail)) }
     SwipeToDismissBox(
         state = dismissState,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = onArchive != null,
-        gesturesEnabled = onArchive != null,
-        // The row returns to place; the provider removes it from the folder only after the move succeeds.
-        onDismiss = { onArchive?.invoke(mail); scope.launch { dismissState.reset() } },
+        enableDismissFromStartToEnd = startToEnd != null,
+        enableDismissFromEndToStart = endToStart != null,
+        gesturesEnabled = startToEnd != null || endToStart != null,
+        onDismiss = onDismiss,
         modifier = modifier,
         backgroundContent = {
-            Surface(Modifier.fillMaxSize(), shape = shape, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                Row(
-                    Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            val action = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> startToEnd
+                SwipeToDismissBoxValue.EndToStart -> endToStart
+                SwipeToDismissBoxValue.Settled -> null
+            }
+            if (action != null) {
+                Surface(
+                    Modifier.fillMaxSize(), shape = shape,
+                    color = if (action == SwipeAction.Delete) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
                 ) {
-                    Icon(Icons.ArchiveW500Rounded, null)
-                    Text(archiveLabel, style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, if (direction == SwipeToDismissBoxValue.StartToEnd) Alignment.Start else Alignment.End),
+                    ) {
+                        Icon(action.icon(mail), null)
+                        Text(stringResource(action.label(mail)), style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         },
@@ -243,7 +289,7 @@ private fun SharedTransitionScope.MessageRow(
             color = containerColor,
             modifier = Modifier.fillMaxWidth().semantics {
                 this.selected = selected
-                if (onArchive != null) customActions = listOf(CustomAccessibilityAction(archiveLabel) { onArchive(mail); true })
+                customActions = swipeActions.map { (action, label) -> CustomAccessibilityAction(label) { onSwipe(action, mail); true } }
             },
         ) {
             Row(

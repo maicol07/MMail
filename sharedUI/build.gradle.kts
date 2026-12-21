@@ -93,5 +93,6 @@ symbolCraft {
         "close", "arrow_back", "reply", "menu", "filter_list", "attach_file", "settings", "folder", "report", "add", "expand_more", "person", "image", "security", "chevron_right", "more_vert",
         "check", "shield", "description", "tune", "download", "share", "dns", "arrow_forward", "error",
         "notifications", "bolt", "sync", "battery_saver",
+        "swipe", "mark_email_read", "mark_email_unread",
     ) { bothFills(500, SymbolVariant.ROUNDED) }
 }

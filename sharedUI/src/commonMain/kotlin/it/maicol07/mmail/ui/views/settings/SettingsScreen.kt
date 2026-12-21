@@ -51,6 +51,7 @@ fun SettingsScreen(
     PlatformBackHandler(true, onBack)
     val title = when (destination) {
         Destination.Content -> Res.string.content_options
+        Destination.SwipeActions -> Res.string.swipe_actions
         Destination.SenderPictures -> Res.string.sender_pictures
         Destination.Notifications -> Res.string.notifications
         Destination.Accounts -> Res.string.accounts
@@ -73,9 +74,10 @@ fun SettingsScreen(
                 Destination.Settings -> {
                     SettingsSectionHeader(Res.string.settings_app)
                     SegmentedListLayout {
-                        SettingsLink(Res.string.notifications, Res.string.notifications_description, Icons.NotificationsW500Rounded, 0, 3) { onNavigate(Destination.Notifications) }
-                        SettingsLink(Res.string.content_options, Res.string.content_options_description, Icons.SecurityW500Rounded, 1, 3) { onNavigate(Destination.Content) }
-                        SettingsLink(Res.string.sender_pictures, Res.string.sender_pictures_description, Icons.ImageW500Rounded, 2, 3) { onNavigate(Destination.SenderPictures) }
+                        SettingsLink(Res.string.notifications, Res.string.notifications_description, Icons.NotificationsW500Rounded, 0, 4) { onNavigate(Destination.Notifications) }
+                        SettingsLink(Res.string.content_options, Res.string.content_options_description, Icons.SecurityW500Rounded, 1, 4) { onNavigate(Destination.Content) }
+                        SettingsLink(Res.string.swipe_actions, Res.string.swipe_actions_description, Icons.SwipeW500Rounded, 2, 4) { onNavigate(Destination.SwipeActions) }
+                        SettingsLink(Res.string.sender_pictures, Res.string.sender_pictures_description, Icons.ImageW500Rounded, 3, 4) { onNavigate(Destination.SenderPictures) }
                     }
                     Spacer(Modifier.height(8.dp))
                     SettingsSectionHeader(Res.string.accounts)
@@ -100,6 +102,11 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     RenderingOptionsControls(preferences.options, preferences::update)
+                }
+                Destination.SwipeActions -> {
+                    val options = preferences.options
+                    SwipeActionPicker(Res.string.swipe_right, options.swipeRight) { preferences.update(options.copy(swipeRight = it)) }
+                    SwipeActionPicker(Res.string.swipe_left, options.swipeLeft) { preferences.update(options.copy(swipeLeft = it)) }
                 }
                 Destination.SenderPictures -> {
                     val options = preferences.options
@@ -160,6 +167,31 @@ fun SettingsScreen(
                     state.failure?.let { ErrorCard(stringResource(it.title), onDismissFailure) }
                 }
                 Destination.Mailbox -> Unit
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SwipeActionPicker(title: StringResource, current: SwipeAction, onSelect: (SwipeAction) -> Unit) {
+    SettingsSectionHeader(title)
+    SegmentedListLayout {
+        SwipeAction.entries.forEachIndexed { index, action ->
+            ListItem(
+                selected = action == current,
+                onClick = { onSelect(action) },
+                trailingContent = { RadioButton(selected = action == current, onClick = null) },
+                shapes = ListItemDefaults.expressiveSegmentedShapes(index, SwipeAction.entries.size),
+                colors = ListItemDefaults.expressiveSegmentedColors(),
+            ) {
+                Text(stringResource(when (action) {
+                    SwipeAction.None -> Res.string.swipe_none
+                    SwipeAction.Archive -> Res.string.archive_action
+                    SwipeAction.Delete -> Res.string.delete_action
+                    SwipeAction.ToggleRead -> Res.string.swipe_toggle_read
+                    SwipeAction.ToggleStar -> Res.string.swipe_toggle_star
+                }))
             }
         }
     }

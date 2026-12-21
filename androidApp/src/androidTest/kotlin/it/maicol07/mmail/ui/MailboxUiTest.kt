@@ -210,6 +210,20 @@ class MailboxUiTest(
     }
 
     @Test
+    fun eachSwipeRunsItsConfiguredActionOnce() {
+        renderingPreferences.update(RenderingOptions(swipeLeft = SwipeAction.ToggleRead, swipeRight = SwipeAction.ToggleStar))
+        showApp()
+        val row = compose.onNodeWithText(provider.message.subject)
+        row.performTouchInput { swipeRight(startX = 0f, endX = 900f) }
+        compose.waitUntil { provider.changes.isNotEmpty() }
+        compose.waitForIdle()
+        row.performTouchInput { swipeLeft(startX = right, endX = -900f) }
+        compose.waitUntil { provider.changes.size > 1 }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(listOf("starred=true", "read=true"), provider.changes) }
+    }
+
+    @Test
     fun sharedTransitionRoundTripAndAttachmentChipRemainInteractive() {
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
@@ -312,6 +326,7 @@ internal class TestMailProvider : MailProvider {
     private var mailbox = MailboxState(listOf(message.copy(body = "Preview")) + (1..19).map {
         message.copy(id = "page-$it", subject = "Message $it", unread = false, hasAttachments = false)
     }, mapOf(Folder.Inbox to "next-page"))
+    val changes = mutableListOf<String>()
     var attachmentsOpened = 0
     var attachmentsShared = 0
     var attachmentsSaved = 0
@@ -345,8 +360,8 @@ internal class TestMailProvider : MailProvider {
         messageLoads++
         return mail.copy(body = fullBody, htmlBody = htmlBody)
     }
-    override suspend fun markRead(id: String) { mailbox = mailbox.markRead(id) }
-    override suspend fun setStarred(id: String, starred: Boolean) { mailbox = mailbox.toggleStar(id) }
+    override suspend fun setRead(id: String, read: Boolean) { changes += "read=$read"; mailbox = mailbox.setRead(id, read) }
+    override suspend fun setStarred(id: String, starred: Boolean) { changes += "starred=$starred"; mailbox = mailbox.toggleStar(id) }
     override suspend fun move(id: String, destination: Folder) { mailbox = mailbox.move(id, destination) }
     var sends = 0
     var sendGate: CompletableDeferred<Unit>? = null

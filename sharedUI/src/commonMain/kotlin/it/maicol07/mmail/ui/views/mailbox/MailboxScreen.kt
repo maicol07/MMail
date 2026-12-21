@@ -222,6 +222,19 @@ fun MailboxScreen(
                 }
             }
         }
+        val swipeMail: (SwipeAction, Mail) -> Unit = { action, mail ->
+            when (action) {
+                SwipeAction.None -> Unit
+                SwipeAction.Archive -> moveMail(mail, Folder.Archive)
+                SwipeAction.Delete -> moveMail(mail, Folder.Trash)
+                SwipeAction.ToggleStar -> toggleStar(mail.id)
+                SwipeAction.ToggleRead -> perform {
+                    viewModel.setRead(mail.id, mail.unread)
+                    // An open message is marked as read again, so marking it unread closes it.
+                    if (!mail.unread && selectedId == mail.id) selectedId = null
+                }
+            }
+        }
         val reply: (Mail) -> Unit = { mail ->
             if (!composed) {
                 startDraft()
@@ -369,8 +382,8 @@ fun MailboxScreen(
                                 // Mark read after opening so unread filtering does not remove the shared source mid-transition.
                                 LaunchedEffect(transition.currentState, busy) {
                                     if (busy || failure != null) return@LaunchedEffect
-                                    mailbox.messages.find { it.id == transition.currentState && it.unread && !it.readOnly }?.let { mail ->
-                                        perform { viewModel.markRead(mail.id) }
+                                    mailbox.messages.find { it.id == transition.currentState && it.id == selectedId && it.unread && !it.readOnly }?.let { mail ->
+                                        perform { viewModel.setRead(mail.id, true) }
                                     }
                                 }
                                 val listContent: @Composable (AnimatedVisibilityScope?, Modifier) -> Unit = { visibilityScope, modifier ->
@@ -399,7 +412,8 @@ fun MailboxScreen(
                                         onStar = toggleStar,
                                         onAttachment = { mail -> perform { viewModel.openAttachments(mail) } },
                                         onFilter = { filter = it; selectedId = null },
-                                        onArchive = if (Folder.Archive in mailbox.unavailableFolders) null else { mail -> moveMail(mail, Folder.Archive) },
+                                        swipeLeft = renderingPreferences.options.swipeLeft, swipeRight = renderingPreferences.options.swipeRight,
+                                        canSwipe = mailbox::canSwipe, onSwipe = swipeMail,
                                         hasMore = search?.let { it.next != null } ?: mailbox.hasMore(folder), loading = busy, loadFailed = failure != null,
                                         onRefresh = { perform { selectedId = viewModel.reload(folder, selectedId) } },
                                         onLoadMore = { perform { if (search != null) viewModel.searchMore(folder, query) else viewModel.loadMore(folder) } },

@@ -13,6 +13,8 @@ data class RenderingOptions(
     val directoryPictures: Boolean = true,
     val gravatar: Boolean = true,
     val favicons: Boolean = true,
+    val swipeLeft: SwipeAction = SwipeAction.Archive,
+    val swipeRight: SwipeAction = SwipeAction.None,
 )
 
 class RenderingPreferences(initial: RenderingOptions, private val save: (RenderingOptions) -> Unit) {

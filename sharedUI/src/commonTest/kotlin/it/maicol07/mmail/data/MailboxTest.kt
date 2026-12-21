@@ -49,13 +49,24 @@ class MailboxTest {
 
     @Test
     fun readingStarringAndMovingPreserveOtherMessagesAndGraphIds() {
-        val changed = state.markRead(first.id).toggleStar(first.id).move(first.id, Folder.Archive)
+        val changed = state.setRead(first.id, true).toggleStar(first.id).move(first.id, Folder.Archive)
         assertFalse(changed.messages.first().unread)
         assertFalse(changed.messages.first().starred)
         assertEquals(first.id, changed.messages.first().id)
         assertEquals(Folder.Archive, changed.messages.first().folder)
         assertEquals(second, changed.messages.last())
         assertFalse(state.move(first.id, Folder.Trash).messagesIn(Folder.Starred, "", MailFilter.All).any { it.id == first.id })
+    }
+
+    @Test
+    fun swipeActionsAreOfferedOnlyWhereTheyApply() {
+        fun offered(mail: Mail, mailbox: MailboxState = state) = SwipeAction.entries.filter { mailbox.canSwipe(it, mail) }
+        val toggles = listOf(SwipeAction.ToggleRead, SwipeAction.ToggleStar)
+        assertEquals(listOf(SwipeAction.Archive, SwipeAction.Delete) + toggles, offered(first))
+        assertEquals(listOf(SwipeAction.Delete) + toggles, offered(first.copy(folder = Folder.Archive)))
+        assertEquals(toggles, offered(first.copy(folder = Folder.Trash)))
+        assertEquals(listOf(SwipeAction.Delete) + toggles, offered(first, state.copy(unavailableFolders = setOf(Folder.Archive))))
+        assertEquals(emptyList(), offered(first.copy(readOnly = true)))
     }
 
     @Test

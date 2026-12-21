@@ -73,7 +73,7 @@ class EasClientTest {
             assertEquals(2, synced.messages.size)
             assertEquals("key3", synced.syncCursors[Folder.Inbox])
             server.enqueue(response(sync("key4", eas("0:Responses", eas("0:Change", eas("0:ServerId", "id"), eas("0:Status", "1"))))))
-            restarted.markRead(loaded.messages.single().id)
+            restarted.setRead(loaded.messages.single().id, true)
             server.takeRequest()
 
             val invalid = eas("0:Sync", eas("0:Collections", eas("0:Collection", eas("0:Status", "3"), eas("0:CollectionId", "Folder/A"), eas("0:SyncKey", "0"))))
@@ -118,7 +118,7 @@ class EasClientTest {
             val opened = client.loadMessage(hit)
             assertTrue(opened.readOnly)
             assertEquals("Long/2", EasWbxml.decode(server.takeRequest().body.readByteArray()).child("20:Fetch")!!.value("15:LongId"))
-            assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> { client.markRead(hit.id) }.failure)
+            assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> { client.setRead(hit.id, true) }.failure)
             server.enqueue(response(eas("15:Search", eas("15:Status", "1"), eas("15:Response", eas("15:Store", eas("15:Status", "1"),
                 eas("15:Result"), eas("15:Total", "60"))))))
             val last = client.search(found, Folder.Inbox, "hello", "50")
@@ -168,14 +168,15 @@ class EasClientTest {
             assertTrue(loaded.hasMore(Folder.Inbox))
             server.takeRequest(); server.takeRequest()
             server.enqueue(response(sync("key3", eas("0:Responses", eas("0:Change", eas("0:ServerId", "Opaque/ID="), eas("0:Status", "1"))))))
-            client.markRead(loaded.messages.single().id)
-            server.takeRequest()
+            client.setRead(loaded.messages.single().id, false)
+            val change = EasWbxml.decode(server.takeRequest().body.readByteArray()).child("0:Collections")!!.child("0:Collection")!!
+            assertEquals("0", change.child("0:Commands")!!.child("0:Change")!!.child("0:ApplicationData")!!.value("2:Read"))
             server.enqueue(response(sync("key4")))
             client.loadMore(loaded, Folder.Inbox)
             val next = EasWbxml.decode(server.takeRequest().body.readByteArray())
             assertEquals("key3", next.child("0:Collections")!!.child("0:Collection")!!.value("0:SyncKey"))
             server.enqueue(response(sync("key5", eas("0:Responses", eas("0:Change", eas("0:ServerId", "Opaque/ID="), eas("0:Status", "6"))))))
-            assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> { client.markRead(loaded.messages.single().id) }.failure)
+            assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> { client.setRead(loaded.messages.single().id, true) }.failure)
         }
     }
     @Test fun rejectsDevicePoliciesAndNeverRetriesSending() = runBlocking {

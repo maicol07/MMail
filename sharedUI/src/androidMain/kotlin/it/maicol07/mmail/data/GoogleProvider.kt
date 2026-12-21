@@ -179,7 +179,7 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
     override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
         gmail { search(mailbox, folder, query, cursor) }
     override suspend fun loadMessage(mail: Mail): Mail = gmail { loadMessage(mail) }
-    override suspend fun markRead(id: String) = gmail { markRead(id) }
+    override suspend fun setRead(id: String, read: Boolean) = gmail { setRead(id, read) }
     override suspend fun setStarred(id: String, starred: Boolean) = gmail { setStarred(id, starred) }
     override suspend fun move(id: String, destination: Folder) = gmail { move(id, destination) }
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = gmail { send(recipient, subject, body, replyTo) }

@@ -202,4 +202,12 @@
     <string name="realtime_service_channel">Realtime mail sync</string>
     <string name="realtime_service_title">MMail realtime push</string>
     <string name="realtime_service_text">Listening for new mail in the background</string>
+    <string name="swipe_actions">Swipe actions</string>
+    <string name="swipe_actions_description">What swiping a message left or right does</string>
+    <string name="swipe_right">Swipe right</string>
+    <string name="swipe_left">Swipe left</string>
+    <string name="swipe_none">No action</string>
+    <string name="swipe_toggle_read">Mark as read or unread</string>
+    <string name="swipe_toggle_star">Add or remove star</string>
+    <string name="mark_unread_action">Mark as unread</string>
 </resources>

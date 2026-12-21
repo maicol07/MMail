@@ -229,7 +229,7 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         if (changed.value("0:ServerId") != serverId) throw MailProviderException(MailFailure.InvalidResponse)
         syncKeys[folder] = result.value("0:SyncKey")
     }
-    suspend fun markRead(id: String) = change(id, eas("2:Read", "1"))
+    suspend fun setRead(id: String, read: Boolean) = change(id, eas("2:Read", if (read) "1" else "0"))
     suspend fun setStarred(id: String, starred: Boolean) = change(id, if (starred) eas("2:Flag", eas("2:Status", "2"), eas("2:FlagType", "Follow up")) else eas("2:Flag"))
     suspend fun move(id: String, destination: Folder) {
         val (folderId, serverId) = locate(id)

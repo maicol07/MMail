@@ -17,7 +17,7 @@ interface MailProvider {
     /** Searches [folder] on the server; a null [cursor] starts a new search, otherwise continues [MailboxState.search]. */
     suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState
     suspend fun loadMessage(mail: Mail): Mail
-    suspend fun markRead(id: String)
+    suspend fun setRead(id: String, read: Boolean)
     suspend fun setStarred(id: String, starred: Boolean)
     suspend fun move(id: String, destination: Folder)
     suspend fun send(recipient: String, subject: String, body: String, replyTo: String?)

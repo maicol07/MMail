@@ -65,7 +65,7 @@ class EasProvider(context: Context) : NativeAttachmentProvider(context) {
     override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
         current.search(mailbox, folder, query, cursor)
     override suspend fun loadMessage(mail: Mail): Mail = current.loadMessage(mail)
-    override suspend fun markRead(id: String) = current.markRead(id)
+    override suspend fun setRead(id: String, read: Boolean) = current.setRead(id, read)
     override suspend fun setStarred(id: String, starred: Boolean) = current.setStarred(id, starred)
     override suspend fun move(id: String, destination: Folder) = current.move(id, destination)
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = current.send(recipient, subject, body, replyTo)

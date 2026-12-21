@@ -332,12 +332,22 @@ class GraphClientTest {
     }
 
     @Test
+    fun marksMessagesUnread() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(200))
+            GraphClient({ "test-token" }, server.url("/v1.0/")).setRead("id", false)
+            assertFalse(JSONObject(server.takeRequest().body.readUtf8()).getBoolean("isRead"))
+        }
+    }
+
+    @Test
     fun mutationsEncodeIdsAndUseGraphPayloads() = runBlocking {
         MockWebServer().use { server ->
             server.start()
             repeat(5) { server.enqueue(MockResponse().setResponseCode(202)) }
             val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
-            client.markRead("immutable/id=")
+            client.setRead("immutable/id=", true)
             client.setStarred("immutable/id=", true)
             client.move("immutable/id=", Folder.Trash)
             client.send("recipient@example.com", "Subject", "Body", null)
@@ -425,7 +435,7 @@ class GraphClientTest {
             val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
             for ((status, failure) in listOf(401 to MailFailure.Authentication, 429 to MailFailure.Throttled, 403 to MailFailure.Rejected)) {
                 server.enqueue(MockResponse().setResponseCode(status))
-                assertEquals(failure, assertFailsWith<MailProviderException> { client.markRead("id") }.failure)
+                assertEquals(failure, assertFailsWith<MailProviderException> { client.setRead("id", true) }.failure)
             }
             server.enqueue(MockResponse().setResponseCode(503))
             assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> {

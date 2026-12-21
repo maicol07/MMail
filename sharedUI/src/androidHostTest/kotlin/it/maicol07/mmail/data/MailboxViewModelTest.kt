@@ -126,7 +126,7 @@ class MailboxViewModelTest {
             val viewModel = MailboxViewModel(combined, testMailboxCache())
             advanceUntilIdle()
             assertEquals("Google:a", viewModel.uiState.value.accountId)
-            viewModel.mailbox = viewModel.mailbox.markRead("same-id")
+            viewModel.mailbox = viewModel.mailbox.setRead("same-id", true)
             viewModel.perform { viewModel.selectAccount("Outlook:a") }
             advanceUntilIdle()
             assertTrue(viewModel.mailbox.messages.single().unread)
@@ -149,7 +149,7 @@ class MailboxViewModelTest {
             advanceUntilIdle()
             assertEquals("a", viewModel.uiState.value.accountId)
             assertEquals("a", viewModel.mailbox.messages.single().sender)
-            viewModel.mailbox = viewModel.mailbox.markRead("same-id")
+            viewModel.mailbox = viewModel.mailbox.setRead("same-id", true)
             viewModel.perform { viewModel.selectAccount("b") }
             advanceUntilIdle()
             assertEquals("b", viewModel.uiState.value.accountId)
@@ -445,7 +445,7 @@ class MailboxViewModelTest {
                 if (cursor == null) "1" else null)
         override suspend fun loadMessage(mail: Mail) = mail
         override suspend fun photo(address: String?): ByteArray? = null
-        override suspend fun markRead(id: String) = Unit
+        override suspend fun setRead(id: String, read: Boolean) = Unit
         override suspend fun setStarred(id: String, starred: Boolean) = Unit
         override suspend fun move(id: String, destination: Folder) = Unit
         override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = Unit
