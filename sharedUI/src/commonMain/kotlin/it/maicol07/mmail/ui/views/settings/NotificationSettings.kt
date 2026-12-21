@@ -127,7 +127,7 @@ fun NotificationSettingsContent(
             Spacer(Modifier.height(4.dp))
             NotificationSectionHeader(Res.string.notification_actions_section)
             Text(
-                stringResource(Res.string.notification_actions_description),
+                stringResource(Res.string.notification_actions_description, MaxNotificationActions),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
@@ -141,6 +141,7 @@ fun NotificationSettingsContent(
                     val selected = action in options.quickActions
                     FilterChip(
                         selected = selected,
+                        enabled = selected || options.quickActions.size < MaxNotificationActions,
                         onClick = {
                             val updated = if (selected) options.quickActions - action else options.quickActions + action
                             applyUpdate(options.copy(quickActions = updated))
@@ -384,4 +385,6 @@ private val NotificationQuickAction.labelRes: StringResource
         NotificationQuickAction.MarkRead -> Res.string.mark_read_action
         NotificationQuickAction.Archive -> Res.string.archive_action
         NotificationQuickAction.Delete -> Res.string.delete_action
+        NotificationQuickAction.Star -> Res.string.add_star
+        NotificationQuickAction.Reply -> Res.string.reply
     }

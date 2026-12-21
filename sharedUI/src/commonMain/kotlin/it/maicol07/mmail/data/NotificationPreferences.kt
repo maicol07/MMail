@@ -17,11 +17,16 @@ enum class SyncInterval(val minutes: Long?) {
     Manual(null),
 }
 
-/** Quick actions available directly on new-mail notifications. */
+/** Android shows at most this many buttons on a notification. */
+const val MaxNotificationActions = 3
+
+/** Quick actions available directly on new-mail notifications, in display order. */
 enum class NotificationQuickAction {
     MarkRead,
     Archive,
     Delete,
+    Star,
+    Reply,
 }
 
 /** Live connection status for Wino-style realtime push notifications. */

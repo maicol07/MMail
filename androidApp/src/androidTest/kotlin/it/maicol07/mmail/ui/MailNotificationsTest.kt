@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import it.maicol07.mmail.MailServices
 import it.maicol07.mmail.data.Mail
 import it.maicol07.mmail.data.NotificationOptions
+import it.maicol07.mmail.data.NotificationQuickAction
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -32,7 +33,7 @@ class MailNotificationsTest {
         notifications.remove(account.id)
         try {
             val mail = Mail("m1", "Alice", "alice@example.com", "Hello", "Body", receivedAt = System.currentTimeMillis())
-            runBlocking { notifications.notify(provider, account, listOf(mail), archive = true, NotificationOptions()) }
+            runBlocking { notifications.notify(provider, account, listOf(mail), archive = true, NotificationOptions(quickActions = setOf(NotificationQuickAction.Reply, NotificationQuickAction.Star, NotificationQuickAction.Delete))) }
             val conversation = "a\nalice@example.com"
             var posted = manager.activeNotifications.find { it.notification.shortcutId == conversation }
             repeat(20) {
@@ -40,6 +41,9 @@ class MailNotificationsTest {
                 posted = manager.activeNotifications.find { it.notification.shortcutId == conversation }
             }
             assertNotNull(posted)
+            val actions = posted!!.notification.actions
+            assertEquals(3, actions.size)
+            assertEquals(listOf(false, false, true), actions.map { !it.remoteInputs.isNullOrEmpty() })
             assertTrue(shortcuts.dynamicShortcuts.any { it.id == conversation })
             val icon = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
             posted!!.notification.bubbleMetadata!!.icon!!.loadDrawable(context)!!.apply { setBounds(0, 0, 100, 100) }.draw(Canvas(icon))

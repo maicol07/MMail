@@ -1,6 +1,7 @@
 package it.maicol07.mmail.data
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,18 +20,23 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import it.maicol07.mmail.resources.Res
+import it.maicol07.mmail.resources.add_star
 import it.maicol07.mmail.resources.archive_action
 import it.maicol07.mmail.resources.delete_action
 import it.maicol07.mmail.resources.mark_read_action
+import it.maicol07.mmail.resources.message_sent
 import it.maicol07.mmail.resources.new_messages
 import it.maicol07.mmail.resources.realtime_service_channel
 import it.maicol07.mmail.resources.realtime_service_text
 import it.maicol07.mmail.resources.realtime_service_title
+import it.maicol07.mmail.resources.reply
+import it.maicol07.mmail.resources.reply_unconfirmed
 import it.maicol07.mmail.ui.components.ProviderAvatarLoader
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,7 +48,7 @@ import org.jetbrains.compose.resources.getString
 /**
  * New-mail notifications: one channel and group per account, a tag per message.
  * Each sender is a conversation (long-lived shortcut), which Android requires to offer bubbles; those open [bubbleActivity].
- * Taps open [activity]; actions are delivered to [receiver] as [ACTION_MARK_READ] or [ACTION_ARCHIVE].
+ * Taps open [activity]; actions are delivered to [receiver] as one of the `ACTION_*` names.
  */
 class MailNotifications(
     context: Context,
@@ -74,6 +80,8 @@ class MailNotifications(
         val markRead = getString(Res.string.mark_read_action)
         val archiveLabel = getString(Res.string.archive_action)
         val deleteLabel = getString(Res.string.delete_action)
+        val starLabel = getString(Res.string.add_star)
+        val replyLabel = getString(Res.string.reply)
         val pictures = senderPictures(provider, fresh)
         val user = Person.Builder().setName(account.address.ifBlank { "MMail" }).build()
         for (mail in fresh) {
@@ -94,9 +102,7 @@ class MailNotifications(
                     if (Build.VERSION.SDK_INT < 28) setLargeIcon(Bitmap.createBitmap(picture, AVATAR_INSET, AVATAR_INSET, AVATAR_VISIBLE, AVATAR_VISIBLE))
                     mail.receivedAt?.let { setWhen(it).setShowWhen(true) }
                 }
-                .setContentIntent(PendingIntent.getActivity(context, target.hashCode(), Intent(context, activity).putTarget(target)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setContentIntent(openIntent(target))
             if (NotificationQuickAction.MarkRead in options.quickActions) {
                 builder.addAction(0, markRead, action(ACTION_MARK_READ, target))
             }
@@ -106,12 +112,33 @@ class MailNotifications(
             if (NotificationQuickAction.Delete in options.quickActions && mail.folder != Folder.Trash) {
                 builder.addAction(0, deleteLabel, action(ACTION_DELETE, target))
             }
+            if (NotificationQuickAction.Star in options.quickActions && !mail.starred) {
+                builder.addAction(0, starLabel, action(ACTION_STAR, target))
+            }
+            if (NotificationQuickAction.Reply in options.quickActions && mail.address.isNotBlank()) {
+                // Suggested replies would send mail with a single tap.
+                builder.addAction(NotificationCompat.Action.Builder(0, replyLabel, replyIntent(target))
+                    .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(replyLabel).build())
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setAllowGeneratedReplies(false).build())
+            }
             manager.notify(tag(target), MESSAGE_ID, builder.build())
         }
         val total = manager.activeNotifications.count { it.notification.group == channel && it.id == MESSAGE_ID }
         manager.notify(account.id, SUMMARY_ID, NotificationCompat.Builder(context, channel).setSmallIcon(smallIcon)
             .setContentTitle(account.address).setContentText(getPluralString(Res.plurals.new_messages, total, total))
             .setCategory(NotificationCompat.CATEGORY_EMAIL).setGroup(channel).setGroupSummary(true).setAutoCancel(true).build())
+    }
+
+    /**
+     * Replaces the message's notification with the outcome of an inline reply. Android ignores cancelling a notification
+     * just replied to, so it must be updated first. An unconfirmed reply keeps its [text] visible until dismissed.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun replyFinished(target: MessageTarget, text: String, sent: Boolean) {
+        manager.notify(tag(target), MESSAGE_ID, NotificationCompat.Builder(context, channelId(target.accountId)).setSmallIcon(smallIcon)
+            .setContentTitle(getString(if (sent) Res.string.message_sent else Res.string.reply_unconfirmed)).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(openIntent(target))
+            .setCategory(NotificationCompat.CATEGORY_EMAIL).setGroup(channelId(target.accountId)).setSilent(sent).build())
     }
 
     fun cancel(target: MessageTarget) {
@@ -215,6 +242,15 @@ class MailNotifications(
         return id
     }
 
+    private fun openIntent(target: MessageTarget): PendingIntent = PendingIntent.getActivity(context, target.hashCode(), Intent(context, activity).putTarget(target)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** Android writes the typed text into the intent, so it must be mutable; it is explicit, so it cannot be redirected. */
+    private fun replyIntent(target: MessageTarget): PendingIntent = PendingIntent.getBroadcast(context, (ACTION_REPLY to target).hashCode(),
+        Intent(context, receiver).setAction(ACTION_REPLY).putTarget(target),
+        (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0) or PendingIntent.FLAG_UPDATE_CURRENT)
+
     private fun action(name: String, target: MessageTarget): PendingIntent = PendingIntent.getBroadcast(context, (name to target).hashCode(),
         Intent(context, receiver).setAction(name).putTarget(target), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
@@ -222,6 +258,9 @@ class MailNotifications(
         const val ACTION_MARK_READ = "it.maicol07.mmail.action.MARK_READ"
         const val ACTION_ARCHIVE = "it.maicol07.mmail.action.ARCHIVE"
         const val ACTION_DELETE = "it.maicol07.mmail.action.DELETE"
+        const val ACTION_STAR = "it.maicol07.mmail.action.STAR"
+        const val ACTION_REPLY = "it.maicol07.mmail.action.REPLY"
+        private const val KEY_REPLY = "reply"
         private const val REALTIME_CHANNEL_ID = "mail_realtime_status"
         private const val EXTRA_ACCOUNT = "it.maicol07.mmail.extra.ACCOUNT"
         private const val EXTRA_MESSAGE = "it.maicol07.mmail.extra.MESSAGE"
@@ -237,6 +276,10 @@ class MailNotifications(
         fun channelIdFor(accountId: String): String = channelId(accountId)
         private fun tag(target: MessageTarget) = "${target.accountId}\n${target.messageId}"
         private fun Intent.putTarget(target: MessageTarget): Intent = putExtra(EXTRA_ACCOUNT, target.accountId).putExtra(EXTRA_MESSAGE, target.messageId)
+
+        /** The text typed into the reply action, if any. */
+        fun replyText(intent: Intent): String? =
+            RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.takeIf { it.isNotBlank() }
 
         /** The message a notification intent refers to, if any. */
         fun target(intent: Intent?): MessageTarget? {
