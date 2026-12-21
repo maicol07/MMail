@@ -1,6 +1,8 @@
 package it.maicol07.mmail.data
 
 import it.maicol07.mmail.ui.components.downloadFraction
+import it.maicol07.mmail.ui.views.mailbox.CompositionEnd
+import it.maicol07.mmail.ui.views.mailbox.EndedComposition
 import it.maicol07.mmail.ui.views.mailbox.MailboxViewModel
 import kotlin.test.*
 import kotlinx.coroutines.Dispatchers
@@ -316,6 +318,29 @@ class MailboxViewModelTest {
             viewModel.performExclusive { viewModel.send("to@example.com", "Next", "Body", null) }
             advanceUntilIdle()
             assertEquals(3, provider.draftCalls.size)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun autosaveQueuedDuringASendDoesNotRecreateTheSentDraft() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val gate = CompletableDeferred<Unit>()
+            val base = AccountsProvider()
+            val provider = object : AccountMailProvider by base {
+                override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = gate.await()
+            }
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            advanceUntilIdle()
+            viewModel.performExclusive { viewModel.send("to@example.com", "Hi", "Body", null) }
+            advanceUntilIdle()
+            viewModel.autosave(Draft("to@example.com", "Hi", "Body", null))
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.endedComposition)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(base.draftCalls.isEmpty())
+            assertNull(viewModel.uiState.value.draftStatus)
+            assertEquals(EndedComposition("a", CompositionEnd.Sent), viewModel.uiState.value.endedComposition)
         } finally { Dispatchers.resetMain() }
     }
 

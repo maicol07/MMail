@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
@@ -116,6 +117,30 @@ class MailboxUiTest(
         }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, provider.attachmentsSaved); assertEquals("content://test/document", provider.savedDestination) }
+    }
+
+    @Test
+    fun composerClosesWhenTheScreenIsRecreatedWhileSending() {
+        val gate = CompletableDeferred<Unit>()
+        provider.sendGate = gate
+        val restoration = StateRestorationTester(compose)
+        val cache = mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null)
+        restoration.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList(languageTag))) {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides resultOwner) { App(provider, cache, renderingPreferences) }
+            }
+        }
+        val italian = languageTag == "it"
+        compose.onNodeWithText(if (italian) "Scrivi" else "Compose", useUnmergedTree = true).performClick()
+        val fields = compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        listOf("to@example.com", "Hello", "Body").forEachIndexed { index, text -> fields[index].performScrollTo().performTextInput(text) }
+        compose.onNode(hasText(if (italian) "Invia" else "Send") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil { provider.sends == 1 }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Hello").assertExists()
+        compose.runOnIdle { gate.complete(Unit) }
+        compose.waitUntil { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals(1, provider.sends) }
     }
 
     @Test
@@ -306,7 +331,12 @@ internal class TestMailProvider : MailProvider {
     override suspend fun markRead(id: String) { mailbox = mailbox.markRead(id) }
     override suspend fun setStarred(id: String, starred: Boolean) { mailbox = mailbox.toggleStar(id) }
     override suspend fun move(id: String, destination: Folder) { mailbox = mailbox.move(id, destination) }
-    override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = Unit
+    var sends = 0
+    var sendGate: CompletableDeferred<Unit>? = null
+    override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
+        sends++
+        sendGate?.await()
+    }
     override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = listOf(MailAttachment("file", "file.pdf", "application/pdf", size = 2048))
     override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) { attachmentsOpened++ }
     override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) { attachmentsSaved++; savedDestination = destination }

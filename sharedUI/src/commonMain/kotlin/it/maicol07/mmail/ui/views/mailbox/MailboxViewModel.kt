@@ -20,7 +20,13 @@ data class MailboxUiState(
     val draftStatus: DraftStatus? = null,
     /** The active account's server draft being edited. */
     val draftId: String? = null,
+    /** Set until the composer of that account is cleared, even by a screen recreated while the message was being sent. */
+    val endedComposition: EndedComposition? = null,
 )
+
+data class EndedComposition(val accountId: String?, val end: CompositionEnd)
+
+enum class CompositionEnd { Sent, Discarded }
 
 /** The attachment being downloaded; attachment IDs are only unique within their message. */
 data class AttachmentDownload(val mailId: String, val attachmentId: String, val bytes: Long) {
@@ -192,8 +198,7 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         draftGeneration++
         if (draft == null) provider.send(recipient, subject, body, replyTo)
         else provider.sendDraft(draft.id, Draft(recipient, subject, body, replyTo))
-        account?.let(drafts::remove)
-        update { copy(draftStatus = null, draftId = null) }
+        endComposition(account, CompositionEnd.Sent)
         // Sent Items reloads when shown instead of refreshing every folder after each send.
         mailbox = mailbox.copy(loadedFolders = mailbox.loadedFolders - Folder.Sent, nextPages = mailbox.nextPages - Folder.Sent)
         if (draft != null) forgetDrafts()
@@ -220,10 +225,18 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val draft = account?.let(drafts::get)
         draftGeneration++
         draft?.let { provider.deleteDraft(it.id) }
-        account?.let(drafts::remove)
-        update { copy(draftStatus = null, draftId = null) }
+        endComposition(account, CompositionEnd.Discarded)
         if (draft != null) forgetDrafts()
     }
+
+    private fun endComposition(account: String?, end: CompositionEnd) {
+        account?.let(drafts::remove)
+        // An autosave queued while the request was running would recreate the draft.
+        draftGeneration++
+        update { copy(draftStatus = null, draftId = null, endedComposition = EndedComposition(account, end)) }
+    }
+
+    fun composerCleared() { update { copy(endedComposition = null) } }
 
     /** Loads a message listed in Drafts for editing; autosaves and sending then replace that server draft. */
     suspend fun resumeDraft(mail: Mail): Mail {

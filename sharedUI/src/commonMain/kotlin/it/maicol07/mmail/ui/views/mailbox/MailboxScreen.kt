@@ -85,7 +85,8 @@ fun MailboxScreen(
     }
     val composed = recipient.isNotBlank() || subject.isNotBlank() || body.isNotBlank()
     LaunchedEffect(state.draftId) { state.draftId?.let { draftId = it } }
-    LaunchedEffect(state.accountId) { draftId?.let(viewModel::restoreDraft) }
+    val ended = state.endedComposition?.takeIf { it.accountId == state.accountId }
+    LaunchedEffect(state.accountId) { if (ended == null) draftId?.let(viewModel::restoreDraft) }
     val startDraft: () -> Unit = {
         viewModel.newDraft()
         draftId = null
@@ -161,6 +162,17 @@ fun MailboxScreen(
         val sentNotice = stringResource(Res.string.message_sent)
         val draftResumed = stringResource(Res.string.draft_resumed)
         val draftDiscarded = stringResource(Res.string.draft_discarded)
+        LaunchedEffect(ended) {
+            if (ended == null) return@LaunchedEffect
+            clearComposer()
+            viewModel.composerCleared()
+            scope.launch {
+                snackbar.showSnackbar(when (ended.end) {
+                    CompositionEnd.Sent -> sentNotice
+                    CompositionEnd.Discarded -> draftDiscarded
+                })
+            }
+        }
         val messages = mailbox.messagesIn(folder, query, filter)
         // Once submitted, paging continues the server search instead of the folder.
         val search = mailbox.searchFor(folder, query)
@@ -467,7 +479,7 @@ fun MailboxScreen(
                 onShare = { file -> perform { viewModel.shareAttachment(message, file) } },
                 onDismiss = viewModel::dismissAttachments)
         }
-        if (composing) Composer(
+        if (composing && ended == null) Composer(
             recipient, subject, body, from = account, replying = replyTo != null,
             error = failure?.let { stringResource(it.title) }, onDismissError = viewModel::dismissFailure,
             enabled = !busy,
@@ -478,13 +490,7 @@ fun MailboxScreen(
                 DraftStatus.Failed -> Res.string.draft_failed
             }),
             formattingNotice = if (htmlDraft) stringResource(Res.string.draft_formatting) else null,
-            onDiscard = {
-                viewModel.performExclusive {
-                    viewModel.discardDraft()
-                    clearComposer()
-                    scope.launch { snackbar.showSnackbar(draftDiscarded) }
-                }
-            },
+            onDiscard = { viewModel.performExclusive { viewModel.discardDraft() } },
             onRecipient = { recipient = it }, onSubject = { subject = it }, onBody = { body = it },
             onClose = {
                 if (!busy) {
@@ -496,13 +502,7 @@ fun MailboxScreen(
                     }
                 }
             },
-            onSend = {
-                viewModel.performExclusive {
-                    viewModel.send(recipient, subject, body, replyTo)
-                    clearComposer()
-                    scope.launch { snackbar.showSnackbar(sentNotice) }
-                }
-            },
+            onSend = { viewModel.performExclusive { viewModel.send(recipient, subject, body, replyTo) } },
         )
     }
 }
