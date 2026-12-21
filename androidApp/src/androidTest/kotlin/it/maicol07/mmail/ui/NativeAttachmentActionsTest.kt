@@ -10,6 +10,8 @@ import it.maicol07.mmail.data.*
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -27,9 +29,12 @@ class NativeAttachmentActionsTest {
         val native = NativeAttachments(context)
         val attachment = MailAttachment("file", "file.pdf", "application/pdf", size = 8192)
         try {
-            val file = native.download("account", attachment) { target ->
+            val progress = CopyOnWriteArrayList<Long>()
+            val file = native.download("account", attachment, progress::add) { target ->
                 target.outputStream().use { it.write(ByteArray(8192) { -128 }) }
+                delay(1_000)
             }
+            assertEquals(8192L, progress.last())
             native.open(attachment, file)
             val open = launched!!
             assertEquals(Intent.ACTION_VIEW, open.action)
@@ -74,12 +79,12 @@ class NativeAttachmentActionsTest {
         val attachment = MailAttachment("file", "file.pdf", "application/pdf")
         try {
             try {
-                native.download("account", attachment) { it.writeText("partial"); throw IOException("Test failure") }
+                native.download("account", attachment, {}) { it.writeText("partial"); throw IOException("Test failure") }
                 fail("Expected a storage error")
             } catch (exception: MailProviderException) { assertEquals(MailFailure.Rejected, exception.failure) }
             assertFalse(directory.walkTopDown().any { it.isFile })
             try {
-                native.download("account", attachment) { it.writeText("partial"); throw CancellationException("Test cancellation") }
+                native.download("account", attachment, {}) { it.writeText("partial"); throw CancellationException("Test cancellation") }
                 fail("Expected cancellation")
             } catch (_: CancellationException) { }
             assertFalse(directory.walkTopDown().any { it.isFile })

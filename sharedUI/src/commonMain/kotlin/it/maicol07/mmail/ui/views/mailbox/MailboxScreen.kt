@@ -411,6 +411,7 @@ fun MailboxScreen(
                                                 onAttachment = { perform { viewModel.openAttachments(mail) } },
                                                 visibilityScope = if (twoPanes) null else this,
                                                 busy = busy,
+                                                downloadedBytes = { file -> state.download?.bytesFor(mail, file) },
                                                 onOpenAttachment = { file -> perform { viewModel.openAttachment(mail, file) } },
                                                 onSaveAttachment = { file -> saveAttachment(mail, file) },
                                                 onShareAttachment = { file -> perform { viewModel.shareAttachment(mail, file) } },
@@ -460,7 +461,7 @@ fun MailboxScreen(
         }
         state.attachments?.let { (mail, files) ->
             val message = mail.copy(attachments = files)
-            AttachmentSheet(files, busy, failure, onDismissFailure = viewModel::dismissFailure,
+            AttachmentSheet(files, busy, { file -> state.download?.bytesFor(mail, file) }, failure, onDismissFailure = viewModel::dismissFailure,
                 onOpen = { file -> perform { viewModel.openAttachment(file) } },
                 onSave = { file -> saveAttachment(message, file) },
                 onShare = { file -> perform { viewModel.shareAttachment(message, file) } },

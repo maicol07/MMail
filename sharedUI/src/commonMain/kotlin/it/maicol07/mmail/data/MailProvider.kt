@@ -32,9 +32,10 @@ interface MailProvider {
     /** Deletes draft [id] from the server. Never retried. */
     suspend fun deleteDraft(id: String): Unit = throw MailProviderException(MailFailure.Rejected)
     suspend fun loadAttachments(mail: Mail): List<MailAttachment>
-    suspend fun openAttachment(mail: Mail, attachment: MailAttachment)
-    suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String)
-    suspend fun shareAttachment(mail: Mail, attachment: MailAttachment)
+    /** Open, save and share download first, reporting the bytes received so far from any thread. */
+    suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit)
+    suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit)
+    suspend fun shareAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit)
 }
 
 data class MailAttachment(val id: String, val name: String, val contentType: String, val downloadable: Boolean = true, val size: Long? = null) {

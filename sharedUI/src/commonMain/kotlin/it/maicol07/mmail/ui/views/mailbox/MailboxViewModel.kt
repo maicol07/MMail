@@ -16,10 +16,16 @@ data class MailboxUiState(
     val busy: Boolean = false,
     val failure: MailFailure? = null,
     val attachments: Pair<Mail, List<MailAttachment>>? = null,
+    val download: AttachmentDownload? = null,
     val draftStatus: DraftStatus? = null,
     /** The active account's server draft being edited. */
     val draftId: String? = null,
 )
+
+/** The attachment being downloaded; attachment IDs are only unique within their message. */
+data class AttachmentDownload(val mailId: String, val attachmentId: String, val bytes: Long) {
+    fun bytesFor(mail: Mail, attachment: MailAttachment): Long? = bytes.takeIf { mail.id == mailId && attachment.id == attachmentId }
+}
 
 enum class DraftStatus { Saving, Saved, Failed }
 
@@ -281,13 +287,13 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
 
     suspend fun openAttachment(mail: Mail, attachment: MailAttachment) {
         validateAttachment(mail, attachment)
-        provider.openAttachment(mail, attachment)
+        trackDownload(mail, attachment) { provider.openAttachment(mail, attachment, it) }
         dismissAttachments()
     }
 
     suspend fun shareAttachment(mail: Mail, attachment: MailAttachment) {
         validateAttachment(mail, attachment)
-        provider.shareAttachment(mail, attachment)
+        trackDownload(mail, attachment) { provider.shareAttachment(mail, attachment, it) }
         dismissAttachments()
     }
 
@@ -302,10 +308,17 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         if (destination == null) return
         val (accountId, mail, attachment) = pending
         if (accountId != state.accountId) throw MailProviderException(MailFailure.Authentication)
-        provider.saveAttachment(mail, attachment, destination)
+        trackDownload(mail, attachment) { provider.saveAttachment(mail, attachment, destination, it) }
     }
 
     fun finishAttachmentSave(destination: String?) = perform { saveAttachment(destination) }
+
+    private suspend fun trackDownload(mail: Mail, attachment: MailAttachment, transfer: suspend (onProgress: (Long) -> Unit) -> Unit) {
+        update { copy(download = AttachmentDownload(mail.id, attachment.id, 0)) }
+        try {
+            transfer { bytes -> update { copy(download = download?.copy(bytes = bytes)) } }
+        } finally { update { copy(download = null) } }
+    }
 
     private fun validateAttachment(mail: Mail, attachment: MailAttachment) {
         if (!attachment.downloadable || attachment !in mail.attachments) throw MailProviderException(MailFailure.Rejected)

@@ -18,9 +18,13 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 expect fun attachmentSizeLabel(size: Long): String
 
+/** Null means indeterminate: nothing received yet, or a size that is missing or was underestimated by the server. */
+internal fun downloadFraction(bytes: Long, size: Long?): Float? = if (size != null && bytes in 1..size) bytes.toFloat() / size else null
+
+/** [downloadedBytes] is null unless this file is being downloaded. */
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun AttachmentFileChip(file: MailAttachment, busy: Boolean, onOpen: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, modifier: Modifier = Modifier) {
+fun AttachmentFileChip(file: MailAttachment, busy: Boolean, downloadedBytes: Long?, onOpen: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, modifier: Modifier = Modifier) {
     val enabled = !busy && file.downloadable
     val type = file.name.substringAfterLast('.', "").uppercase().ifBlank { file.contentType.ifBlank { "application/octet-stream" } }
     val pdf = file.contentType == "application/pdf" || type == "PDF"
@@ -36,10 +40,15 @@ fun AttachmentFileChip(file: MailAttachment, busy: Boolean, onOpen: () -> Unit, 
             Column(Modifier.weight(1f)) {
                 Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    type + " · " + (file.size?.let { attachmentSizeLabel(it) } ?: stringResource(Res.string.attachment_size_unknown)),
+                    type + " · " + (downloadedBytes?.let { attachmentSizeLabel(it) + " / " } ?: "") + (file.size?.let { attachmentSizeLabel(it) } ?: stringResource(Res.string.attachment_size_unknown)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                if (downloadedBytes != null) {
+                    val fraction = downloadFraction(downloadedBytes, file.size)
+                    val bar = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    if (fraction == null) LinearProgressIndicator(bar) else LinearProgressIndicator({ fraction }, bar)
+                }
                 if (!file.downloadable) Text(stringResource(Res.string.attachment_unsupported), style = MaterialTheme.typography.bodySmall)
             }
             IconButton(onClick = onSave, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {

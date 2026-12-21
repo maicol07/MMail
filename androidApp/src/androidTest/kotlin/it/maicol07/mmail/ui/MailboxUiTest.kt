@@ -308,7 +308,7 @@ internal class TestMailProvider : MailProvider {
     override suspend fun move(id: String, destination: Folder) { mailbox = mailbox.move(id, destination) }
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = Unit
     override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = listOf(MailAttachment("file", "file.pdf", "application/pdf", size = 2048))
-    override suspend fun openAttachment(mail: Mail, attachment: MailAttachment) { attachmentsOpened++ }
-    override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String) { attachmentsSaved++; savedDestination = destination }
-    override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment) { attachmentsShared++ }
+    override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) { attachmentsOpened++ }
+    override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) { attachmentsSaved++; savedDestination = destination }
+    override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) { attachmentsShared++ }
 }

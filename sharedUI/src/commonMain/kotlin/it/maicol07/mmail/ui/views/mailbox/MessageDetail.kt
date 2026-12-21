@@ -39,6 +39,7 @@ fun SharedTransitionScope.MessageDetail(
     mail: Mail, onAttachment: () -> Unit,
     visibilityScope: AnimatedVisibilityScope?,
     busy: Boolean,
+    downloadedBytes: (MailAttachment) -> Long?,
     onOpenAttachment: (MailAttachment) -> Unit,
     onSaveAttachment: (MailAttachment) -> Unit,
     onShareAttachment: (MailAttachment) -> Unit,
@@ -121,7 +122,7 @@ fun SharedTransitionScope.MessageDetail(
                 if (mail.attachments.isNotEmpty()) {
                     Column(horizontalPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         mail.attachments.forEachIndexed { index, file ->
-                            AttachmentFileChip(file, busy, { onOpenAttachment(file) }, { onSaveAttachment(file) }, { onShareAttachment(file) },
+                            AttachmentFileChip(file, busy, downloadedBytes(file), { onOpenAttachment(file) }, { onSaveAttachment(file) }, { onShareAttachment(file) },
                                 if (index == 0) mailSharedBounds(mail.id to "attachment", visibilityScope) else Modifier)
                         }
                     }

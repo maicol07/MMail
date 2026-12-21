@@ -16,6 +16,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val PROGRESS_INTERVAL_MS = 200L
 
 class AttachmentFileProvider : FileProvider()
 
@@ -33,15 +38,15 @@ abstract class NativeAttachmentProvider(context: Context) : AccountMailProvider 
     override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = withContext(Dispatchers.IO) {
         listAttachments(mail).map { it.copy(contentType = attachmentMimeType(it)) }
     }
-    override suspend fun openAttachment(mail: Mail, attachment: MailAttachment) = attachments.open(attachment, download(mail, attachment))
-    override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment) = attachments.share(attachment, download(mail, attachment))
-    override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String) {
-        attachments.save(destination) { download(mail, attachment) }
+    override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = attachments.open(attachment, download(mail, attachment, onProgress))
+    override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = attachments.share(attachment, download(mail, attachment, onProgress))
+    override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) {
+        attachments.save(destination) { download(mail, attachment, onProgress) }
     }
 
-    private suspend fun download(mail: Mail, attachment: MailAttachment): File {
+    private suspend fun download(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit): File {
         val account = activeAccount ?: throw MailProviderException(MailFailure.Authentication)
-        return attachments.download("${kind.name}:${account.id}", attachment) { downloadAttachment(mail, attachment, it) }
+        return attachments.download("${kind.name}:${account.id}", attachment, onProgress) { downloadAttachment(mail, attachment, it) }
     }
 }
 
@@ -56,7 +61,7 @@ internal class NativeAttachments(private val context: Context) {
         } catch (exception: IOException) { throw MailProviderException(MailFailure.Rejected, exception) }
     }
 
-    suspend fun download(account: String, attachment: MailAttachment, transfer: suspend (File) -> Unit): File = withContext(Dispatchers.IO) {
+    suspend fun download(account: String, attachment: MailAttachment, onProgress: (Long) -> Unit, transfer: suspend (File) -> Unit): File = withContext(Dispatchers.IO) {
         var file: File? = null
         var complete = false
         try {
@@ -65,7 +70,16 @@ internal class NativeAttachments(private val context: Context) {
             if (!directory.mkdirs()) throw IOException("Cannot create attachment cache")
             val target = File(directory, attachmentFileName(attachment.name))
             file = target
-            transfer(target)
+            coroutineScope {
+                // Every provider streams into the target, so its size is the progress; polling also throttles UI updates.
+                val progress = launch {
+                    while (true) {
+                        delay(PROGRESS_INTERVAL_MS)
+                        onProgress(target.length())
+                    }
+                }
+                try { transfer(target) } finally { progress.cancel() }
+            }
             prune(target)
             complete = true
             target

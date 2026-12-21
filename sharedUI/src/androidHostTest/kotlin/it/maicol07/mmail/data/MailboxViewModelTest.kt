@@ -1,5 +1,6 @@
 package it.maicol07.mmail.data
 
+import it.maicol07.mmail.ui.components.downloadFraction
 import it.maicol07.mmail.ui.views.mailbox.MailboxViewModel
 import kotlin.test.*
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,33 @@ class MailboxViewModelTest {
             assertEquals(MailFailure.NoAttachmentApp, viewModel.uiState.value.failure)
             assertFalse(viewModel.uiState.value.busy)
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun downloadProgressBelongsToOneMessageAndClearsAfterFailure() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val gate = CompletableDeferred<Unit>()
+            val provider = AccountsProvider().apply { downloadGate = gate; attachmentFailure = MailFailure.Network }
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            advanceUntilIdle()
+            val message = viewModel.mailbox.messages.single().let { it.copy(attachments = provider.loadAttachments(it)) }
+            val file = message.attachments.single()
+            viewModel.perform { viewModel.openAttachment(message, file) }
+            advanceUntilIdle()
+            val download = viewModel.uiState.value.download!!
+            assertEquals(512, download.bytesFor(message, file))
+            assertNull(download.bytesFor(message.copy(id = "other"), file))
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.download)
+            assertEquals(MailFailure.Network, viewModel.uiState.value.failure)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun downloadFractionIsIndeterminateWithoutAReliableSize() {
+        assertEquals(0.5f, downloadFraction(512, 1024))
+        assertEquals(1f, downloadFraction(1024, 1024))
+        listOf(0L to 1024L, 2048L to 1024L, 512L to null, 0L to 0L).forEach { (bytes, size) -> assertNull(downloadFraction(bytes, size)) }
     }
 
     @Test fun attachmentSelectionClosesAfterOpeningAndIsClearedOnAccountSwitch() = runTest {
@@ -377,6 +405,7 @@ class MailboxViewModelTest {
         override suspend fun setStarred(id: String, starred: Boolean) = Unit
         override suspend fun move(id: String, destination: Folder) = Unit
         override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = Unit
+        var downloadGate: CompletableDeferred<Unit>? = null
         val draftCalls = mutableListOf<String>()
         override val savesDrafts = true
         override suspend fun saveDraft(id: String?, draft: Draft): String {
@@ -386,10 +415,12 @@ class MailboxViewModelTest {
         override suspend fun sendDraft(id: String, draft: Draft) { draftCalls += "send:$id" }
         override suspend fun deleteDraft(id: String) { draftCalls += "delete:$id" }
         override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = listOf(MailAttachment("file", "file.pdf", "application/pdf"))
-        override suspend fun openAttachment(mail: Mail, attachment: MailAttachment) {
+        override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) {
+            onProgress(512)
+            downloadGate?.await()
             attachmentFailure?.let { throw MailProviderException(it) }
         }
-        override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String) { saves++ }
-        override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment) = Unit
+        override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) { saves++ }
+        override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = Unit
     }
 }
