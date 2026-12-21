@@ -1,0 +1,387 @@
+package it.maicol07.mmail.ui.views.settings
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
+import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
+import it.maicol07.mmail.data.*
+import it.maicol07.mmail.resources.*
+import it.maicol07.mmail.ui.components.SenderAvatar
+import it.maicol07.mmail.ui.components.label
+import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
+import it.maicol07.mmail.ui.components.layout.expressiveSegmentedColors
+import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
+import it.maicol07.mmail.ui.views.mailbox.RenderingSwitch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+fun NotificationSettingsContent(
+    preferences: NotificationPreferences,
+    platformActions: PlatformNotificationActions,
+    accounts: List<MailAccount>,
+    activeAccountId: String?,
+    onSettingsChanged: () -> Unit,
+) {
+    val options = preferences.options
+    val pushState by PushConnectionRegistry.state.collectAsState()
+    var ignoringBattery by remember { mutableStateOf(platformActions.isIgnoringBatteryOptimizations()) }
+
+    fun applyUpdate(updated: NotificationOptions) {
+        preferences.update(updated)
+        onSettingsChanged()
+    }
+
+    if (options.enabled && options.instantEnabled) {
+        PushStatusBanner(pushState)
+    }
+
+    SegmentedListLayout {
+        RenderingSwitch(
+            Res.string.notifications_enable,
+            Res.string.notifications_enable_description,
+            options.enabled,
+            0,
+            if (options.enabled) 3 else 1,
+        ) { enabled ->
+            applyUpdate(options.copy(enabled = enabled))
+        }
+        if (options.enabled) {
+            RenderingSwitch(
+                Res.string.instant_notifications,
+                Res.string.instant_notifications_description,
+                options.instantEnabled,
+                1,
+                3,
+            ) { instant ->
+                val interval = when {
+                    instant -> SyncInterval.Instant
+                    options.syncInterval == SyncInterval.Instant -> SyncInterval.Minutes15
+                    else -> options.syncInterval
+                }
+                applyUpdate(options.copy(instantEnabled = instant, syncInterval = interval))
+            }
+            RenderingSwitch(
+                Res.string.show_body_preview,
+                Res.string.show_body_preview_description,
+                options.showBodyPreview,
+                2,
+                3,
+            ) { preview ->
+                applyUpdate(options.copy(showBodyPreview = preview))
+            }
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
+    NotificationSectionHeader(Res.string.sync_section)
+    SegmentedListLayout {
+        val intervals = SyncInterval.entries
+        intervals.forEachIndexed { index, interval ->
+            val selected = options.syncInterval == interval
+            ListItem(
+                selected = selected,
+                onClick = {
+                    applyUpdate(
+                        options.copy(
+                            syncInterval = interval,
+                            instantEnabled = interval == SyncInterval.Instant,
+                        ),
+                    )
+                },
+                trailingContent = { RadioButton(selected = selected, onClick = null) },
+                shapes = ListItemDefaults.expressiveSegmentedShapes(index, intervals.size),
+                colors = ListItemDefaults.expressiveSegmentedColors(),
+            ) { Text(stringResource(interval.labelRes)) }
+        }
+    }
+
+    SegmentedListLayout {
+        RenderingSwitch(
+            Res.string.sync_wifi_only,
+            Res.string.sync_wifi_only_description,
+            options.wifiOnly,
+            0,
+            1,
+        ) { wifiOnly ->
+            applyUpdate(options.copy(wifiOnly = wifiOnly))
+        }
+    }
+
+    AnimatedVisibility(
+        visible = options.enabled,
+        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+        exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(Modifier.height(4.dp))
+            NotificationSectionHeader(Res.string.notification_actions_section)
+            Text(
+                stringResource(Res.string.notification_actions_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 4.dp),
+            ) {
+                for (action in NotificationQuickAction.entries) {
+                    val selected = action in options.quickActions
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            val updated = if (selected) options.quickActions - action else options.quickActions + action
+                            applyUpdate(options.copy(quickActions = updated))
+                        },
+                        label = { Text(stringResource(action.labelRes)) },
+                        leadingIcon = if (selected) {
+                            { Icon(Icons.CheckW500Rounded, null, Modifier.size(FilterChipDefaults.IconSize)) }
+                        } else null,
+                    )
+                }
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = options.enabled && options.instantEnabled,
+        enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+        exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+    ) {
+        var relayUrl by remember(options.relayUrl) { mutableStateOf(options.relayUrl) }
+        var relayToken by remember(options.relayToken) { mutableStateOf(options.relayToken) }
+        var gmailTopic by remember(options.gmailPubSubTopic) { mutableStateOf(options.gmailPubSubTopic) }
+        val dirty = relayUrl.trim() != options.relayUrl ||
+            relayToken.trim() != options.relayToken ||
+            gmailTopic.trim() != options.gmailPubSubTopic
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(Modifier.height(4.dp))
+            NotificationSectionHeader(Res.string.relay_section)
+            Text(
+                stringResource(Res.string.relay_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            OutlinedTextField(
+                value = relayUrl,
+                onValueChange = { relayUrl = it },
+                label = { Text(stringResource(Res.string.relay_url)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = relayToken,
+                onValueChange = { relayToken = it },
+                label = { Text(stringResource(Res.string.relay_token)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = gmailTopic,
+                onValueChange = { gmailTopic = it },
+                label = { Text(stringResource(Res.string.gmail_pubsub_topic)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = {
+                    applyUpdate(
+                        options.copy(
+                            relayUrl = relayUrl.trim(),
+                            relayToken = relayToken.trim(),
+                            gmailPubSubTopic = gmailTopic.trim(),
+                        ),
+                    )
+                },
+                enabled = dirty,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(Res.string.relay_save))
+            }
+        }
+    }
+
+    if (options.enabled && accounts.isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        NotificationSectionHeader(Res.string.notifications_accounts_section)
+        SegmentedListLayout {
+            accounts.forEachIndexed { index, account ->
+                val accountPrefs = options.forAccount(account.id)
+                ListItem(
+                    onClick = {
+                        applyUpdate(options.withAccount(account.id, accountPrefs.copy(enabled = !accountPrefs.enabled)))
+                    },
+                    leadingContent = {
+                        SenderAvatar(account.address, index, address = account.address, owner = account.id == activeAccountId)
+                    },
+                    supportingContent = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(account.provider.label))
+                            if (accountPrefs.enabled) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (options.instantEnabled) {
+                                        FilterChip(
+                                            selected = accountPrefs.instantEnabled,
+                                            onClick = {
+                                                applyUpdate(
+                                                    options.withAccount(
+                                                        account.id,
+                                                        accountPrefs.copy(instantEnabled = !accountPrefs.instantEnabled),
+                                                    ),
+                                                )
+                                            },
+                                            label = { Text(stringResource(Res.string.account_instant_toggle)) },
+                                            leadingIcon = {
+                                                Icon(Icons.BoltW500Rounded, null, Modifier.size(FilterChipDefaults.IconSize))
+                                            },
+                                        )
+                                    }
+                                    AssistChip(
+                                        onClick = { platformActions.openAccountChannelSettings(account) },
+                                        label = { Text(stringResource(Res.string.account_channel_settings)) },
+                                        leadingIcon = {
+                                            Icon(Icons.TuneW500Rounded, null, Modifier.size(AssistChipDefaults.IconSize))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = accountPrefs.enabled,
+                            onCheckedChange = { checked ->
+                                applyUpdate(options.withAccount(account.id, accountPrefs.copy(enabled = checked)))
+                            },
+                        )
+                    },
+                    shapes = ListItemDefaults.expressiveSegmentedShapes(index, accounts.size),
+                    colors = ListItemDefaults.expressiveSegmentedColors(),
+                ) { Text(account.address) }
+            }
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
+    NotificationSectionHeader(Res.string.system_section)
+    SegmentedListLayout {
+        ListItem(
+            onClick = {
+                platformActions.requestIgnoreBatteryOptimizations()
+                ignoringBattery = platformActions.isIgnoringBatteryOptimizations()
+            },
+            leadingContent = {
+                Surface(
+                    shape = MaterialShapes.Cookie9Sided.toShape(),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Icon(
+                        Icons.BatterySaverW500Rounded,
+                        null,
+                        Modifier.padding(12.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            },
+            supportingContent = {
+                Text(
+                    stringResource(
+                        if (ignoringBattery) Res.string.battery_optimization_allowed
+                        else Res.string.battery_optimization_restricted,
+                    ),
+                )
+            },
+            trailingContent = {
+                Icon(
+                    if (ignoringBattery) Icons.CheckW500Rounded else Icons.ChevronRightW500Rounded,
+                    null,
+                )
+            },
+            shapes = ListItemDefaults.expressiveSegmentedShapes(0, 1),
+            colors = ListItemDefaults.expressiveSegmentedColors(),
+        ) { Text(stringResource(Res.string.battery_optimization)) }
+    }
+}
+
+@Composable
+private fun PushStatusBanner(state: PushConnectionState) {
+    val (container, content, textRes) = when (state) {
+        PushConnectionState.Connected -> Triple(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+            Res.string.push_status_connected,
+        )
+        PushConnectionState.Connecting -> Triple(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            Res.string.push_status_connecting,
+        )
+        PushConnectionState.Fallback, PushConnectionState.Disabled -> Triple(
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+            Res.string.push_status_fallback,
+        )
+    }
+    Surface(
+        color = container,
+        contentColor = content,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                if (state == PushConnectionState.Connected) Icons.BoltW500Rounded else Icons.SyncW500Rounded,
+                contentDescription = null,
+            )
+            Text(stringResource(textRes), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun NotificationSectionHeader(title: StringResource) {
+    Text(
+        stringResource(title),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 8.dp),
+    )
+}
+
+private val SyncInterval.labelRes: StringResource
+    get() = when (this) {
+        SyncInterval.Instant -> Res.string.sync_interval_instant
+        SyncInterval.Minutes15 -> Res.string.sync_interval_15m
+        SyncInterval.Minutes30 -> Res.string.sync_interval_30m
+        SyncInterval.Minutes60 -> Res.string.sync_interval_60m
+        SyncInterval.Manual -> Res.string.sync_interval_manual
+    }
+
+private val NotificationQuickAction.labelRes: StringResource
+    get() = when (this) {
+        NotificationQuickAction.MarkRead -> Res.string.mark_read_action
+        NotificationQuickAction.Archive -> Res.string.archive_action
+        NotificationQuickAction.Delete -> Res.string.delete_action
+    }

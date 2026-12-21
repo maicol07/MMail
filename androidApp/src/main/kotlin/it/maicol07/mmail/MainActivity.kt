@@ -20,8 +20,10 @@ import it.maicol07.mmail.data.CombinedMailProvider
 import it.maicol07.mmail.data.GoogleProvider
 import it.maicol07.mmail.data.MailNotifications
 import it.maicol07.mmail.data.MessageTarget
+import it.maicol07.mmail.data.NotificationPreferencesStore
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
+    protected open val savesSelectedAccount = true
     private lateinit var session: MailSession
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -29,7 +31,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         session = ViewModelProvider(this)[MailSession::class.java]
-        val provider = session.provider ?: MailServices.provider(this) { MailServices.saveSelectedAccount(this, it) }.also { session.provider = it }
+        val provider = session.provider ?: MailServices.provider(this) { if (savesSelectedAccount) MailServices.saveSelectedAccount(this, it) }.also { session.provider = it }
         val cache = MailServices.cache(this)
         provider.registry.providers.forEach {
             when (it) {
@@ -48,7 +50,13 @@ class MainActivity : ComponentActivity() {
                 },
                 onSignedOut = { accountId, remaining ->
                     MailServices.notifications(this).remove(accountId)
+                    NotificationPreferencesStore.removeAccount(this, accountId)
                     if (remaining.isEmpty()) MailServices.cancelSync(this)
+                    else MailServices.applySyncConfiguration(this, hasAccounts = true, replaceExisting = true)
+                },
+                onNotificationSettingsChanged = {
+                    MailServices.applySyncConfiguration(this, hasAccounts = provider.accounts.isNotEmpty(), replaceExisting = true)
+                    requestNotificationPermission()
                 })
         }
     }
@@ -65,6 +73,11 @@ class MainActivity : ComponentActivity() {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+}
+
+/** Hosts a message inside a notification bubble, with its own session so the main window keeps its selected account. */
+class BubbleActivity : MainActivity() {
+    override val savesSelectedAccount = false
 }
 
 class MailSession : ViewModel() {

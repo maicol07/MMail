@@ -18,6 +18,7 @@ import it.maicol07.mmail.data.MailNotifications
 import it.maicol07.mmail.data.MailProviderException
 import it.maicol07.mmail.data.MailboxCache
 import it.maicol07.mmail.data.MailboxState
+import it.maicol07.mmail.data.NotificationPreferencesStore
 import it.maicol07.mmail.data.OutlookProvider
 import it.maicol07.mmail.data.ProviderRegistry
 import it.maicol07.mmail.data.mailboxCache
@@ -47,17 +48,50 @@ internal object MailServices {
     private fun preferences(context: Context) = context.applicationContext.getSharedPreferences("mail_provider", Context.MODE_PRIVATE)
 
     fun notifications(context: Context) =
-        MailNotifications(context, R.drawable.ic_notification_mail, MainActivity::class.java, NotificationActionReceiver::class.java)
+        MailNotifications(context, R.drawable.ic_notification_mail, MainActivity::class.java, BubbleActivity::class.java, NotificationActionReceiver::class.java)
 
     val network = Constraints(requiredNetworkType = NetworkType.CONNECTED)
 
-    /** Keeps an existing schedule so restarts do not postpone the next run. */
-    fun scheduleSync(context: Context) {
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(SYNC_WORK, ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<MailSyncWorker>(15, TimeUnit.MINUTES).setConstraints(network).build())
+    private fun syncConstraints(wifiOnly: Boolean): Constraints = Constraints(
+        requiredNetworkType = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED,
+    )
+
+    /** Applies the current notification & sync preferences to WorkManager and [RealtimeMailService]. */
+    fun applySyncConfiguration(context: Context, hasAccounts: Boolean = true, replaceExisting: Boolean = false) {
+        if (!hasAccounts) {
+            cancelSync(context)
+            return
+        }
+        val options = NotificationPreferencesStore.load(context)
+        val minutes = options.effectivePeriodicMinutes()
+        if (minutes == null) {
+            WorkManager.getInstance(context).cancelUniqueWork(SYNC_WORK)
+        } else {
+            val policy = if (replaceExisting) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                SYNC_WORK,
+                policy,
+                PeriodicWorkRequestBuilder<MailSyncWorker>(minutes, TimeUnit.MINUTES)
+                    .setConstraints(syncConstraints(options.wifiOnly))
+                    .build(),
+            )
+        }
+        if (options.enabled && options.instantEnabled) {
+            RealtimeMailService.start(context)
+        } else {
+            RealtimeMailService.stop(context)
+        }
     }
 
-    fun cancelSync(context: Context) { WorkManager.getInstance(context).cancelUniqueWork(SYNC_WORK) }
+    /** Keeps an existing schedule so restarts do not postpone the next run. */
+    fun scheduleSync(context: Context) {
+        applySyncConfiguration(context, hasAccounts = true, replaceExisting = false)
+    }
+
+    fun cancelSync(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(SYNC_WORK)
+        RealtimeMailService.stop(context)
+    }
 
     /**
      * Applies server changes to [account]'s cached mailbox and notifies about new Inbox mail.
@@ -69,7 +103,8 @@ internal object MailServices {
         provider.selectAccount(account.id)
         val synced = provider.sync(previous)
         cache.save(account.id, synced)
-        notifications(context).notify(account, synced.newInboxMail(previous), Folder.Archive !in synced.unavailableFolders)
+        val options = NotificationPreferencesStore.load(context)
+        notifications(context).notify(provider, account, synced.newInboxMail(previous), Folder.Archive !in synced.unavailableFolders, options)
         return synced
     }
 }

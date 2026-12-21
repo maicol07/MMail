@@ -69,6 +69,8 @@ class EasProvider(context: Context) : NativeAttachmentProvider(context) {
     override suspend fun setStarred(id: String, starred: Boolean) = current.setStarred(id, starred)
     override suspend fun move(id: String, destination: Folder) = current.move(id, destination)
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = current.send(recipient, subject, body, replyTo)
+    suspend fun pingInbox(heartbeatSeconds: Int = 480): EasPingResult = current.pingInbox(heartbeatSeconds)
+
     override suspend fun listAttachments(mail: Mail): List<MailAttachment> = current.loadAttachments(mail)
     override suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File) =
         current.downloadAttachment(attachment, destination)

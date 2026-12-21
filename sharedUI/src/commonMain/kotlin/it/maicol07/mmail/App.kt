@@ -28,12 +28,15 @@ fun App(
     provider: MailProvider,
     cache: MailboxCache,
     renderingPreferences: RenderingPreferences = rememberRenderingPreferences(),
+    notificationPreferences: NotificationPreferences = rememberNotificationPreferences(),
+    platformNotificationActions: PlatformNotificationActions = rememberPlatformNotificationActions(),
     /** A message to open, such as a tapped notification; consumed through [onOpenRequestHandled]. */
     openRequest: MessageTarget? = null,
     onOpenRequestHandled: () -> Unit = {},
     /** Called with the restored or changed account list, never with the transient empty list during startup. */
     onAccountsChanged: (List<MailAccount>) -> Unit = {},
     onSignedOut: (accountId: String, remaining: List<MailAccount>) -> Unit = { _, _ -> },
+    onNotificationSettingsChanged: () -> Unit = {},
 ) {
     val container = remember(provider, cache) { koinApplication { modules(appModule(provider, cache)) } }
     DisposableEffect(container) { onDispose { container.close() } }
@@ -102,7 +105,13 @@ fun App(
                         }
                         for (destination in Destination.entries.filter { it != Destination.Mailbox }) {
                             entry(destination) {
-                                SettingsScreen(destination, renderingPreferences, state, registry,
+                                SettingsScreen(
+                                    destination = destination,
+                                    preferences = renderingPreferences,
+                                    notificationPreferences = notificationPreferences,
+                                    platformNotificationActions = platformNotificationActions,
+                                    state = state,
+                                    registry = registry,
                                     onNavigate = { if (backStack.lastOrNull() == destination) backStack.add(it) },
                                     onBack = { if (backStack.lastOrNull() == destination && backStack.size > 1) backStack.removeLast() },
                                     onAccount = { id -> viewModel.perform { viewModel.selectAccount(id) } },
@@ -114,7 +123,9 @@ fun App(
                                             removed?.let { onSignedOut(it, viewModel.uiState.value.accounts) }
                                         }
                                     },
-                                    onDismissFailure = viewModel::dismissFailure)
+                                    onDismissFailure = viewModel::dismissFailure,
+                                    onNotificationSettingsChanged = onNotificationSettingsChanged,
+                                )
                             }
                         }
                     },

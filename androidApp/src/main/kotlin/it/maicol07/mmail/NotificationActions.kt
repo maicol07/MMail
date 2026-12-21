@@ -18,7 +18,11 @@ import it.maicol07.mmail.data.MessageTarget
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val target = MailNotifications.target(intent) ?: return
-        val action = intent.action?.takeIf { it == MailNotifications.ACTION_MARK_READ || it == MailNotifications.ACTION_ARCHIVE } ?: return
+        val action = intent.action?.takeIf {
+            it == MailNotifications.ACTION_MARK_READ ||
+                it == MailNotifications.ACTION_ARCHIVE ||
+                it == MailNotifications.ACTION_DELETE
+        } ?: return
         WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<MailActionWorker>().setConstraints(MailServices.network)
             .setInputData(workDataOf(KEY_ACTION to action, KEY_ACCOUNT to target.accountId, KEY_MESSAGE to target.messageId)).build())
     }
@@ -38,6 +42,7 @@ class MailActionWorker(context: Context, parameters: WorkerParameters) : Corouti
             val changed = when (action) {
                 MailNotifications.ACTION_MARK_READ -> { provider.markRead(target.messageId); state.markRead(target.messageId) }
                 MailNotifications.ACTION_ARCHIVE -> { provider.move(target.messageId, Folder.Archive); state.move(target.messageId, Folder.Archive) }
+                MailNotifications.ACTION_DELETE -> { provider.move(target.messageId, Folder.Trash); state.move(target.messageId, Folder.Trash) }
                 else -> return Result.failure()
             }
             MailServices.cache(applicationContext).save(account.id, changed)

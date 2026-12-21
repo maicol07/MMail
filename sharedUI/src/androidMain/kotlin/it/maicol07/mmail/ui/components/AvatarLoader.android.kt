@@ -67,7 +67,7 @@ internal fun faviconUrls(address: String): List<HttpUrl> {
 
 private data class AvatarKey(val address: String, val owner: Boolean, val options: RenderingOptions)
 
-private class ProviderAvatarLoader(private val provider: AccountMailProvider?) : AvatarLoader {
+internal class ProviderAvatarLoader(private val provider: AccountMailProvider?) : AvatarLoader {
     private val cache = LinkedHashMap<AvatarKey, ImageBitmap?>()
     private val requests = Semaphore(4)
     private val client = mailHttpClient.newBuilder()

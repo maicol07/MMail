@@ -246,6 +246,34 @@ internal class EasClient(private val credentials: EasCredentials, private val de
             throw exception
         }
     }
+    suspend fun pingInbox(heartbeatSeconds: Int = 480): EasPingResult {
+        if (Folder.Inbox !in folderIds) loadFolders()
+        val inboxId = folderIds[Folder.Inbox] ?: throw MailProviderException(MailFailure.Rejected)
+        val clamped = heartbeatSeconds.coerceIn(60, 3540)
+        val root = eas(
+            "13:Ping",
+            eas("13:HeartbeatInterval", clamped.toString()),
+            eas("13:Folders", eas("13:Folder", eas("13:Id", inboxId), eas("13:Class", "Email"))),
+        )
+        val pingClient = mailHttpClient.newBuilder()
+            .readTimeout(clamped + 60L, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(clamped + 90L, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val bytes = http.read(commandRequest("Ping", root), sending = false, transport = pingClient) {
+            it.byteStream().readLimited(16 * 1024 * 1024)
+        }
+        val response = EasWbxml.decode(bytes)
+        if (response.tag != "13:Ping") throw MailProviderException(MailFailure.InvalidResponse)
+        val status = response.value("13:Status").toIntOrNull() ?: throw MailProviderException(MailFailure.InvalidResponse)
+        val changed = response.child("13:Folders")?.children
+            ?.filter { it.tag == "13:Folder" }
+            ?.map { it.text }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        val suggested = response.child("13:HeartbeatInterval")?.text?.toIntOrNull()
+        return EasPingResult(status = status, changedFolderIds = changed, suggestedHeartbeatSeconds = suggested)
+    }
+
     /** Synced IDs encode their original location, so cached messages remain usable after a restart. */
     private fun locate(id: String): Pair<String, String> = locations[id] ?: try {
         val folderId = String(Base64.getUrlDecoder().decode(id.substringBefore(':', "")))
@@ -273,6 +301,15 @@ internal class EasClient(private val credentials: EasCredentials, private val de
             value.child("17:Attachments")?.children?.isNotEmpty() == true, value.child("2:To")?.text.orEmpty(), htmlBody = html,
             receivedAt = received.toInstant().toEpochMilli())
     }
+}
+
+data class EasPingResult(
+    val status: Int,
+    val changedFolderIds: List<String> = emptyList(),
+    val suggestedHeartbeatSeconds: Int? = null,
+) {
+    /** EAS Ping Status 2 means changes were detected in one or more monitored folders. */
+    val hasChanges: Boolean get() = status == 2
 }
 
 /** Sync Status 3: the server no longer accepts the SyncKey. */

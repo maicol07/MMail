@@ -209,6 +209,13 @@ class OutlookProvider(
     override suspend fun sendDraft(id: String, draft: Draft) = graph.sendDraft(id, draft)
     override suspend fun deleteDraft(id: String) = graph.deleteDraft(id)
 
+    suspend fun createInboxSubscription(notificationUrl: String, clientState: String): GraphSubscription =
+        graph.createInboxSubscription(notificationUrl, clientState)
+    suspend fun renewSubscription(subscriptionId: String): GraphSubscription =
+        graph.renewSubscription(subscriptionId)
+    suspend fun deleteSubscription(subscriptionId: String) =
+        graph.deleteSubscription(subscriptionId)
+
     override suspend fun listAttachments(mail: Mail): List<MailAttachment> = graph.loadAttachments(mail)
     override suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File) =
         graph.downloadAttachment(mail, attachment, destination)

@@ -333,6 +333,45 @@ internal class GraphClient(
         }
     }
 
+    suspend fun createInboxSubscription(
+        notificationUrl: String,
+        clientState: String,
+        expirationMinutes: Int = 4200,
+    ): GraphSubscription {
+        val expiration = java.time.Instant.now().plusSeconds(expirationMinutes.coerceIn(60, 4230) * 60L).toString()
+        val body = JSONObject()
+            .put("changeType", "created,updated")
+            .put("notificationUrl", notificationUrl)
+            .put("resource", "me/mailFolders('Inbox')/messages")
+            .put("expirationDateTime", expiration)
+            .put("clientState", clientState)
+        val response = request("POST", baseUrl.newBuilder().addPathSegment("subscriptions").build(), body)
+        return decodeSubscription(response)
+    }
+
+    suspend fun renewSubscription(subscriptionId: String, expirationMinutes: Int = 4200): GraphSubscription {
+        val expiration = java.time.Instant.now().plusSeconds(expirationMinutes.coerceIn(60, 4230) * 60L).toString()
+        val url = baseUrl.newBuilder().addPathSegment("subscriptions").addPathSegment(subscriptionId).build()
+        val response = request("PATCH", url, JSONObject().put("expirationDateTime", expiration))
+        return decodeSubscription(response)
+    }
+
+    suspend fun deleteSubscription(subscriptionId: String) {
+        val url = baseUrl.newBuilder().addPathSegment("subscriptions").addPathSegment(subscriptionId).build()
+        request("DELETE", url)
+    }
+
+    private fun decodeSubscription(response: JSONObject): GraphSubscription = try {
+        val id = response.getString("id")
+        if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
+        val expiresAt = OffsetDateTime.parse(response.getString("expirationDateTime")).toInstant().toEpochMilli()
+        GraphSubscription(id, expiresAt)
+    } catch (exception: JSONException) {
+        throw MailProviderException(MailFailure.InvalidResponse, exception)
+    } catch (exception: DateTimeParseException) {
+        throw MailProviderException(MailFailure.InvalidResponse, exception)
+    }
+
     private suspend fun request(method: String, url: HttpUrl, body: JSONObject? = null, sending: Boolean = false): JSONObject {
         val text = mailboxPermits.withPermit { http.execute(authorized(method, url, body), sending) }.toString(Charsets.UTF_8)
         return try {
@@ -353,6 +392,8 @@ internal class GraphClient(
                 ?: ByteArray(0).toRequestBody().takeIf { method == "POST" }).build()
     }
 }
+
+data class GraphSubscription(val id: String, val expirationEpochMs: Long)
 
 internal val Folder.graphName: String
     get() {

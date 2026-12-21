@@ -20,6 +20,8 @@ import org.json.JSONException
 import org.json.JSONObject
 import org.jsoup.Jsoup
 
+data class GmailWatch(val historyId: String, val expirationEpochMs: Long)
+
 internal class GmailClient(
     private val token: suspend () -> String,
     private val address: () -> String,
@@ -317,6 +319,24 @@ internal class GmailClient(
                 .fragment("all/${value.getString("id")}").build().toString(), html, memberships,
             receivedAt = value.getString("internalDate").toLong())
     }
+    suspend fun watchInbox(topicName: String): GmailWatch = json {
+        val response = request(
+            "POST",
+            listOf("watch"),
+            body = JSONObject()
+                .put("topicName", topicName)
+                .put("labelIds", JSONArray().put("INBOX"))
+                .put("labelFilterBehavior", "INCLUDE"),
+        )
+        val historyId = response.getString("historyId")
+        val expiration = response.getString("expiration").toLong()
+        GmailWatch(historyId, expiration)
+    }
+
+    suspend fun stopWatch() {
+        request("POST", listOf("stop"))
+    }
+
     /** Unknown or malformed charsets fall back to UTF-8 so one message cannot fail a whole page. */
     private fun charset(name: String): Charset = try { Charset.forName(name) } catch (_: IllegalArgumentException) { Charsets.UTF_8 }
     private fun decodedHeader(value: String): String = try { MimeUtility.decodeText(value) } catch (_: UnsupportedEncodingException) { value }

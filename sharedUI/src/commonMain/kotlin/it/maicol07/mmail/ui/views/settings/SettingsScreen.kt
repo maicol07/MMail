@@ -34,14 +34,25 @@ import org.jetbrains.compose.resources.stringResource
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
-    destination: Destination, preferences: RenderingPreferences, state: MailboxUiState, registry: ProviderRegistry,
-    onNavigate: (Destination) -> Unit, onBack: () -> Unit,
-    onAccount: (String) -> Unit, onAddAccount: () -> Unit, onSignOut: () -> Unit, onDismissFailure: () -> Unit,
+    destination: Destination,
+    preferences: RenderingPreferences,
+    notificationPreferences: NotificationPreferences,
+    platformNotificationActions: PlatformNotificationActions,
+    state: MailboxUiState,
+    registry: ProviderRegistry,
+    onNavigate: (Destination) -> Unit,
+    onBack: () -> Unit,
+    onAccount: (String) -> Unit,
+    onAddAccount: () -> Unit,
+    onSignOut: () -> Unit,
+    onDismissFailure: () -> Unit,
+    onNotificationSettingsChanged: () -> Unit,
 ) {
     PlatformBackHandler(true, onBack)
     val title = when (destination) {
         Destination.Content -> Res.string.content_options
         Destination.SenderPictures -> Res.string.sender_pictures
+        Destination.Notifications -> Res.string.notifications
         Destination.Accounts -> Res.string.accounts
         else -> Res.string.settings
     }
@@ -62,14 +73,24 @@ fun SettingsScreen(
                 Destination.Settings -> {
                     SettingsSectionHeader(Res.string.settings_app)
                     SegmentedListLayout {
-                        SettingsLink(Res.string.content_options, Res.string.content_options_description, Icons.SecurityW500Rounded, 0, 2) { onNavigate(Destination.Content) }
-                        SettingsLink(Res.string.sender_pictures, Res.string.sender_pictures_description, Icons.ImageW500Rounded, 1, 2) { onNavigate(Destination.SenderPictures) }
+                        SettingsLink(Res.string.notifications, Res.string.notifications_description, Icons.NotificationsW500Rounded, 0, 3) { onNavigate(Destination.Notifications) }
+                        SettingsLink(Res.string.content_options, Res.string.content_options_description, Icons.SecurityW500Rounded, 1, 3) { onNavigate(Destination.Content) }
+                        SettingsLink(Res.string.sender_pictures, Res.string.sender_pictures_description, Icons.ImageW500Rounded, 2, 3) { onNavigate(Destination.SenderPictures) }
                     }
                     Spacer(Modifier.height(8.dp))
                     SettingsSectionHeader(Res.string.accounts)
                     SegmentedListLayout {
                         SettingsLink(Res.string.manage_accounts, Res.string.accounts_description, Icons.PersonW500Rounded, 0, 1) { onNavigate(Destination.Accounts) }
                     }
+                }
+                Destination.Notifications -> {
+                    NotificationSettingsContent(
+                        preferences = notificationPreferences,
+                        platformActions = platformNotificationActions,
+                        accounts = state.accounts,
+                        activeAccountId = state.accountId,
+                        onSettingsChanged = onNotificationSettingsChanged,
+                    )
                 }
                 Destination.Content -> {
                     Text(
