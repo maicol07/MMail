@@ -20,3 +20,19 @@ updates:
       gradle:
         patterns:
           - "*"
+  - package-ecosystem: "cargo"
+    directory: "/relay-server"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+    groups:
+      cargo:
+        patterns:
+          - "*"
+  - package-ecosystem: "docker"
+    directory: "/relay-server"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
