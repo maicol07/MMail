@@ -10,6 +10,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
 
@@ -20,16 +21,23 @@ internal class EasClient(private val credentials: EasCredentials, private val de
     private val syncKeys = mutableMapOf<Folder, String>()
     private val locations = mutableMapOf<String, Pair<String, String>>()
 
-    private fun commandRequest(name: String, root: EasElement): Request {
+    /** A large command is encoded into [spool] and streamed from there. */
+    private fun commandRequest(name: String, root: EasElement, spool: File? = null): Request {
         val url = endpoint.newBuilder().addQueryParameter("Cmd", name).addQueryParameter("User", credentials.username)
             .addQueryParameter("DeviceId", deviceId).addQueryParameter("DeviceType", "MMail").build()
+        val type = "application/vnd.ms-sync.wbxml".toMediaType()
+        val body = if (spool == null) EasWbxml.encode(root).toRequestBody(type) else {
+            spool.outputStream().buffered().use { EasWbxml.encode(root, it) }
+            spool.asRequestBody(type)
+        }
         return Request.Builder().url(url).header("Authorization", Credentials.basic(credentials.username, credentials.password, Charsets.UTF_8))
             .header("MS-ASProtocolVersion", "14.1").header("X-MS-PolicyKey", "0").header("User-Agent", "MMail/0.1")
-            .post(EasWbxml.encode(root).toRequestBody("application/vnd.ms-sync.wbxml".toMediaType())).build()
+            .post(body).build()
     }
 
-    private suspend fun command(name: String, root: EasElement, sending: Boolean = false): EasElement? {
-        val bytes = http.execute(commandRequest(name, root), sending)
+    private suspend fun command(name: String, root: EasElement, sending: Boolean = false, spool: File? = null): EasElement? {
+        val request = commandRequest(name, root, spool)
+        val bytes = if (spool == null) http.execute(request, sending) else http.upload(request, sending)
         if (bytes.isEmpty() && sending) return null
         val response = EasWbxml.decode(bytes)
         if (response.tag != root.tag) throw MailProviderException(MailFailure.InvalidResponse)
@@ -232,14 +240,24 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         if (result.value("5:Status") != "3") throw MailProviderException(MailFailure.Rejected)
         locations[id] = target to result.value("5:DstMsgId")
     }
-    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
+    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) =
+        sendMime(replyTo, EasElement("21:Mime", opaque = outgoingMime(credentials.address, recipient, subject, body, null)), null)
+
+    suspend fun send(draft: Draft, staged: StagedAttachments) {
+        val mime = File(staged.directory, "message.eml")
+        outgoingMime(credentials.address, draft, null, staged.files, mime)
+        if (mime.length() > Int.MAX_VALUE) throw MailProviderException(MailFailure.AttachmentTooLarge)
+        sendMime(draft.replyTo, EasElement("21:Mime", opaqueFile = mime), File(staged.directory, "request.wbxml"))
+    }
+
+    private suspend fun sendMime(replyTo: String?, mime: EasElement, spool: File?) {
         val source = replyTo?.let { locate(it) }
         val name = if (source == null) "SendMail" else "SmartReply"
         val children = mutableListOf(eas("21:ClientId", UUID.randomUUID().toString()), eas("21:SaveInSentItems"))
         if (source != null) children.add(eas("21:Source", eas("21:FolderId", source.first), eas("21:ItemId", source.second)))
-        children.add(EasElement("21:Mime", opaque = outgoingMime(credentials.address, recipient, subject, body, null)))
+        children.add(mime)
         try {
-            val result = command(name, eas("21:$name", *children.toTypedArray()), sending = true)
+            val result = command(name, eas("21:$name", *children.toTypedArray()), sending = true, spool = spool)
             if (result != null) success(result, "21:Status")
         } catch (exception: MailProviderException) {
             if (exception.failure == MailFailure.InvalidResponse) throw MailProviderException(MailFailure.SendUncertain, exception)

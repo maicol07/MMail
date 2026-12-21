@@ -13,7 +13,9 @@ import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONException
@@ -21,6 +23,9 @@ import org.json.JSONObject
 import org.jsoup.Jsoup
 
 data class GmailWatch(val historyId: String, val expirationEpochMs: Long)
+
+/** Maximum upload size of drafts.send in Gmail's API discovery document; it applies to the encoded message. */
+internal const val GMAIL_MESSAGE_LIMIT = 36_700_160L
 
 internal class GmailClient(
     private val token: suspend () -> String,
@@ -44,7 +49,11 @@ internal class GmailClient(
             http.execute(Request.Builder().url(url).header("Authorization", "Bearer $bearer")
                 .method(method, if (method == "GET" || method == "DELETE") null else (body ?: JSONObject()).toString().toRequestBody("application/json".toMediaType())).build(), path.last() == "send")
         }
-        // DELETE answers with an empty body.
+        return decodeObject(bytes)
+    }
+
+    /** DELETE answers with an empty body. */
+    private fun decodeObject(bytes: ByteArray): JSONObject {
         try { return bytes.toString(Charsets.UTF_8).let { if (it.isBlank()) JSONObject() else JSONObject(it) } }
         catch (exception: JSONException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
     }
@@ -228,6 +237,27 @@ internal class GmailClient(
     /** Sends draft [id] with the content of [draft]; Gmail removes it from Drafts. */
     suspend fun sendDraft(id: String, draft: Draft) = sendRequest(listOf("drafts", "send"), draftResource(id, draft))
 
+    /** Sends draft [id] with [draft] and its attachments through a streamed media upload. */
+    suspend fun sendDraft(id: String, draft: Draft, staged: StagedAttachments) = json {
+        val (threadId, reference) = draftThread(id, draft)
+        val mime = File(staged.directory, "message.eml")
+        outgoingMime(address(), draft, reference.ifBlank { null }, staged.files, mime)
+        if (mime.length() > GMAIL_MESSAGE_LIMIT) throw MailProviderException(MailFailure.AttachmentTooLarge)
+        val metadata = JSONObject().put("id", id)
+        if (threadId.isNotBlank()) metadata.put("message", JSONObject().put("threadId", threadId))
+        val url = baseUrl.newBuilder().encodedPath("/upload${baseUrl.encodedPath}").addPathSegments("drafts/send")
+            .addQueryParameter("uploadType", "multipart").build()
+        val body = MultipartBody.Builder().setType("multipart/related".toMediaType())
+            .addPart(metadata.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .addPart(mime.asRequestBody("message/rfc822".toMediaType())).build()
+        val bearer = token()
+        confirmSent {
+            decodeObject(requests.withPermit {
+                http.upload(Request.Builder().url(url).header("Authorization", "Bearer $bearer").post(body).build(), sending = true)
+            })
+        }
+    }
+
     suspend fun deleteDraft(id: String) { request("DELETE", listOf("drafts", id)) }
 
     /**
@@ -257,24 +287,30 @@ internal class GmailClient(
     }
 
     /** Keeps a reply's thread and Message-ID reference from the original message, or an existing draft's from the stored draft. */
-    private suspend fun draftResource(id: String?, draft: Draft): JSONObject = json {
-        val (threadId, reference) = when {
+    private suspend fun draftThread(id: String?, draft: Draft): Pair<String, String> = json {
+        when {
             draft.replyTo != null -> request("GET", listOf("messages", draft.replyTo), mapOf("format" to "metadata"))
                 .let { it.getString("threadId") to header(it.getJSONObject("payload"), "Message-ID") }
             id != null -> request("GET", listOf("drafts", id), mapOf("format" to "metadata")).getJSONObject("message")
                 .let { it.optString("threadId") to header(it.getJSONObject("payload"), "In-Reply-To") }
             else -> "" to ""
         }
+    }
+
+    private suspend fun draftResource(id: String?, draft: Draft): JSONObject = json {
+        val (threadId, reference) = draftThread(id, draft)
         val mime = draftMime(address(), draft.recipient, draft.subject, draft.body, reference.ifBlank { null })
         val message = JSONObject().put("raw", Base64.getUrlEncoder().withoutPadding().encodeToString(mime))
         if (threadId.isNotBlank()) message.put("threadId", threadId)
         JSONObject().put("message", message).apply { id?.let { put("id", it) } }
     }
 
+    private suspend fun sendRequest(path: List<String>, body: JSONObject) = confirmSent { request("POST", path, body = body) }
+
     /** A send whose response cannot be read may still have been accepted. */
-    private suspend fun sendRequest(path: List<String>, body: JSONObject) {
+    private suspend fun confirmSent(send: suspend () -> JSONObject) {
         try {
-            val sent = request("POST", path, body = body)
+            val sent = send()
             if (sent.optString("id").isBlank()) throw MailProviderException(MailFailure.SendUncertain)
         } catch (exception: MailProviderException) {
             if (exception.failure == MailFailure.InvalidResponse) throw MailProviderException(MailFailure.SendUncertain, exception)

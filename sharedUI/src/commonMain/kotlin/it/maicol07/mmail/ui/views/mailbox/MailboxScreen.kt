@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,11 @@ import org.jetbrains.compose.resources.stringResource
 // Inside the scrollable rail a quick tap starts the ripple on release; collapsing at once hides it.
 private val RailRippleDelay = 80.milliseconds
 
+private val attachmentsSaver = listSaver<List<OutgoingAttachment>, String>(
+    save = { files -> files.flatMap { listOf(it.uri, it.name, it.contentType, it.size?.toString().orEmpty()) } },
+    restore = { values -> values.chunked(4).map { (uri, name, type, size) -> OutgoingAttachment(uri, name, type, size.toLongOrNull()) } },
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MailboxScreen(
@@ -62,6 +68,7 @@ fun MailboxScreen(
     var recipient by rememberSaveable { mutableStateOf("") }
     var subject by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
+    var attachments by rememberSaveable(stateSaver = attachmentsSaver) { mutableStateOf(emptyList()) }
     // Survives process death so autosaves keep updating the same server draft.
     var draftId by rememberSaveable { mutableStateOf<String?>(null) }
     var htmlDraft by rememberSaveable { mutableStateOf(false) }
@@ -83,7 +90,8 @@ fun MailboxScreen(
     val saveAttachment: (Mail, MailAttachment) -> Unit = { mail, file ->
         perform { viewModel.prepareAttachmentSave(mail, file); savePicker(file) }
     }
-    val composed = recipient.isNotBlank() || subject.isNotBlank() || body.isNotBlank()
+    val written = recipient.isNotBlank() || subject.isNotBlank() || body.isNotBlank()
+    val composed = written || attachments.isNotEmpty()
     LaunchedEffect(state.draftId) { state.draftId?.let { draftId = it } }
     val ended = state.endedComposition?.takeIf { it.accountId == state.accountId }
     LaunchedEffect(state.accountId) { if (ended == null) draftId?.let(viewModel::restoreDraft) }
@@ -97,12 +105,13 @@ fun MailboxScreen(
         recipient = ""
         subject = ""
         body = ""
+        attachments = emptyList()
         replyTo = null
         draftId = null
         htmlDraft = false
     }
     LaunchedEffect(composing, recipient, subject, body) {
-        if (!composing || !composed) return@LaunchedEffect
+        if (!composing || !written) return@LaunchedEffect
         delay(2_000)
         viewModel.autosave(Draft(recipient, subject, body, replyTo))
     }
@@ -492,17 +501,20 @@ fun MailboxScreen(
             formattingNotice = if (htmlDraft) stringResource(Res.string.draft_formatting) else null,
             onDiscard = { viewModel.performExclusive { viewModel.discardDraft() } },
             onRecipient = { recipient = it }, onSubject = { subject = it }, onBody = { body = it },
+            attachments = attachments,
+            onAttach = { picked -> attachments = (attachments + picked).distinctBy { it.uri } },
+            onRemoveAttachment = { attachments = attachments - it },
             onClose = {
                 if (!busy) {
                     composing = false
                     // Save immediately instead of waiting for the debounce, then reload Drafts when shown.
-                    if (composed && provider.savesDrafts) {
+                    if (written && provider.savesDrafts) {
                         viewModel.autosave(Draft(recipient, subject, body, replyTo))
                         perform { viewModel.forgetDrafts() }
                     }
                 }
             },
-            onSend = { viewModel.performExclusive { viewModel.send(recipient, subject, body, replyTo) } },
+            onSend = { viewModel.performExclusive { viewModel.send(recipient, subject, body, replyTo, attachments) } },
         )
     }
 }
@@ -518,4 +530,6 @@ val MailFailure.title: org.jetbrains.compose.resources.StringResource
         MailFailure.DevicePolicy -> Res.string.error_device_policy
         MailFailure.GoogleConfiguration -> Res.string.error_google_configuration
         MailFailure.NoAttachmentApp -> Res.string.error_attachment_app
+        MailFailure.AttachmentTooLarge -> Res.string.error_attachment_too_large
+        MailFailure.AttachmentUnreadable -> Res.string.error_attachment_unreadable
     }

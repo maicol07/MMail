@@ -120,6 +120,23 @@ class MailboxUiTest(
     }
 
     @Test
+    fun composerListsPickedFilesAndRemovesThem() {
+        showApp()
+        val italian = languageTag == "it"
+        compose.onNodeWithText(if (italian) "Scrivi" else "Compose", useUnmergedTree = true).performClick()
+        compose.onNodeWithText(if (italian) "Allega file" else "Attach files").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, pickerIntent!!.action)
+            assertEquals(true, pickerIntent!!.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
+            results.dispatchResult(pickerRequest, Activity.RESULT_OK, Intent().setData(Uri.parse("content://test/document")))
+        }
+        val remove = if (italian) "Rimuovi attachment" else "Remove attachment"
+        compose.waitUntil { compose.onAllNodesWithContentDescription(remove).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(remove).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(remove).assertDoesNotExist()
+    }
+
+    @Test
     fun composerClosesWhenTheScreenIsRecreatedWhileSending() {
         val gate = CompletableDeferred<Unit>()
         provider.sendGate = gate

@@ -69,6 +69,9 @@ class EasProvider(context: Context) : NativeAttachmentProvider(context) {
     override suspend fun setStarred(id: String, starred: Boolean) = current.setStarred(id, starred)
     override suspend fun move(id: String, destination: Folder) = current.move(id, destination)
     override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = current.send(recipient, subject, body, replyTo)
+    /** The server does not advertise its limit; only the WBXML length encoding bounds the message here. */
+    override suspend fun sendWithAttachments(draftId: String?, draft: Draft, attachments: List<OutgoingAttachment>) =
+        staged(attachments, Int.MAX_VALUE.toLong()) { current.send(draft, it) }
     suspend fun pingInbox(heartbeatSeconds: Int = 480): EasPingResult = current.pingInbox(heartbeatSeconds)
 
     override suspend fun listAttachments(mail: Mail): List<MailAttachment> = current.loadAttachments(mail)

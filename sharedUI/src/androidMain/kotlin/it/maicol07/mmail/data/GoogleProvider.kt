@@ -187,6 +187,8 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
     override suspend fun saveDraft(id: String?, draft: Draft): String = gmail { saveDraft(id, draft) }
     override suspend fun draftId(mail: Mail): String = gmail { draftId(mail) }
     override suspend fun sendDraft(id: String, draft: Draft) = gmail { sendDraft(id, draft) }
+    override suspend fun sendWithAttachments(draftId: String?, draft: Draft, attachments: List<OutgoingAttachment>) =
+        staged(attachments, GMAIL_MESSAGE_LIMIT) { files -> gmail { sendDraft(draftId ?: throw MailProviderException(MailFailure.Rejected), draft, files) } }
     override suspend fun deleteDraft(id: String) = gmail { deleteDraft(id) }
     suspend fun watchInbox(topicName: String): GmailWatch = gmail { watchInbox(topicName) }
     suspend fun stopWatch() = gmail { stopWatch() }

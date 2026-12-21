@@ -26,9 +26,15 @@ class AttachmentFileProvider : FileProvider()
 
 /** Lists, downloads and hands attachments to Android through one per-account private cache. */
 abstract class NativeAttachmentProvider(context: Context) : AccountMailProvider {
+    private val resolver = context.applicationContext.contentResolver
+    private val outgoing = File(context.applicationContext.cacheDir, "mail-outgoing")
     private val attachments = NativeAttachments(context.applicationContext)
     protected abstract suspend fun listAttachments(mail: Mail): List<MailAttachment>
     protected abstract suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File)
+
+    /** Stages the attachments, each at most [maxBytes], for [send]. */
+    internal suspend fun staged(attachments: List<OutgoingAttachment>, maxBytes: Long, send: suspend (StagedAttachments) -> Unit) =
+        withStagedAttachments(outgoing, attachments, maxBytes, { resolver.openInputStream(Uri.parse(it)) }, send)
 
     /** Removes the active account's cached attachments; call before the account is forgotten. */
     protected suspend fun clearAttachments() {

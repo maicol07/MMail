@@ -94,6 +94,11 @@
     <string name="no_attachments">Nessun allegato disponibile.</string>
     <string name="attachment_unsupported">Allegato nel cloud. Download non supportato.</string>
     <string name="error_attachment_app">Nessuna app installata può aprire questo tipo di file.</string>
+    <string name="attach_files">Allega file</string>
+    <string name="attachment_remove_file">Rimuovi %1$s</string>
+    <string name="attachments_upload_notice">I file allegati vengono caricati all’invio. Non vengono salvati con la bozza.</string>
+    <string name="error_attachment_too_large">Il messaggio o un allegato supera la dimensione accettata dal server di posta. Rimuovi o riduci i file, poi invia di nuovo.</string>
+    <string name="error_attachment_unreadable">Impossibile leggere un allegato. Rimuovilo, selezionalo di nuovo e poi invia.</string>
     <string name="send_message">Invia</string>
     <string name="error_authentication">È necessario accedere all’account. Accedi di nuovo per continuare.</string>
     <string name="error_network">Impossibile raggiungere il server di posta. Controlla la connessione e riprova.</string>

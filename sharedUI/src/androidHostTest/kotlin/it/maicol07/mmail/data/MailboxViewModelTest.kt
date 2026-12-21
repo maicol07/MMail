@@ -321,6 +321,25 @@ class MailboxViewModelTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun sendingAttachmentsReusesTheDraftCreatedByAFailedAttempt() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val provider = AccountsProvider().apply { uploadFailure = MailFailure.AttachmentTooLarge }
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            advanceUntilIdle()
+            val files = listOf(OutgoingAttachment("content://test/a", "a.txt", "text/plain", 1))
+            viewModel.performExclusive { viewModel.send("to@example.com", "Hi", "Body", null, files) }
+            advanceUntilIdle()
+            assertEquals(MailFailure.AttachmentTooLarge, viewModel.uiState.value.failure)
+            assertEquals(listOf("save:null", "upload:draft-1:a.txt"), provider.draftCalls)
+            provider.uploadFailure = null
+            viewModel.performExclusive { viewModel.send("to@example.com", "Hi", "Body", null, files) }
+            advanceUntilIdle()
+            assertEquals(listOf("save:null", "upload:draft-1:a.txt", "upload:draft-1:a.txt"), provider.draftCalls)
+            assertNull(viewModel.uiState.value.draftId)
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun autosaveQueuedDuringASendDoesNotRecreateTheSentDraft() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -438,6 +457,11 @@ class MailboxViewModelTest {
             return id ?: "draft-${draftCalls.size}"
         }
         override suspend fun sendDraft(id: String, draft: Draft) { draftCalls += "send:$id" }
+        var uploadFailure: MailFailure? = null
+        override suspend fun sendWithAttachments(draftId: String?, draft: Draft, attachments: List<OutgoingAttachment>) {
+            draftCalls += "upload:$draftId:${attachments.joinToString { it.name }}"
+            uploadFailure?.let { throw MailProviderException(it) }
+        }
         override suspend fun deleteDraft(id: String) { draftCalls += "delete:$id" }
         override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = listOf(MailAttachment("file", "file.pdf", "application/pdf"))
         override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) {

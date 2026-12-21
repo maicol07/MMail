@@ -94,6 +94,11 @@
     <string name="no_attachments">No attachments are available.</string>
     <string name="attachment_unsupported">Cloud attachment. Downloading is not supported.</string>
     <string name="error_attachment_app">No app is installed that can open this file type.</string>
+    <string name="attach_files">Attach files</string>
+    <string name="attachment_remove_file">Remove %1$s</string>
+    <string name="attachments_upload_notice">Attached files upload when you send. They are not saved with the draft.</string>
+    <string name="error_attachment_too_large">The message or an attachment exceeds the size the mail server accepts. Remove or shrink files, then send again.</string>
+    <string name="error_attachment_unreadable">An attachment could not be read. Remove it, select it again, then send.</string>
     <string name="send_message">Send</string>
     <string name="error_authentication">Account sign-in is required. Sign in again to continue.</string>
     <string name="error_network">Unable to reach the mail server. Check your connection and try again.</string>

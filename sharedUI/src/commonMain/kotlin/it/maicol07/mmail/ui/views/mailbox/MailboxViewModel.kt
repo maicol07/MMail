@@ -192,12 +192,22 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val search = mailbox.searchFor(folder, query) ?: return
         mailbox = provider.search(mailbox, folder, search.query, search.next ?: return)
     }
-    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
+    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?, attachments: List<OutgoingAttachment> = emptyList()) {
         val account = state.accountId
-        val draft = account?.let(drafts::get)
+        val content = Draft(recipient, subject, body, replyTo)
         draftGeneration++
-        if (draft == null) provider.send(recipient, subject, body, replyTo)
-        else provider.sendDraft(draft.id, Draft(recipient, subject, body, replyTo))
+        // Files are added to a server draft; keeping it after a failure lets the next attempt continue from it.
+        if (attachments.isNotEmpty() && provider.savesDrafts && account != null && account !in drafts) {
+            val id = provider.saveDraft(null, content)
+            drafts[account] = ServerDraft(id, content)
+            update { copy(draftId = id) }
+        }
+        val draft = account?.let(drafts::get)
+        when {
+            attachments.isNotEmpty() -> provider.sendWithAttachments(draft?.id, content, attachments)
+            draft == null -> provider.send(recipient, subject, body, replyTo)
+            else -> provider.sendDraft(draft.id, content)
+        }
         endComposition(account, CompositionEnd.Sent)
         // Sent Items reloads when shown instead of refreshing every folder after each send.
         mailbox = mailbox.copy(loadedFolders = mailbox.loadedFolders - Folder.Sent, nextPages = mailbox.nextPages - Folder.Sent)

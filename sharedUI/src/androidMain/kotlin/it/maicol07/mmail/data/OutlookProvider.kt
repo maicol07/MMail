@@ -207,6 +207,8 @@ class OutlookProvider(
     override suspend fun saveDraft(id: String?, draft: Draft): String = graph.saveDraft(id, draft)
     override suspend fun draftId(mail: Mail): String = mail.id
     override suspend fun sendDraft(id: String, draft: Draft) = graph.sendDraft(id, draft)
+    override suspend fun sendWithAttachments(draftId: String?, draft: Draft, attachments: List<OutgoingAttachment>) =
+        staged(attachments, GRAPH_ATTACHMENT_LIMIT) { graph.sendDraft(draftId ?: throw MailProviderException(MailFailure.Rejected), draft, it.files) }
     override suspend fun deleteDraft(id: String) = graph.deleteDraft(id)
 
     suspend fun createInboxSubscription(notificationUrl: String, clientState: String): GraphSubscription =

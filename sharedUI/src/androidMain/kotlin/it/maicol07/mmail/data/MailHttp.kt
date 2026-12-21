@@ -44,7 +44,8 @@ internal val mailHttpClient: OkHttpClient = OkHttpClient.Builder().followRedirec
     .retryOnConnectionFailure(false).connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
 
-private val downloadClient = mailHttpClient.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
+/** Attachment transfers may take longer than a normal call; stalled connections still time out. */
+private val transferClient = mailHttpClient.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
 
 /** Reads at most [limit] bytes so untrusted responses are bounded before parsing. */
 internal fun InputStream.readLimited(limit: Int): ByteArray {
@@ -63,7 +64,11 @@ internal object MailHttp {
     suspend fun execute(request: Request, sending: Boolean = false): ByteArray =
         read(request, sending, mailHttpClient) { it.byteStream().readLimited(16 * 1024 * 1024) }
 
-    suspend fun <T> stream(request: Request, consume: (InputStream) -> T): T = read(request, false, downloadClient) { consume(it.byteStream()) }
+    /** Like [execute] for requests carrying attachments. */
+    suspend fun upload(request: Request, sending: Boolean): ByteArray =
+        read(request, sending, transferClient) { it.byteStream().readLimited(16 * 1024 * 1024) }
+
+    suspend fun <T> stream(request: Request, consume: (InputStream) -> T): T = read(request, false, transferClient) { consume(it.byteStream()) }
 
     suspend fun <T> read(request: Request, sending: Boolean, transport: OkHttpClient = mailHttpClient, consume: (ResponseBody) -> T): T {
         var attempts = 0
@@ -76,6 +81,7 @@ internal object MailHttp {
                             val failure = when {
                                 response.code == 403 && cause.reason in setOf("SERVICE_DISABLED", "accessNotConfigured") -> MailFailure.GoogleConfiguration
                                 response.code == 401 -> MailFailure.Authentication
+                                response.code == 413 -> MailFailure.AttachmentTooLarge
                                 response.code == 429 -> MailFailure.Throttled
                                 response.code == 449 -> MailFailure.DevicePolicy
                                 sending && (response.code >= 500 || response.code == 408) -> MailFailure.SendUncertain

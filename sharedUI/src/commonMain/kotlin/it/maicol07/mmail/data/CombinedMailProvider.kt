@@ -73,6 +73,8 @@ class CombinedMailProvider(
     override suspend fun saveDraft(id: String?, draft: Draft): String = current.saveDraft(id, draft)
     override suspend fun draftId(mail: Mail): String = current.draftId(mail)
     override suspend fun sendDraft(id: String, draft: Draft) = current.sendDraft(id, draft)
+    override suspend fun sendWithAttachments(draftId: String?, draft: Draft, attachments: List<OutgoingAttachment>) =
+        current.sendWithAttachments(draftId, draft, attachments)
     override suspend fun deleteDraft(id: String) = current.deleteDraft(id)
     override suspend fun photo(address: String?): ByteArray? = current.photo(address)
     override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = current.loadAttachments(mail)

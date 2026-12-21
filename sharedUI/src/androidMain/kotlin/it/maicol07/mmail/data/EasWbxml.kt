@@ -1,6 +1,7 @@
 package it.maicol07.mmail.data
 
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -10,7 +11,7 @@ import org.kxml2.wap.WbxmlParser
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
 
-internal data class EasElement(val tag: String, val text: String = "", val children: List<EasElement> = emptyList(), val opaque: ByteArray? = null) {
+internal data class EasElement(val tag: String, val text: String = "", val children: List<EasElement> = emptyList(), val opaque: ByteArray? = null, val opaqueFile: File? = null) {
     fun child(tag: String): EasElement? = children.find { it.tag == tag }
     fun value(tag: String): String = child(tag)?.text ?: throw MailProviderException(MailFailure.InvalidResponse)
 }
@@ -32,8 +33,9 @@ internal object EasWbxml {
     )
     private fun table(page: Int): Array<String> = Array(59) { index -> "$page:${tags[page]?.get(index + 5) ?: "Unknown${index + 5}"}" }
 
-    fun encode(root: EasElement): ByteArray {
-        val output = ByteArrayOutputStream()
+    fun encode(root: EasElement): ByteArray = ByteArrayOutputStream().also { encode(root, it) }.toByteArray()
+
+    fun encode(root: EasElement, output: OutputStream) {
         output.write(byteArrayOf(3, 1, 106, 0))
         var currentPage = 0
         fun length(size: Int) {
@@ -50,18 +52,18 @@ internal object EasWbxml {
             val name = node.tag.substringAfter(':')
             val token = tags.getValue(page).entries.single { it.value == name }.key
             if (page != currentPage) { output.write(0); output.write(page); currentPage = page }
-            val content = node.text.isNotEmpty() || node.opaque != null || node.children.isNotEmpty()
+            val content = node.text.isNotEmpty() || node.opaque != null || node.opaqueFile != null || node.children.isNotEmpty()
             output.write(token or if (content) 64 else 0)
             if (node.text.isNotEmpty()) {
                 if ('\u0000' in node.text) throw MailProviderException(MailFailure.InvalidResponse)
                 output.write(3); output.write(node.text.toByteArray(Charsets.UTF_8)); output.write(0)
             }
             node.opaque?.let { output.write(0xc3); length(it.size); output.write(it) }
+            node.opaqueFile?.let { file -> output.write(0xc3); length(Math.toIntExact(file.length())); file.inputStream().use { it.copyTo(output) } }
             node.children.forEach(::write)
             if (content) output.write(1)
         }
         write(root)
-        return output.toByteArray()
     }
 
     fun decode(bytes: ByteArray): EasElement = decodeStream(bytes.inputStream(), null)

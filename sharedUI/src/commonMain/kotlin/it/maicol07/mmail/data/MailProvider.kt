@@ -29,6 +29,12 @@ interface MailProvider {
     suspend fun draftId(mail: Mail): String = throw MailProviderException(MailFailure.Rejected)
     /** Saves [draft] into draft [id] and sends it, which removes it from Drafts. Never retried. */
     suspend fun sendDraft(id: String, draft: Draft): Unit = throw MailProviderException(MailFailure.Rejected)
+    /**
+     * Uploads [attachments] and sends them with [draft]; [draftId] is its server draft when [savesDrafts]. Never retried.
+     * Calling it again after a failure does not attach the same file twice.
+     */
+    suspend fun sendWithAttachments(draftId: String?, draft: Draft, attachments: List<OutgoingAttachment>): Unit =
+        throw MailProviderException(MailFailure.Rejected)
     /** Deletes draft [id] from the server. Never retried. */
     suspend fun deleteDraft(id: String): Unit = throw MailProviderException(MailFailure.Rejected)
     suspend fun loadAttachments(mail: Mail): List<MailAttachment>
@@ -41,6 +47,9 @@ interface MailProvider {
 data class MailAttachment(val id: String, val name: String, val contentType: String, val downloadable: Boolean = true, val size: Long? = null) {
     init { require(size == null || size >= 0) }
 }
+
+/** A local document picked in the composer, read only when sending; a null [size] is unknown. */
+data class OutgoingAttachment(val uri: String, val name: String, val contentType: String, val size: Long?)
 
 /** Composer content; Outlook does not save a [recipient] that is not a valid address yet. */
 data class Draft(val recipient: String, val subject: String, val body: String, val replyTo: String?)
@@ -72,6 +81,6 @@ class ProviderRegistry(val providers: List<AccountMailProvider>) {
     fun provider(kind: ProviderKind): AccountMailProvider? = providers.find { it.kind == kind }
 }
 
-enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp }
+enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp, AttachmentTooLarge, AttachmentUnreadable }
 
 class MailProviderException(val failure: MailFailure, cause: Throwable? = null) : Exception(failure.name, cause)

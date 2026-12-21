@@ -1,8 +1,10 @@
 package it.maicol07.mmail.data
 
 import java.io.File
+import java.io.RandomAccessFile
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
+import java.util.Base64
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -26,11 +28,22 @@ private val mailboxPermits = Semaphore(4)
 
 private val summaryFields = listOf("id", "from", "toRecipients", "subject", "bodyPreview", "receivedDateTime", "isRead", "flag", "hasAttachments", "webLink")
 
+internal const val GRAPH_ATTACHMENT_LIMIT = 150L * 1024 * 1024
+/** Graph accepts smaller files in one request and requires an upload session from this size. */
+private const val UPLOAD_SESSION_MINIMUM = 3L * 1024 * 1024
+/** Each uploaded range must stay below 4 MB. */
+private const val UPLOAD_CHUNK = 3L * 1024 * 1024
+
 internal class GraphClient(
     private val token: suspend () -> String,
     private val baseUrl: HttpUrl = "https://graph.microsoft.com/v1.0/".toHttpUrl(),
 ) {
     private val http = MailHttp
+    /**
+     * Attachments each draft had before the first attempt to send files with it; any other is left over from a failed one.
+     * ponytail: in memory, so files uploaded before the process died count as the draft's own; persist it if that matters.
+     */
+    private val originalAttachments = mutableMapOf<String, Set<String>>()
 
     suspend fun loadMailbox(): MailboxState = coroutineScope {
         val folders = listOf(Folder.Inbox, Folder.Sent, Folder.Archive, Folder.Trash, Folder.Junk)
@@ -274,10 +287,56 @@ internal class GraphClient(
         return saved.optString("id").ifBlank { throw MailProviderException(MailFailure.InvalidResponse) }
     }
 
-    suspend fun sendDraft(id: String, draft: Draft) {
+    suspend fun sendDraft(id: String, draft: Draft, files: List<OutgoingFile> = emptyList()) {
         require(isValidRecipient(draft.recipient) && draft.subject.isNotBlank() && draft.body.isNotBlank())
         request("PATCH", messageUrl(id), draftMessage(draft))
+        if (files.isNotEmpty() || id in originalAttachments) {
+            val existing = loadAttachments(id).map { it.id }
+            val original = originalAttachments.getOrPut(id) { existing.toSet() }
+            existing.filterNot(original::contains).forEach { request("DELETE", attachmentsUrl(id).newBuilder().addPathSegment(it).build()) }
+        }
+        files.forEach { attach(id, it) }
         request("POST", messageUrl(id).newBuilder().addPathSegment("send").build(), sending = true)
+        originalAttachments.remove(id)
+    }
+
+    private fun attachmentsUrl(id: String): HttpUrl = messageUrl(id).newBuilder().addPathSegment("attachments").build()
+
+    private suspend fun attach(id: String, attachment: OutgoingFile) {
+        val size = attachment.file.length()
+        if (size < UPLOAD_SESSION_MINIMUM) {
+            val value = JSONObject().put("@odata.type", "#microsoft.graph.fileAttachment").put("name", attachment.name)
+                .put("contentType", attachment.contentType).put("contentBytes", Base64.getEncoder().encodeToString(attachment.file.readBytes()))
+            mailboxPermits.withPermit { http.upload(authorized("POST", attachmentsUrl(id), value), sending = false) }
+            return
+        }
+        val item = JSONObject().put("attachmentType", "file").put("name", attachment.name).put("contentType", attachment.contentType).put("size", size)
+        val session = request("POST", attachmentsUrl(id).newBuilder().addPathSegment("createUploadSession").build(), JSONObject().put("AttachmentItem", item))
+        val url = link(session.optString("uploadUrl"))
+        if (url.scheme != baseUrl.scheme) throw MailProviderException(MailFailure.InvalidResponse)
+        RandomAccessFile(attachment.file, "r").use { source ->
+            var offset = 0L
+            while (offset < size) {
+                val chunk = ByteArray(minOf(UPLOAD_CHUNK, size - offset).toInt()).also(source::readFully)
+                // The upload URL is preauthenticated and outside Graph: it must never receive the bearer token.
+                val request = Request.Builder().url(url).header("Content-Range", "bytes $offset-${offset + chunk.size - 1}/$size")
+                    .put(chunk.toRequestBody("application/octet-stream".toMediaType())).build()
+                val response = mailboxPermits.withPermit { http.upload(request, sending = false) }.toString(Charsets.UTF_8)
+                offset += chunk.size
+                val next = nextExpectedOffset(response)
+                if (next != null && (offset == size || next != offset)) throw MailProviderException(MailFailure.InvalidResponse)
+            }
+        }
+    }
+
+    /** The last range answers with an empty body; the Outlook upload endpoint may use its own property casing. */
+    private fun nextExpectedOffset(response: String): Long? = try {
+        if (response.isBlank()) null else JSONObject(response).let { value ->
+            value.keys().asSequence().firstOrNull { it.equals("nextExpectedRanges", ignoreCase = true) }
+                ?.let(value::optJSONArray)?.optString(0)?.substringBefore('-')?.toLongOrNull()
+        }
+    } catch (exception: JSONException) {
+        throw MailProviderException(MailFailure.InvalidResponse, exception)
     }
 
     suspend fun deleteDraft(id: String) { request("DELETE", messageUrl(id)) }
@@ -294,9 +353,11 @@ internal class GraphClient(
 
     private fun messageUrl(id: String): HttpUrl = baseUrl.newBuilder().addPathSegments("me/messages").addPathSegment(id).build()
 
-    suspend fun loadAttachments(mail: Mail): List<MailAttachment> {
+    suspend fun loadAttachments(mail: Mail): List<MailAttachment> = loadAttachments(mail.id)
+
+    private suspend fun loadAttachments(messageId: String): List<MailAttachment> {
         val result = mutableListOf<MailAttachment>()
-        var url: HttpUrl? = messageUrl(mail.id).newBuilder().addPathSegment("attachments")
+        var url: HttpUrl? = attachmentsUrl(messageId).newBuilder()
             .addQueryParameter("\$select", "id,name,contentType,size,isInline").build()
         val visited = mutableSetOf<String>()
         try {
