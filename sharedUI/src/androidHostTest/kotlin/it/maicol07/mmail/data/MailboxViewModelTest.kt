@@ -191,7 +191,7 @@ class MailboxViewModelTest {
             val viewModel = MailboxViewModel(AccountsProvider(), testMailboxCache())
             advanceUntilIdle()
             viewModel.mailbox = viewModel.mailbox.copy(loadedFolders = setOf(Folder.Inbox, Folder.Sent), nextPages = mapOf(Folder.Sent to "next"))
-            viewModel.perform { viewModel.send("to@example.com", "Subject", "Body", null) }
+            viewModel.perform { viewModel.send(Draft("to@example.com", "Subject", "Body", null)) }
             advanceUntilIdle()
             assertEquals(setOf(Folder.Inbox), viewModel.mailbox.loadedFolders)
             assertTrue(viewModel.mailbox.nextPages.isEmpty())
@@ -309,13 +309,13 @@ class MailboxViewModelTest {
             assertEquals(listOf("save:null", "save:draft-1"), provider.draftCalls)
             val gate = CompletableDeferred<Unit>()
             viewModel.perform { gate.await() }
-            viewModel.perform { viewModel.send("to@example.com", "Hi", "Body", null) }
+            viewModel.perform { viewModel.send(Draft("to@example.com", "Hi", "Body", null)) }
             // Queued while the send waits; it must not recreate the draft after sending.
             viewModel.autosave(Draft("to@example.com", "Hi", "Body", null))
             gate.complete(Unit)
             advanceUntilIdle()
             assertEquals(listOf("save:null", "save:draft-1", "send:draft-1"), provider.draftCalls)
-            viewModel.performExclusive { viewModel.send("to@example.com", "Next", "Body", null) }
+            viewModel.performExclusive { viewModel.send(Draft("to@example.com", "Next", "Body", null)) }
             advanceUntilIdle()
             assertEquals(3, provider.draftCalls.size)
         } finally { Dispatchers.resetMain() }
@@ -328,15 +328,27 @@ class MailboxViewModelTest {
             val viewModel = MailboxViewModel(provider, testMailboxCache())
             advanceUntilIdle()
             val files = listOf(OutgoingAttachment("content://test/a", "a.txt", "text/plain", 1))
-            viewModel.performExclusive { viewModel.send("to@example.com", "Hi", "Body", null, files) }
+            viewModel.performExclusive { viewModel.send(Draft("to@example.com", "Hi", "Body", null), files) }
             advanceUntilIdle()
             assertEquals(MailFailure.AttachmentTooLarge, viewModel.uiState.value.failure)
             assertEquals(listOf("save:null", "upload:draft-1:a.txt"), provider.draftCalls)
             provider.uploadFailure = null
-            viewModel.performExclusive { viewModel.send("to@example.com", "Hi", "Body", null, files) }
+            viewModel.performExclusive { viewModel.send(Draft("to@example.com", "Hi", "Body", null), files) }
             advanceUntilIdle()
             assertEquals(listOf("save:null", "upload:draft-1:a.txt", "upload:draft-1:a.txt"), provider.draftCalls)
             assertNull(viewModel.uiState.value.draftId)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun forwardsAreSentThroughAServerDraft() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val provider = AccountsProvider()
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            advanceUntilIdle()
+            viewModel.performExclusive { viewModel.send(Draft("to@example.com", "Fwd: Hi", "Body", DraftSource("original", DraftKind.Forward))) }
+            advanceUntilIdle()
+            assertEquals(listOf("save:null", "send:draft-1"), provider.draftCalls)
         } finally { Dispatchers.resetMain() }
     }
 
@@ -346,11 +358,11 @@ class MailboxViewModelTest {
             val gate = CompletableDeferred<Unit>()
             val base = AccountsProvider()
             val provider = object : AccountMailProvider by base {
-                override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = gate.await()
+                override suspend fun send(draft: Draft) = gate.await()
             }
             val viewModel = MailboxViewModel(provider, testMailboxCache())
             advanceUntilIdle()
-            viewModel.performExclusive { viewModel.send("to@example.com", "Hi", "Body", null) }
+            viewModel.performExclusive { viewModel.send(Draft("to@example.com", "Hi", "Body", null)) }
             advanceUntilIdle()
             viewModel.autosave(Draft("to@example.com", "Hi", "Body", null))
             advanceUntilIdle()
@@ -448,7 +460,7 @@ class MailboxViewModelTest {
         override suspend fun setRead(id: String, read: Boolean) = Unit
         override suspend fun setStarred(id: String, starred: Boolean) = Unit
         override suspend fun move(id: String, destination: Folder) = Unit
-        override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = Unit
+        override suspend fun send(draft: Draft) = Unit
         var downloadGate: CompletableDeferred<Unit>? = null
         val draftCalls = mutableListOf<String>()
         override val savesDrafts = true

@@ -350,8 +350,8 @@ class GraphClientTest {
             client.setRead("immutable/id=", true)
             client.setStarred("immutable/id=", true)
             client.move("immutable/id=", Folder.Trash)
-            client.send("recipient@example.com", "Subject", "Body", null)
-            client.send("recipient@example.com", "Re: Subject", "Reply", "immutable/id=")
+            client.send(Draft("recipient@example.com", "Subject", "Body", null))
+            client.send(Draft("recipient@example.com", "Re: Subject", "Reply", DraftSource("immutable/id=", DraftKind.Reply)))
             val read = server.takeRequest()
             assertEquals("PATCH", read.method)
             assertEquals("/v1.0/me/messages/immutable%2Fid=", read.path)
@@ -374,9 +374,9 @@ class GraphClientTest {
             server.enqueue(MockResponse().setBody("{\"id\":\"draft/id=\"}"))
             server.enqueue(MockResponse().setResponseCode(202))
             val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
-            assertEquals("draft/id=", client.saveDraft(null, Draft("partial@", "Re: Subject", "Reply", "immutable/id=")))
-            assertEquals("draft/id=", client.saveDraft("draft/id=", Draft("", "Re: Subject", "Reply", "immutable/id=")))
-            client.sendDraft("draft/id=", Draft("recipient@example.com", "Re: Subject", "Reply", "immutable/id="))
+            assertEquals("draft/id=", client.saveDraft(null, Draft("partial@", "Re: Subject", "Reply", DraftSource("immutable/id=", DraftKind.Reply))))
+            assertEquals("draft/id=", client.saveDraft("draft/id=", Draft("", "Re: Subject", "Reply", DraftSource("immutable/id=", DraftKind.Reply))))
+            client.sendDraft("draft/id=", Draft("recipient@example.com", "Re: Subject", "Reply", DraftSource("immutable/id=", DraftKind.Reply)))
             val created = server.takeRequest()
             assertEquals("/v1.0/me/messages/immutable%2Fid=/createReply", created.path)
             val message = JSONObject(created.body.readUtf8()).getJSONObject("message")
@@ -400,6 +400,26 @@ class GraphClientTest {
     }
 
     @Test
+    fun replyAllAndForwardReplaceTheRecipientsOfAServerDraftBeforeSending() = runBlocking {
+        for ((kind, action) in listOf(DraftKind.ReplyAll to "createReplyAll", DraftKind.Forward to "createForward")) MockWebServer().use { server ->
+            server.start()
+            repeat(2) { server.enqueue(MockResponse().setBody("{\"id\":\"draft\"}")) }
+            server.enqueue(MockResponse().setResponseCode(202))
+            val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
+            client.send(Draft("a@example.com, b@example.com", "Subject", "Body", DraftSource("original", kind), bcc = "hidden@example.com"))
+            assertEquals("/v1.0/me/messages/original/$action", server.takeRequest().path)
+            val message = JSONObject(server.takeRequest().body.readUtf8())
+            fun addresses(field: String) = message.getJSONArray(field).let { list ->
+                (0 until list.length()).map { list.getJSONObject(it).getJSONObject("emailAddress").getString("address") }
+            }
+            assertEquals(listOf("a@example.com", "b@example.com"), addresses("toRecipients"))
+            assertEquals(emptyList(), addresses("ccRecipients"))
+            assertEquals(listOf("hidden@example.com"), addresses("bccRecipients"))
+            assertEquals("/v1.0/me/messages/draft/send", server.takeRequest().path)
+        }
+    }
+
+    @Test
     fun readableTextKeepsLineBreaks() {
         assertEquals("One two\nThree\nFour\n\nFive", readableText("<p>One\n two</p><p>Three<br>Four</p><div><br></div><div>Five</div>"))
     }
@@ -416,7 +436,7 @@ class GraphClientTest {
 
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
             assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> {
-                client.send("recipient@example.com", "Subject", "Body", null)
+                client.send(Draft("recipient@example.com", "Subject", "Body", null))
             }.failure)
             assertEquals(7, server.requestCount)
         }
@@ -444,10 +464,10 @@ class GraphClientTest {
             }
             server.enqueue(MockResponse().setResponseCode(503))
             assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> {
-                client.send("recipient@example.com", "Subject", "Body", null)
+                client.send(Draft("recipient@example.com", "Subject", "Body", null))
             }.failure)
             assertEquals(4, server.requestCount)
-            assertFailsWith<IllegalArgumentException> { client.send("invalid", "Subject", "Body", null) }
+            assertFailsWith<IllegalArgumentException> { client.send(Draft("invalid", "Subject", "Body", null)) }
             assertEquals(4, server.requestCount)
         }
     }

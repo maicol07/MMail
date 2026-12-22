@@ -10,6 +10,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import it.maicol07.mmail.data.CombinedMailProvider
+import it.maicol07.mmail.data.Draft
+import it.maicol07.mmail.data.DraftKind
+import it.maicol07.mmail.data.DraftSource
 import it.maicol07.mmail.data.Folder
 import it.maicol07.mmail.data.MailNotifications
 import it.maicol07.mmail.data.MailProviderException
@@ -93,7 +96,7 @@ class MailActionWorker(context: Context, parameters: WorkerParameters) : Corouti
         val account = provider.accounts.find { it.id == target.accountId } ?: return false
         val state = MailServices.syncAccount(applicationContext, provider, account) ?: return false
         val mail = state.messages.find { it.id == target.messageId } ?: return false
-        provider.send(mail.address, mail.replySubject(), text, mail.id)
+        provider.send(Draft(mail.address, mail.replySubject(), text, DraftSource(mail.id, DraftKind.Reply)))
         return true
     }
 }

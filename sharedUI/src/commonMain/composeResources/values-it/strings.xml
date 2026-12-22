@@ -59,6 +59,15 @@
     <string name="delete_action">Sposta nel cestino</string>
     <string name="restore">Riporta in arrivo</string>
     <string name="reply">Rispondi</string>
+    <string name="reply_all">Rispondi a tutti</string>
+    <string name="forward">Inoltra</string>
+    <string name="cc">Cc</string>
+    <string name="bcc">Ccn</string>
+    <string name="add_copies">Cc/Ccn</string>
+    <string name="forwarded_message">---------- Messaggio inoltrato ----------\nDa: %1$s\nData: %2$s\nOggetto: %3$s\nA: %4$s</string>
+    <string name="forward_in_draft">Gli allegati del messaggio originale sono inclusi.</string>
+    <string name="forward_on_send">Gli allegati del messaggio originale vengono aggiunti all’invio. Se riapri questo messaggio da Bozze, allegali di nuovo.</string>
+    <string name="forward_by_server">Il server aggiunge il messaggio originale e i suoi allegati all’invio.</string>
     <string name="to_recipient">A: %1$s</string>
     <string name="archived">Messaggio archiviato</string>
     <string name="trashed">Messaggio spostato nel cestino</string>
@@ -69,7 +78,7 @@
     <string name="recipient">Destinatario</string>
     <string name="subject">Oggetto</string>
     <string name="body">Scrivi qualcosa…</string>
-    <string name="invalid_recipient">Inserisci un indirizzo email valido</string>
+    <string name="invalid_recipient">Inserisci indirizzi email validi, separati da virgole</string>
     <string name="draft_notice">Il testo resta disponibile finché l’app rimane aperta.</string>
     <string name="draft_resumed">Ripresa la composizione già iniziata</string>
     <string name="drafts">Bozze</string>

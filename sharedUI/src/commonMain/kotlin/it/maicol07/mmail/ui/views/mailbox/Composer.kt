@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,8 +23,10 @@ import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.Clo
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.DeleteW500Rounded
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.DescriptionW500Rounded
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.SendW500Rounded
+import it.maicol07.mmail.data.Draft
+import it.maicol07.mmail.data.DraftKind
 import it.maicol07.mmail.data.OutgoingAttachment
-import it.maicol07.mmail.data.isValidRecipient
+import it.maicol07.mmail.data.areValidRecipients
 import it.maicol07.mmail.rememberAttachmentPicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.ErrorCard
@@ -34,20 +37,20 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun Composer(
-    recipient: String, subject: String, body: String,
-    from: String, replying: Boolean,
-    onRecipient: (String) -> Unit, onSubject: (String) -> Unit, onBody: (String) -> Unit,
+    draft: Draft, onDraft: (Draft) -> Unit,
+    from: String,
     attachments: List<OutgoingAttachment>, onAttach: (List<OutgoingAttachment>) -> Unit, onRemoveAttachment: (OutgoingAttachment) -> Unit,
     onClose: () -> Unit, onSend: () -> Unit,
     error: String?,
     onDismissError: () -> Unit,
     enabled: Boolean,
     draftNotice: String,
-    /** Shown when editing would drop formatting the server draft has. */
-    formattingNotice: String?,
+    /** What happens to content the editor does not show, such as formatting or forwarded attachments. */
+    contentNotice: String?,
     onDiscard: () -> Unit,
 ) {
     val pickAttachments = rememberAttachmentPicker(onAttach)
+    var showCopies by rememberSaveable { mutableStateOf(draft.cc.isNotBlank() || draft.bcc.isNotBlank()) }
     var confirmingDiscard by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -58,13 +61,18 @@ fun Composer(
                 ) {
                     MailAction(Icons.CloseW500Rounded, stringResource(Res.string.close), onClose)
                     Text(
-                        stringResource(if (replying) Res.string.reply else Res.string.new_message),
+                        stringResource(when (draft.source?.kind) {
+                            null -> Res.string.new_message
+                            DraftKind.Reply -> Res.string.reply
+                            DraftKind.ReplyAll -> Res.string.reply_all
+                            DraftKind.Forward -> Res.string.forward
+                        }),
                         style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
                     )
                     if (enabled) MailAction(Icons.DeleteW500Rounded, stringResource(Res.string.discard_draft), { confirmingDiscard = true })
                     Button(
                         shapes = ButtonDefaults.shapes(),
-                        onClick = onSend, enabled = enabled && isValidRecipient(recipient) && subject.isNotBlank() && body.isNotBlank(),
+                        onClick = onSend, enabled = enabled && draft.isSendable,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Icon(Icons.SendW500Rounded, null, Modifier.size(ButtonDefaults.IconSize))
@@ -93,18 +101,25 @@ fun Composer(
                                 }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            TextField(
-                                value = recipient, onValueChange = onRecipient, label = { Text(stringResource(Res.string.recipient)) },
-                                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = enabled, colors = fieldColors,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                isError = recipient.isNotBlank() && !isValidRecipient(recipient),
-                                supportingText = if (recipient.isNotBlank() && !isValidRecipient(recipient)) {
-                                    { Text(stringResource(Res.string.invalid_recipient)) }
-                                } else null,
+                            RecipientField(
+                                draft.recipient, { onDraft(draft.copy(recipient = it)) }, stringResource(Res.string.recipient), enabled, fieldColors,
+                                trailingIcon = if (showCopies) null else {
+                                    {
+                                        TextButton({ showCopies = true }, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                            Text(stringResource(Res.string.add_copies))
+                                        }
+                                    }
+                                },
                             )
+                            if (showCopies) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                RecipientField(draft.cc, { onDraft(draft.copy(cc = it)) }, stringResource(Res.string.cc), enabled, fieldColors)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                RecipientField(draft.bcc, { onDraft(draft.copy(bcc = it)) }, stringResource(Res.string.bcc), enabled, fieldColors)
+                            }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             TextField(
-                                value = subject, onValueChange = onSubject, label = { Text(stringResource(Res.string.subject)) },
+                                value = draft.subject, onValueChange = { onDraft(draft.copy(subject = it)) }, label = { Text(stringResource(Res.string.subject)) },
                                 modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = enabled, colors = fieldColors,
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -119,7 +134,7 @@ fun Composer(
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             TextField(
-                                value = body, onValueChange = onBody, placeholder = { Text(stringResource(Res.string.body)) },
+                                value = draft.body, onValueChange = { onDraft(draft.copy(body = it)) }, placeholder = { Text(stringResource(Res.string.body)) },
                                 modifier = Modifier.fillMaxWidth(), minLines = 10, enabled = enabled, colors = fieldColors,
                             )
                         }
@@ -128,7 +143,7 @@ fun Composer(
                     Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(draftNotice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (attachments.isNotEmpty()) Text(stringResource(Res.string.attachments_upload_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        formattingNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        contentNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Text(stringResource(Res.string.send_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         error?.let { ErrorCard(it, onDismissError, Modifier.padding(top = 8.dp)) }
                     }
@@ -144,6 +159,20 @@ fun Composer(
             dismissButton = { TextButton({ confirmingDiscard = false }) { Text(stringResource(Res.string.cancel)) } },
         )
     }
+}
+
+@Composable
+private fun RecipientField(
+    value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean, colors: TextFieldColors,
+    trailingIcon: (@Composable () -> Unit)? = null,
+) {
+    val invalid = value.isNotBlank() && !areValidRecipients(value)
+    TextField(
+        value = value, onValueChange = onValueChange, label = { Text(label) }, trailingIcon = trailingIcon,
+        modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = enabled, colors = colors,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), isError = invalid,
+        supportingText = if (invalid) { { Text(stringResource(Res.string.invalid_recipient)) } } else null,
+    )
 }
 
 @Composable

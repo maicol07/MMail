@@ -182,11 +182,14 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
     override suspend fun setRead(id: String, read: Boolean) = gmail { setRead(id, read) }
     override suspend fun setStarred(id: String, starred: Boolean) = gmail { setStarred(id, starred) }
     override suspend fun move(id: String, destination: Folder) = gmail { move(id, destination) }
-    override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = gmail { send(recipient, subject, body, replyTo) }
+    override suspend fun send(draft: Draft) =
+        if (draft.source?.kind == DraftKind.Forward) sendDraft(saveDraft(null, draft), draft) else gmail { send(draft) }
+    override val forwardedContent = ForwardedContent.OnSend
     override val savesDrafts = true
     override suspend fun saveDraft(id: String?, draft: Draft): String = gmail { saveDraft(id, draft) }
     override suspend fun draftId(mail: Mail): String = gmail { draftId(mail) }
-    override suspend fun sendDraft(id: String, draft: Draft) = gmail { sendDraft(id, draft) }
+    override suspend fun sendDraft(id: String, draft: Draft) =
+        if (draft.source?.kind == DraftKind.Forward) sendWithAttachments(id, draft, emptyList()) else gmail { sendDraft(id, draft) }
     override suspend fun sendWithAttachments(draftId: String?, draft: Draft, attachments: List<OutgoingAttachment>) =
         staged(attachments, GMAIL_MESSAGE_LIMIT) { files -> gmail { sendDraft(draftId ?: throw MailProviderException(MailFailure.Rejected), draft, files) } }
     override suspend fun deleteDraft(id: String) = gmail { deleteDraft(id) }

@@ -78,6 +78,27 @@ class OutgoingAttachmentsTest {
         }
     }
 
+    @Test fun gmailForwardsTheOriginalAttachmentsAfterTheAddedOnes() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/v1/users/me/"))
+            val original = "original".toByteArray()
+            val metadata = """{"id":"m1","threadId":"t1","payload":{"partId":"","mimeType":"multipart/mixed","headers":[{"name":"Message-ID","value":"<m1@example.com>"}],"parts":[
+                {"partId":"1","filename":"original.txt","mimeType":"text/plain","body":{"attachmentId":"a1","size":${original.size}}}]}}"""
+            repeat(3) { server.enqueue(MockResponse().setBody(metadata)) }
+            server.enqueue(MockResponse().setBody("""{"size":${original.size},"data":"${java.util.Base64.getUrlEncoder().encodeToString(original)}"}"""))
+            server.enqueue(MockResponse().setBody("""{"id":"sent-1"}"""))
+            client.sendDraft("draft-1", draft.copy(source = DraftSource("m1", DraftKind.Forward), bcc = "hidden@example.com"), staged(Triple("added.txt", "text/plain", text)))
+            repeat(4) { server.takeRequest() }
+            val request = server.takeRequest()
+            val body = MimeMultipart(javax.mail.util.ByteArrayDataSource(request.body.readByteArray(), request.getHeader("Content-Type")))
+            val mime = (body.getBodyPart(1) as MimeBodyPart).rawInputStream.readBytes()
+            assertMime(mime, "added.txt" to text, "original.txt" to original)
+            assertTrue("Bcc: hidden@example.com" in String(mime))
+            assertTrue("In-Reply-To: <m1@example.com>" in String(mime))
+        }
+    }
+
     @Test fun gmailRejectsAnEncodedMessageAboveItsLimitWithoutUploading() = runBlocking {
         MockWebServer().use { server ->
             server.start()

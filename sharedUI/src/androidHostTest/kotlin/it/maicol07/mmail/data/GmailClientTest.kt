@@ -255,7 +255,7 @@ class GmailClientTest {
             assertEquals("TRASH", mutation.getJSONArray("addLabelIds").getString(0))
             assertEquals(listOf("INBOX", "SPAM"), mutation.getJSONArray("removeLabelIds").let { listOf(it.getString(0), it.getString(1)) })
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
-            assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> { client.send("to@example.com", "Subject", "Body", null) }.failure)
+            assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> { client.send(Draft("to@example.com", "Subject", "Body", null)) }.failure)
             val sent = JSONObject(server.takeRequest().body.readUtf8())
             val mime = Base64.getUrlDecoder().decode(sent.getString("raw")).toString(Charsets.UTF_8)
             assertTrue("To: to@example.com" in mime)
@@ -265,7 +265,7 @@ class GmailClientTest {
 
     @Test fun rejectsHeaderInjectionBeforeSending() = runBlocking {
         assertEquals(MailFailure.Rejected, assertFailsWith<MailProviderException> {
-            GmailClient({ "token" }, { "me@example.com" }).send("to@example.com", "Subject\r\nBcc: secret@example.com", "Body", null)
+            GmailClient({ "token" }, { "me@example.com" }).send(Draft("to@example.com", "Subject\r\nBcc: secret@example.com", "Body", null))
         }.failure)
     }
 
@@ -321,7 +321,7 @@ class GmailClientTest {
             server.start()
             val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/"))
             server.enqueue(MockResponse().setBody("{}"))
-            assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> { client.send("to@example.com", "Subject", "Body", null) }.failure)
+            assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> { client.send(Draft("to@example.com", "Subject", "Body", null)) }.failure)
             assertEquals(1, server.requestCount)
         }
     }

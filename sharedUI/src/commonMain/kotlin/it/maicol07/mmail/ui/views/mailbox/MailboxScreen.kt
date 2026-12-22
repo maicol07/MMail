@@ -29,10 +29,12 @@ import it.maicol07.mmail.ui.components.ErrorCard
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.expressiveFadeThrough
 import it.maicol07.mmail.ui.components.expressiveSharedAxisX
+import it.maicol07.mmail.ui.components.receivedLabel
 import it.maicol07.mmail.ui.views.onboarding.OnboardingScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 // Inside the scrollable rail a quick tap starts the ripple on release; collapsing at once hides it.
@@ -41,6 +43,13 @@ private val RailRippleDelay = 80.milliseconds
 private val attachmentsSaver = listSaver<List<OutgoingAttachment>, String>(
     save = { files -> files.flatMap { listOf(it.uri, it.name, it.contentType, it.size?.toString().orEmpty()) } },
     restore = { values -> values.chunked(4).map { (uri, name, type, size) -> OutgoingAttachment(uri, name, type, size.toLongOrNull()) } },
+)
+
+private val draftSaver = listSaver<Draft, String>(
+    save = { listOf(it.recipient, it.subject, it.body, it.cc, it.bcc) + it.source?.let { source -> listOf(source.id, source.kind.name) }.orEmpty() },
+    restore = { values ->
+        Draft(values[0], values[1], values[2], values.getOrNull(5)?.let { DraftSource(it, DraftKind.valueOf(values[6])) }, values[3], values[4])
+    },
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -63,11 +72,8 @@ fun MailboxScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var contentOptionsOpen by rememberSaveable(selectedId) { mutableStateOf(false) }
-    var replyTo by rememberSaveable { mutableStateOf<String?>(null) }
     var composing by rememberSaveable { mutableStateOf(false) }
-    var recipient by rememberSaveable { mutableStateOf("") }
-    var subject by rememberSaveable { mutableStateOf("") }
-    var body by rememberSaveable { mutableStateOf("") }
+    var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf(Draft()) }
     var attachments by rememberSaveable(stateSaver = attachmentsSaver) { mutableStateOf(emptyList()) }
     // Survives process death so autosaves keep updating the same server draft.
     var draftId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -90,7 +96,7 @@ fun MailboxScreen(
     val saveAttachment: (Mail, MailAttachment) -> Unit = { mail, file ->
         perform { viewModel.prepareAttachmentSave(mail, file); savePicker(file) }
     }
-    val written = recipient.isNotBlank() || subject.isNotBlank() || body.isNotBlank()
+    val written = !draft.isBlank
     val composed = written || attachments.isNotEmpty()
     LaunchedEffect(state.draftId) { state.draftId?.let { draftId = it } }
     val ended = state.endedComposition?.takeIf { it.accountId == state.accountId }
@@ -102,18 +108,15 @@ fun MailboxScreen(
     }
     val clearComposer: () -> Unit = {
         composing = false
-        recipient = ""
-        subject = ""
-        body = ""
+        draft = Draft()
         attachments = emptyList()
-        replyTo = null
         draftId = null
         htmlDraft = false
     }
-    LaunchedEffect(composing, recipient, subject, body) {
+    LaunchedEffect(composing, draft) {
         if (!composing || !written) return@LaunchedEffect
         delay(2_000)
-        viewModel.autosave(Draft(recipient, subject, body, replyTo))
+        viewModel.autosave(draft)
     }
     LaunchedEffect(folder, busy) {
         if (!busy && failure == null && folder != Folder.Starred && folder !in mailbox.loadedFolders && mailbox.folders.any { it.folder == folder }) {
@@ -238,11 +241,38 @@ fun MailboxScreen(
         val reply: (Mail) -> Unit = { mail ->
             if (!composed) {
                 startDraft()
-                recipient = mail.address
-                subject = mail.replySubject()
-                replyTo = mail.id
+                draft = Draft(mail.address, mail.replySubject(), source = DraftSource(mail.id, DraftKind.Reply))
             } else scope.launch { snackbar.showSnackbar(draftResumed) }
             composing = true
+        }
+        // Copies are not cached and the cached body may be a preview, so the message is loaded again first.
+        val composeFrom: (Mail, suspend (Mail) -> Draft) -> Unit = { mail, content ->
+            if (composed) {
+                scope.launch { snackbar.showSnackbar(draftResumed) }
+                composing = true
+            } else perform {
+                val prepared = content(viewModel.openMessage(mail))
+                // The composer may have been opened meanwhile.
+                if (!composing) {
+                    startDraft()
+                    draft = prepared
+                    composing = true
+                }
+            }
+        }
+        val replyAll: (Mail) -> Unit = { mail ->
+            composeFrom(mail) { full ->
+                val (to, copies) = full.replyAllRecipients(account)
+                Draft(to, full.replySubject(), source = DraftSource(full.id, DraftKind.ReplyAll), cc = copies)
+            }
+        }
+        val forward: (Mail) -> Unit = { mail ->
+            composeFrom(mail) { full ->
+                val quote = if (provider.forwardedContent == ForwardedContent.ByServer) "" else "\n\n" + getString(
+                    Res.string.forwarded_message, "${full.sender} <${full.address}>", receivedLabel(full.receivedAt), full.subject, full.recipient,
+                ) + "\n\n" + full.body
+                Draft(subject = full.forwardSubject(), body = quote, source = DraftSource(full.id, DraftKind.Forward))
+            }
         }
         val addAccount: () -> Unit = {
             accountSwitcherOpen = false
@@ -396,12 +426,9 @@ fun MailboxScreen(
                                                     scope.launch { snackbar.showSnackbar(draftResumed) }
                                                     composing = true
                                                 } else perform {
-                                                    val draft = viewModel.resumeDraft(mail)
-                                                    recipient = draft.recipient
-                                                    subject = draft.subject
-                                                    body = draft.body
-                                                    replyTo = null
-                                                    htmlDraft = draft.htmlBody != null
+                                                    val resumed = viewModel.resumeDraft(mail)
+                                                    draft = resumed.toDraft()
+                                                    htmlDraft = resumed.htmlBody != null
                                                     composing = true
                                                 }
                                             } else perform {
@@ -455,7 +482,7 @@ fun MailboxScreen(
                                                 contentOptionsOpen = contentOptionsOpen,
                                                 onContentOptionsOpenChange = { contentOptionsOpen = it },
                                                 onMove = { destination -> moveMail(mail, destination) },
-                                                onReply = { reply(mail) },
+                                                onReply = { reply(mail) }, onReplyAll = { replyAll(mail) }, onForward = { forward(mail) },
                                                 toolbarAlignment = if (twoPanes) Alignment.BottomStart else Alignment.BottomCenter,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
@@ -503,7 +530,7 @@ fun MailboxScreen(
                 onDismiss = viewModel::dismissAttachments)
         }
         if (composing && ended == null) Composer(
-            recipient, subject, body, from = account, replying = replyTo != null,
+            draft, onDraft = { draft = it }, from = account,
             error = failure?.let { stringResource(it.title) }, onDismissError = viewModel::dismissFailure,
             enabled = !busy,
             draftNotice = stringResource(when (state.draftStatus.takeIf { provider.savesDrafts }) {
@@ -512,9 +539,16 @@ fun MailboxScreen(
                 DraftStatus.Saved -> Res.string.draft_saved
                 DraftStatus.Failed -> Res.string.draft_failed
             }),
-            formattingNotice = if (htmlDraft) stringResource(Res.string.draft_formatting) else null,
+            contentNotice = when {
+                draft.source?.kind == DraftKind.Forward -> stringResource(when (provider.forwardedContent) {
+                    ForwardedContent.InDraft -> Res.string.forward_in_draft
+                    ForwardedContent.OnSend -> Res.string.forward_on_send
+                    ForwardedContent.ByServer -> Res.string.forward_by_server
+                })
+                htmlDraft -> stringResource(Res.string.draft_formatting)
+                else -> null
+            },
             onDiscard = { viewModel.performExclusive { viewModel.discardDraft() } },
-            onRecipient = { recipient = it }, onSubject = { subject = it }, onBody = { body = it },
             attachments = attachments,
             onAttach = { picked -> attachments = (attachments + picked).distinctBy { it.uri } },
             onRemoveAttachment = { attachments = attachments - it },
@@ -523,12 +557,12 @@ fun MailboxScreen(
                     composing = false
                     // Save immediately instead of waiting for the debounce, then reload Drafts when shown.
                     if (written && provider.savesDrafts) {
-                        viewModel.autosave(Draft(recipient, subject, body, replyTo))
+                        viewModel.autosave(draft)
                         perform { viewModel.forgetDrafts() }
                     }
                 }
             },
-            onSend = { viewModel.performExclusive { viewModel.send(recipient, subject, body, replyTo, attachments) } },
+            onSend = { viewModel.performExclusive { viewModel.send(draft, attachments) } },
         )
     }
 }

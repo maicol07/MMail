@@ -59,6 +59,15 @@
     <string name="delete_action">Move to trash</string>
     <string name="restore">Move to inbox</string>
     <string name="reply">Reply</string>
+    <string name="reply_all">Reply all</string>
+    <string name="forward">Forward</string>
+    <string name="cc">Cc</string>
+    <string name="bcc">Bcc</string>
+    <string name="add_copies">Cc/Bcc</string>
+    <string name="forwarded_message">---------- Forwarded message ----------\nFrom: %1$s\nDate: %2$s\nSubject: %3$s\nTo: %4$s</string>
+    <string name="forward_in_draft">Attachments of the original message are included.</string>
+    <string name="forward_on_send">Attachments of the original message are added when you send. If you reopen this message from Drafts, attach them again.</string>
+    <string name="forward_by_server">The server adds the original message and its attachments when you send.</string>
     <string name="to_recipient">To: %1$s</string>
     <string name="archived">Message archived</string>
     <string name="trashed">Message moved to trash</string>
@@ -69,7 +78,7 @@
     <string name="recipient">Recipient</string>
     <string name="subject">Subject</string>
     <string name="body">Write something…</string>
-    <string name="invalid_recipient">Enter a valid email address</string>
+    <string name="invalid_recipient">Enter valid email addresses, separated by commas</string>
     <string name="draft_notice">Your text stays available while the app is open.</string>
     <string name="draft_resumed">Resumed your existing draft</string>
     <string name="drafts">Drafts</string>

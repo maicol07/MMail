@@ -187,8 +187,26 @@ class EasClientTest {
             assertEquals(MailFailure.DevicePolicy, assertFailsWith<MailProviderException> { client.loadFolders() }.failure)
             server.takeRequest()
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
-            assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> { client.send("to@example.com", "Subject", "Body", null) }.failure)
+            assertEquals(MailFailure.SendUncertain, assertFailsWith<MailProviderException> { client.send(Draft("to@example.com", "Subject", "Body", null)) }.failure)
             assertEquals(2, server.requestCount)
+        }
+    }
+    @Test fun repliesAndForwardsReferenceTheOriginalAndKeepBccInTheMime() = runBlocking {
+        val id = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("folder".toByteArray()) + ":server-id"
+        for ((kind, command) in listOf(DraftKind.ReplyAll to "SmartReply", DraftKind.Forward to "SmartForward")) MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse())
+            EasClient(credentials, "device", server.url("/eas"))
+                .send(Draft("to@example.com", "Subject", "Body", DraftSource(id, kind), cc = "copy@example.com", bcc = "hidden@example.com"))
+            val request = server.takeRequest()
+            assertEquals(command, request.requestUrl!!.queryParameter("Cmd"))
+            val bytes = request.body.readByteArray()
+            val root = EasWbxml.decode(bytes)
+            assertEquals("21:$command", root.tag)
+            assertEquals("folder" to "server-id", root.child("21:Source")!!.let { it.value("21:FolderId") to it.value("21:ItemId") })
+            val mime = String(bytes)
+            assertTrue("Cc: copy@example.com" in mime)
+            assertTrue("Bcc: hidden@example.com" in mime)
         }
     }
     @Test fun rejectsInsecureOrCredentialBearingEndpoints() {

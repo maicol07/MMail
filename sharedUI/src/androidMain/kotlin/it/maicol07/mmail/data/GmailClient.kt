@@ -219,10 +219,10 @@ internal class GmailClient(
     private suspend fun modify(id: String, add: List<String>, remove: List<String>) {
         request("POST", listOf("messages", id, "modify"), body = JSONObject().put("addLabelIds", JSONArray(add)).put("removeLabelIds", JSONArray(remove)))
     }
-    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = json {
-        val original = replyTo?.let { request("GET", listOf("messages", it), mapOf("format" to "metadata")) }
+    suspend fun send(draft: Draft) = json {
+        val original = draft.source?.let { request("GET", listOf("messages", it.id), mapOf("format" to "metadata")) }
         val messageId = original?.getJSONObject("payload")?.let { header(it, "Message-ID") }?.takeIf { it.isNotBlank() }
-        val mime = outgoingMime(address(), recipient, subject, body, messageId)
+        val mime = outgoingMime(address(), draft, messageId)
         val value = JSONObject().put("raw", Base64.getUrlEncoder().withoutPadding().encodeToString(mime))
         original?.let { value.put("threadId", it.getString("threadId")) }
         sendRequest(listOf("messages", "send"), value)
@@ -237,11 +237,11 @@ internal class GmailClient(
     /** Sends draft [id] with the content of [draft]; Gmail removes it from Drafts. */
     suspend fun sendDraft(id: String, draft: Draft) = sendRequest(listOf("drafts", "send"), draftResource(id, draft))
 
-    /** Sends draft [id] with [draft] and its attachments through a streamed media upload. */
+    /** Sends draft [id] with [draft], its attachments and those of a forwarded message through a streamed media upload. */
     suspend fun sendDraft(id: String, draft: Draft, staged: StagedAttachments) = json {
         val (threadId, reference) = draftThread(id, draft)
         val mime = File(staged.directory, "message.eml")
-        outgoingMime(address(), draft, reference.ifBlank { null }, staged.files, mime)
+        outgoingMime(address(), draft, reference.ifBlank { null }, staged.files + forwardedFiles(draft, staged.directory), mime)
         if (mime.length() > GMAIL_MESSAGE_LIMIT) throw MailProviderException(MailFailure.AttachmentTooLarge)
         val metadata = JSONObject().put("id", id)
         if (threadId.isNotBlank()) metadata.put("message", JSONObject().put("threadId", threadId))
@@ -255,6 +255,19 @@ internal class GmailClient(
             decodeObject(requests.withPermit {
                 http.upload(Request.Builder().url(url).header("Authorization", "Bearer $bearer").post(body).build(), sending = true)
             })
+        }
+    }
+
+    /** Gmail has no forward operation, so the original attachments are downloaded into [directory] and sent again. */
+    private suspend fun forwardedFiles(draft: Draft, directory: File): List<OutgoingFile> {
+        val source = draft.source?.takeIf { it.kind == DraftKind.Forward } ?: return emptyList()
+        val original = Mail(source.id, sender = "", address = "", subject = "", body = "")
+        val attachments = loadAttachments(original)
+        if (attachments.sumOf { it.size ?: 0 } > GMAIL_MESSAGE_LIMIT) throw MailProviderException(MailFailure.AttachmentTooLarge)
+        return attachments.mapIndexed { index, attachment ->
+            val file = File(directory, "forwarded-$index")
+            downloadAttachment(original, attachment, file)
+            OutgoingFile(attachment.name, attachment.contentType, file)
         }
     }
 
@@ -286,10 +299,10 @@ internal class GmailClient(
         null
     }
 
-    /** Keeps a reply's thread and Message-ID reference from the original message, or an existing draft's from the stored draft. */
+    /** Keeps a reply's or forward's thread and Message-ID reference from the original message, or an existing draft's from the stored draft. */
     private suspend fun draftThread(id: String?, draft: Draft): Pair<String, String> = json {
         when {
-            draft.replyTo != null -> request("GET", listOf("messages", draft.replyTo), mapOf("format" to "metadata"))
+            draft.source != null -> request("GET", listOf("messages", draft.source.id), mapOf("format" to "metadata"))
                 .let { it.getString("threadId") to header(it.getJSONObject("payload"), "Message-ID") }
             id != null -> request("GET", listOf("drafts", id), mapOf("format" to "metadata")).getJSONObject("message")
                 .let { it.optString("threadId") to header(it.getJSONObject("payload"), "In-Reply-To") }
@@ -299,7 +312,7 @@ internal class GmailClient(
 
     private suspend fun draftResource(id: String?, draft: Draft): JSONObject = json {
         val (threadId, reference) = draftThread(id, draft)
-        val mime = draftMime(address(), draft.recipient, draft.subject, draft.body, reference.ifBlank { null })
+        val mime = draftMime(address(), draft, reference.ifBlank { null })
         val message = JSONObject().put("raw", Base64.getUrlEncoder().withoutPadding().encodeToString(mime))
         if (threadId.isNotBlank()) message.put("threadId", threadId)
         JSONObject().put("message", message).apply { id?.let { put("id", it) } }
@@ -353,7 +366,8 @@ internal class GmailClient(
             folder, "UNREAD" in labels, "STARRED" in labels, attachment, decodedHeader(header(payload, "To")),
             "https://mail.google.com/mail/".toHttpUrl().newBuilder().addQueryParameter("authuser", address())
                 .fragment("all/${value.getString("id")}").build().toString(), html, memberships,
-            receivedAt = value.getString("internalDate").toLong())
+            receivedAt = value.getString("internalDate").toLong(),
+            cc = decodedHeader(header(payload, "Cc")), bcc = decodedHeader(header(payload, "Bcc")))
     }
     suspend fun watchInbox(topicName: String): GmailWatch = json {
         val response = request(

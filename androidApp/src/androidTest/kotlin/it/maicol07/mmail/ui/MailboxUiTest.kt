@@ -137,6 +137,27 @@ class MailboxUiTest(
     }
 
     @Test
+    fun forwardQuotesTheMessageAndSendsBcc() {
+        showApp()
+        val italian = languageTag == "it"
+        compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithContentDescription(if (italian) "Inoltra" else "Forward").performClick()
+        compose.waitUntil { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(if (italian) "Cc/Ccn" else "Cc/Bcc").performClick()
+        val fields = compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        fields[0].performTextInput("to@example.com")
+        fields[2].performTextInput("hidden@example.com")
+        compose.onNode(hasText(if (italian) "Invia" else "Send") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil { provider.sends == 1 }
+        compose.runOnIdle {
+            val sent = provider.sent!!
+            assertEquals(DraftSource(provider.message.id, DraftKind.Forward), sent.source)
+            assertEquals("to@example.com" to "hidden@example.com", sent.recipient to sent.bcc)
+            assertEquals(true, provider.fullBody in sent.body)
+        }
+    }
+
+    @Test
     fun composerClosesWhenTheScreenIsRecreatedWhileSending() {
         val gate = CompletableDeferred<Unit>()
         provider.sendGate = gate
@@ -366,9 +387,11 @@ internal class TestMailProvider : MailProvider {
     override suspend fun setStarred(id: String, starred: Boolean) { changes += "starred=$starred"; mailbox = mailbox.toggleStar(id) }
     override suspend fun move(id: String, destination: Folder) { mailbox = mailbox.move(id, destination) }
     var sends = 0
+    var sent: Draft? = null
     var sendGate: CompletableDeferred<Unit>? = null
-    override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
+    override suspend fun send(draft: Draft) {
         sends++
+        sent = draft
         sendGate?.await()
     }
     override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = listOf(MailAttachment("file", "file.pdf", "application/pdf", size = 2048))

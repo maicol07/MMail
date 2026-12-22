@@ -20,7 +20,8 @@ interface MailProvider {
     suspend fun setRead(id: String, read: Boolean)
     suspend fun setStarred(id: String, starred: Boolean)
     suspend fun move(id: String, destination: Folder)
-    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?)
+    suspend fun send(draft: Draft)
+    val forwardedContent: ForwardedContent get() = ForwardedContent.InDraft
     /** Whether drafts can be saved on the server; otherwise they stay in memory. */
     val savesDrafts: Boolean get() = false
     /** Creates a server draft when [id] is null, otherwise replaces draft [id]; returns the draft ID. Never retried. */
@@ -51,8 +52,28 @@ data class MailAttachment(val id: String, val name: String, val contentType: Str
 /** A local document picked in the composer, read only when sending; a null [size] is unknown. */
 data class OutgoingAttachment(val uri: String, val name: String, val contentType: String, val size: Long?)
 
-/** Composer content; Outlook does not save a [recipient] that is not a valid address yet. */
-data class Draft(val recipient: String, val subject: String, val body: String, val replyTo: String?)
+/** Composer content; recipients are separated by commas. Outlook does not save a list with an incomplete address yet. */
+data class Draft(
+    val recipient: String = "", val subject: String = "", val body: String = "",
+    val source: DraftSource? = null,
+    val cc: String = "", val bcc: String = "",
+) {
+    val isBlank: Boolean get() = listOf(recipient, cc, bcc, subject, body).all { it.isBlank() }
+    /** A forward may have no text of its own. */
+    val isSendable: Boolean get() = areValidRecipients(recipient) && listOf(cc, bcc).all { it.isBlank() || areValidRecipients(it) } &&
+        subject.isNotBlank() && (body.isNotBlank() || source?.kind == DraftKind.Forward)
+}
+
+enum class DraftKind { Reply, ReplyAll, Forward }
+
+/** The message being answered or forwarded. */
+data class DraftSource(val id: String, val kind: DraftKind)
+
+/** The content of a message listed in Drafts, whose source is only known to the server. */
+fun Mail.toDraft(): Draft = Draft(recipient, subject, body, cc = cc, bcc = bcc)
+
+/** Who adds the original attachments to a forward: the server draft, the client while sending, or the server along with the original text. */
+enum class ForwardedContent { InDraft, OnSend, ByServer }
 
 enum class ProviderKind { Outlook, Google, ExchangeActiveSync }
 

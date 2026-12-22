@@ -192,12 +192,12 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val search = mailbox.searchFor(folder, query) ?: return
         mailbox = provider.search(mailbox, folder, search.query, search.next ?: return)
     }
-    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?, attachments: List<OutgoingAttachment> = emptyList()) {
+    suspend fun send(content: Draft, attachments: List<OutgoingAttachment> = emptyList()) {
         val account = state.accountId
-        val content = Draft(recipient, subject, body, replyTo)
         draftGeneration++
-        // Files are added to a server draft; keeping it after a failure lets the next attempt continue from it.
-        if (attachments.isNotEmpty() && provider.savesDrafts && account != null && account !in drafts) {
+        // Files and the original's recipients or attachments go through a server draft; keeping it after a failure lets the next attempt continue from it.
+        val needsDraft = attachments.isNotEmpty() || content.source?.kind in setOf(DraftKind.ReplyAll, DraftKind.Forward)
+        if (needsDraft && provider.savesDrafts && account != null && account !in drafts) {
             val id = provider.saveDraft(null, content)
             drafts[account] = ServerDraft(id, content)
             update { copy(draftId = id) }
@@ -205,7 +205,7 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val draft = account?.let(drafts::get)
         when {
             attachments.isNotEmpty() -> provider.sendWithAttachments(draft?.id, content, attachments)
-            draft == null -> provider.send(recipient, subject, body, replyTo)
+            draft == null -> provider.send(content)
             else -> provider.sendDraft(draft.id, content)
         }
         endComposition(account, CompositionEnd.Sent)
@@ -253,7 +253,7 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val account = state.accountId ?: throw MailProviderException(MailFailure.Authentication)
         val full = provider.loadMessage(mail)
         val id = provider.draftId(full)
-        drafts[account] = ServerDraft(id, Draft(full.recipient, full.subject, full.body, null))
+        drafts[account] = ServerDraft(id, full.toDraft())
         draftGeneration++
         update { copy(draftStatus = DraftStatus.Saved, draftId = id) }
         return full

@@ -49,6 +49,9 @@ data class Mail(
     val receivedAt: Long? = null,
     /** A server search hit that the provider can open but not modify; never persisted. */
     val readOnly: Boolean = false,
+    /** Known only after opening the message and never persisted; reload it before relying on the copies. */
+    val cc: String = "",
+    val bcc: String = "",
 )
 
 /** Server-side search results merged into the mailbox for [folder] and the trimmed [query]; [next] continues paging. */
@@ -129,5 +132,37 @@ data class MailboxState(
 }
 
 fun Mail.replySubject(): String = if (subject.startsWith("Re:", ignoreCase = true)) subject else "Re: $subject"
+fun Mail.forwardSubject(): String = if (listOf("Fwd:", "Fw:").any { subject.startsWith(it, ignoreCase = true) }) subject else "Fwd: $subject"
+
+/**
+ * To and Cc of a reply to everyone, without duplicates or the [own] address.
+ * ponytail: aliases of the account are not known, so they stay; filter them too if a provider exposes them.
+ */
+fun Mail.replyAllRecipients(own: String): Pair<String, String> {
+    val seen = mutableSetOf(own.trim().lowercase())
+    fun remaining(values: List<String>): String = values.filter { it.isNotBlank() && seen.add(it.lowercase()) }.joinToString(", ")
+    val to = remaining(listOf(address.trim()) + recipientAddresses(recipient))
+    val copies = remaining(recipientAddresses(cc))
+    return to.ifEmpty { address } to copies
+}
+
+/** The bare addresses of a list separated by commas or semicolons, whose entries may be `Name <address>`. */
+fun recipientAddresses(value: String): List<String> {
+    val entries = mutableListOf(StringBuilder())
+    var quoted = false
+    var escaped = false
+    for (character in value) {
+        if (!quoted && (character == ',' || character == ';')) { entries.add(StringBuilder()); continue }
+        if (character == '"' && !escaped) quoted = !quoted
+        escaped = quoted && character == '\\' && !escaped
+        entries.last().append(character)
+    }
+    return entries.map { entry ->
+        val text = entry.trim().toString()
+        if (text.endsWith('>') && '<' in text) text.substringAfterLast('<').dropLast(1).trim() else text
+    }.filter { it.isNotEmpty() }
+}
+
+fun areValidRecipients(value: String): Boolean = recipientAddresses(value).let { it.isNotEmpty() && it.all(::isValidRecipient) }
 
 fun isValidRecipient(value: String): Boolean = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(value.trim())

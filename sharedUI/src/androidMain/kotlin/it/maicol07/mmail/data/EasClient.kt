@@ -240,19 +240,24 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         if (result.value("5:Status") != "3") throw MailProviderException(MailFailure.Rejected)
         locations[id] = target to result.value("5:DstMsgId")
     }
-    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) =
-        sendMime(replyTo, EasElement("21:Mime", opaque = outgoingMime(credentials.address, recipient, subject, body, null)), null)
+    suspend fun send(draft: Draft) =
+        sendMime(draft.source, EasElement("21:Mime", opaque = outgoingMime(credentials.address, draft, null)), null)
 
     suspend fun send(draft: Draft, staged: StagedAttachments) {
         val mime = File(staged.directory, "message.eml")
         outgoingMime(credentials.address, draft, null, staged.files, mime)
         if (mime.length() > Int.MAX_VALUE) throw MailProviderException(MailFailure.AttachmentTooLarge)
-        sendMime(draft.replyTo, EasElement("21:Mime", opaqueFile = mime), File(staged.directory, "request.wbxml"))
+        sendMime(draft.source, EasElement("21:Mime", opaqueFile = mime), File(staged.directory, "request.wbxml"))
     }
 
-    private suspend fun sendMime(replyTo: String?, mime: EasElement, spool: File?) {
-        val source = replyTo?.let { locate(it) }
-        val name = if (source == null) "SendMail" else "SmartReply"
+    /** Recipients come from [mime] only; the server appends the original and, when forwarding, its attachments. */
+    private suspend fun sendMime(origin: DraftSource?, mime: EasElement, spool: File?) {
+        val source = origin?.let { locate(it.id) }
+        val name = when (origin?.kind) {
+            null -> "SendMail"
+            DraftKind.Reply, DraftKind.ReplyAll -> "SmartReply"
+            DraftKind.Forward -> "SmartForward"
+        }
         val children = mutableListOf(eas("21:ClientId", UUID.randomUUID().toString()), eas("21:SaveInSentItems"))
         if (source != null) children.add(eas("21:Source", eas("21:FolderId", source.first), eas("21:ItemId", source.second)))
         children.add(mime)
@@ -317,7 +322,7 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         return Mail(id, sender, address, value.child("2:Subject")?.text.orEmpty(), html?.let { Jsoup.parse(it).wholeText() } ?: content,
             folder, value.value("2:Read") == "0", value.child("2:Flag")?.child("2:Status")?.text == "2",
             value.child("17:Attachments")?.children?.isNotEmpty() == true, value.child("2:To")?.text.orEmpty(), htmlBody = html,
-            receivedAt = received.toInstant().toEpochMilli())
+            receivedAt = received.toInstant().toEpochMilli(), cc = value.child("2:Cc")?.text.orEmpty())
     }
 }
 

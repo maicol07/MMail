@@ -265,31 +265,34 @@ internal class GraphClient(
         request("POST", messageUrl(id).newBuilder().addPathSegment("move").build(), JSONObject().put("destinationId", destination.graphName))
     }
 
-    suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) {
-        require(isValidRecipient(recipient) && subject.isNotBlank() && body.isNotBlank())
-        val message = JSONObject().put("subject", subject.trim())
-            .put("body", JSONObject().put("contentType", "Text").put("content", body))
-            .put("toRecipients", JSONArray().put(JSONObject().put("emailAddress", JSONObject().put("address", recipient.trim()))))
-        if (replyTo == null) {
-            request("POST", baseUrl.resolve("me/sendMail")!!, JSONObject().put("message", message).put("saveToSentItems", true), sending = true)
-        } else {
-            request("POST", messageUrl(replyTo).newBuilder().addPathSegment("reply").build(), JSONObject().put("message", message), sending = true)
+    suspend fun send(draft: Draft) {
+        require(draft.isSendable)
+        val message = draftMessage(draft.copy(subject = draft.subject.trim()))
+        when (draft.source?.kind) {
+            null -> request("POST", baseUrl.resolve("me/sendMail")!!, JSONObject().put("message", message).put("saveToSentItems", true), sending = true)
+            DraftKind.Reply -> request("POST", messageUrl(draft.source.id).newBuilder().addPathSegment("reply").build(), JSONObject().put("message", message), sending = true)
+            // Updating a draft replaces the recipients Graph derives from the original, so removed ones never receive the message.
+            DraftKind.ReplyAll, DraftKind.Forward -> sendDraft(saveDraft(null, draft), draft)
         }
     }
 
-    /** Creates (as a reply when [Draft.replyTo] is set) or updates a draft message; returns its ID. */
+    /** Creates (from [Draft.source] when set, including the attachments of a forwarded message) or updates a draft message; returns its ID. */
     suspend fun saveDraft(id: String?, draft: Draft): String {
         val message = draftMessage(draft)
         val saved = when {
             id != null -> request("PATCH", messageUrl(id), message)
-            draft.replyTo != null -> request("POST", messageUrl(draft.replyTo).newBuilder().addPathSegment("createReply").build(), JSONObject().put("message", message))
+            draft.source != null -> request("POST", messageUrl(draft.source.id).newBuilder().addPathSegment(when (draft.source.kind) {
+                DraftKind.Reply -> "createReply"
+                DraftKind.ReplyAll -> "createReplyAll"
+                DraftKind.Forward -> "createForward"
+            }).build(), JSONObject().put("message", message))
             else -> request("POST", baseUrl.resolve("me/messages")!!, message)
         }
         return saved.optString("id").ifBlank { throw MailProviderException(MailFailure.InvalidResponse) }
     }
 
     suspend fun sendDraft(id: String, draft: Draft, files: List<OutgoingFile> = emptyList()) {
-        require(isValidRecipient(draft.recipient) && draft.subject.isNotBlank() && draft.body.isNotBlank())
+        require(draft.isSendable)
         request("PATCH", messageUrl(id), draftMessage(draft))
         if (files.isNotEmpty() || id in originalAttachments) {
             val existing = loadAttachments(id).map { it.id }
@@ -342,13 +345,14 @@ internal class GraphClient(
 
     suspend fun deleteDraft(id: String) { request("DELETE", messageUrl(id)) }
 
-    /** A blank recipient clears the draft's recipients; an incomplete address leaves them unchanged. */
+    /** A blank field clears the draft's recipients; an incomplete address leaves them unchanged. */
     private fun draftMessage(draft: Draft): JSONObject {
         val message = JSONObject().put("subject", draft.subject).put("body", JSONObject().put("contentType", "Text").put("content", draft.body))
-        val recipient = draft.recipient.trim()
-        if (recipient.isEmpty() || isValidRecipient(recipient)) message.put("toRecipients", JSONArray().apply {
-            if (recipient.isNotEmpty()) put(JSONObject().put("emailAddress", JSONObject().put("address", recipient)))
-        })
+        for ((field, value) in listOf("toRecipients" to draft.recipient, "ccRecipients" to draft.cc, "bccRecipients" to draft.bcc)) {
+            if (value.isBlank() || areValidRecipients(value)) {
+                message.put(field, JSONArray(recipientAddresses(value).map { JSONObject().put("emailAddress", JSONObject().put("address", it)) }))
+            }
+        }
         return message
     }
 
@@ -477,7 +481,8 @@ internal fun decodeMail(value: JSONObject, folder: Folder, body: String): Mail {
         val id = value.getString("id")
         if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
         val sender = value.optJSONObject("from")?.optJSONObject("emailAddress")
-        val recipients = value.getJSONArray("toRecipients")
+        fun addresses(recipients: JSONArray?): String = (0 until (recipients?.length() ?: 0))
+            .joinToString(", ") { recipients!!.getJSONObject(it).getJSONObject("emailAddress").getString("address") }
         return Mail(
             id = id,
             sender = sender?.optString("name").orEmpty().ifBlank { sender?.optString("address").orEmpty() },
@@ -487,8 +492,9 @@ internal fun decodeMail(value: JSONObject, folder: Folder, body: String): Mail {
             folder = folder, unread = !value.getBoolean("isRead"),
             starred = value.getJSONObject("flag").getString("flagStatus") == "flagged",
             hasAttachments = value.getBoolean("hasAttachments"),
-            recipient = (0 until recipients.length()).joinToString(", ") { recipients.getJSONObject(it).getJSONObject("emailAddress").getString("address") },
+            recipient = addresses(value.getJSONArray("toRecipients")),
             webLink = value.getString("webLink"),
+            cc = addresses(value.optJSONArray("ccRecipients")), bcc = addresses(value.optJSONArray("bccRecipients")),
         )
     } catch (exception: JSONException) {
         throw MailProviderException(MailFailure.InvalidResponse, exception)

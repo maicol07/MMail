@@ -78,6 +78,30 @@ class MailboxTest {
     }
 
     @Test
+    fun replyingToEveryoneSkipsTheOwnAddressAndDuplicates() {
+        val mail = first.copy(address = "sender@example.com", recipient = "\"Doe, \\\"J\\\"\" <john@example.com>; ME@example.com", cc = "John@example.com, Copy <copy@example.com>")
+        assertEquals("sender@example.com, john@example.com" to "copy@example.com", mail.replyAllRecipients("me@example.com"))
+        assertEquals("me@example.com" to "", first.copy(address = "me@example.com", recipient = "me@example.com").replyAllRecipients("me@example.com"))
+    }
+
+    @Test
+    fun draftsAreSendableOnlyWithValidRecipientsInEveryField() {
+        val draft = Draft("a@example.com, B <b@example.com>", "Subject", "Body")
+        assertTrue(draft.isSendable)
+        assertTrue(draft.copy(bcc = "c@example.com").isSendable)
+        assertFalse(draft.copy(bcc = "c@").isSendable)
+        assertFalse(draft.copy(recipient = " , ").isSendable)
+        assertFalse(draft.copy(body = "").isSendable)
+        assertTrue(draft.copy(body = "", source = DraftSource("id", DraftKind.Forward)).isSendable)
+    }
+
+    @Test
+    fun forwardSubjectAddsPrefixOnce() {
+        assertEquals("Fwd: Subject", first.copy(subject = "Subject").forwardSubject())
+        assertEquals("FW: Subject", first.copy(subject = "FW: Subject").forwardSubject())
+    }
+
+    @Test
     fun replySubjectAddsPrefixOnce() {
         assertEquals("Re: Subject", first.replySubject())
         assertEquals("RE: Subject", first.copy(subject = "RE: Subject").replySubject())

@@ -22,7 +22,7 @@ internal fun eas(tag: String, text: String): EasElement = EasElement(tag, text)
 internal object EasWbxml {
     private val tags = mapOf(
         0 to mapOf(5 to "Sync", 6 to "Responses", 7 to "Add", 8 to "Change", 9 to "Delete", 10 to "Fetch", 11 to "SyncKey", 12 to "ClientId", 13 to "ServerId", 14 to "Status", 15 to "Collection", 16 to "Class", 18 to "CollectionId", 19 to "GetChanges", 20 to "MoreAvailable", 21 to "WindowSize", 22 to "Commands", 23 to "Options", 24 to "FilterType", 27 to "Conflict", 28 to "Collections", 29 to "ApplicationData", 30 to "DeletesAsMoves", 33 to "SoftDelete"),
-        2 to mapOf(5 to "Attachment", 6 to "Attachments", 15 to "DateReceived", 20 to "Subject", 21 to "Read", 22 to "To", 24 to "From", 58 to "Flag", 59 to "Status", 61 to "FlagType"),
+        2 to mapOf(5 to "Attachment", 6 to "Attachments", 15 to "DateReceived", 20 to "Subject", 21 to "Read", 22 to "To", 23 to "Cc", 24 to "From", 58 to "Flag", 59 to "Status", 61 to "FlagType"),
         5 to mapOf(5 to "MoveItems", 6 to "Move", 7 to "SrcMsgId", 8 to "SrcFldId", 9 to "DstFldId", 10 to "Response", 11 to "Status", 12 to "DstMsgId"),
         7 to mapOf(7 to "DisplayName", 8 to "ServerId", 9 to "ParentId", 10 to "Type", 12 to "Status", 14 to "Changes", 15 to "Add", 16 to "Delete", 17 to "Update", 18 to "SyncKey", 22 to "FolderSync", 23 to "Count"),
         13 to mapOf(5 to "Ping", 7 to "Status", 8 to "HeartbeatInterval", 9 to "Folders", 10 to "Folder", 11 to "Id", 12 to "Class", 13 to "MaxFolders"),

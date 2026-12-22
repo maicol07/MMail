@@ -68,7 +68,8 @@ class CombinedMailProvider(
     override suspend fun setRead(id: String, read: Boolean) = current.setRead(id, read)
     override suspend fun setStarred(id: String, starred: Boolean) = current.setStarred(id, starred)
     override suspend fun move(id: String, destination: Folder) = current.move(id, destination)
-    override suspend fun send(recipient: String, subject: String, body: String, replyTo: String?) = current.send(recipient, subject, body, replyTo)
+    override suspend fun send(draft: Draft) = current.send(draft)
+    override val forwardedContent: ForwardedContent get() = selected?.forwardedContent ?: super.forwardedContent
     override val savesDrafts: Boolean get() = selected?.savesDrafts == true
     override suspend fun saveDraft(id: String?, draft: Draft): String = current.saveDraft(id, draft)
     override suspend fun draftId(mail: Mail): String = current.draftId(mail)

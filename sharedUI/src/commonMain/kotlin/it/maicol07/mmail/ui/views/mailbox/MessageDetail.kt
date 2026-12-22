@@ -45,6 +45,8 @@ fun SharedTransitionScope.MessageDetail(
     onShareAttachment: (MailAttachment) -> Unit,
     onMove: (Folder) -> Unit,
     onReply: () -> Unit,
+    onReplyAll: () -> Unit,
+    onForward: () -> Unit,
     toolbarAlignment: Alignment,
     renderingDefaults: RenderingOptions = RenderingOptions(),
     unavailableFolders: Set<Folder> = emptySet(),
@@ -136,7 +138,7 @@ fun SharedTransitionScope.MessageDetail(
             }
         }
         if (!mail.readOnly) MessageActions(
-            mail, unavailableFolders, onMove, onReply,
+            mail, unavailableFolders, onMove, onReply, onReplyAll, onForward,
             Modifier.align(toolbarAlignment).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(16.dp),
         )
     }
@@ -185,7 +187,11 @@ private fun MessageLabel(text: String) {
 
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private fun MessageActions(mail: Mail, unavailableFolders: Set<Folder>, onMove: (Folder) -> Unit, onReply: () -> Unit, modifier: Modifier) {
+private fun MessageActions(
+    mail: Mail, unavailableFolders: Set<Folder>, onMove: (Folder) -> Unit,
+    onReply: () -> Unit, onReplyAll: () -> Unit, onForward: () -> Unit, modifier: Modifier,
+) {
+    val canReply = mail.folder != Folder.Sent && mail.folder != Folder.Trash
     val actions: @Composable RowScope.() -> Unit = {
         if (mail.folder == Folder.Archive || mail.folder == Folder.Trash) {
             MailAction(Icons.InboxW500Rounded, stringResource(Res.string.restore), { onMove(Folder.Inbox) })
@@ -195,9 +201,11 @@ private fun MessageActions(mail: Mail, unavailableFolders: Set<Folder>, onMove: 
         if (mail.folder != Folder.Trash && Folder.Trash !in unavailableFolders) {
             MailAction(Icons.DeleteW500Rounded, stringResource(Res.string.delete_action), { onMove(Folder.Trash) })
         }
+        if (canReply) MailAction(Icons.ReplyAllW500Rounded, stringResource(Res.string.reply_all), onReplyAll)
+        if (mail.folder != Folder.Drafts) MailAction(Icons.ForwardW500Rounded, stringResource(Res.string.forward), onForward)
     }
     val colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()
-    if (mail.folder != Folder.Sent && mail.folder != Folder.Trash) {
+    if (canReply) {
         val replyLabel = stringResource(Res.string.reply)
         HorizontalFloatingToolbar(
             expanded = true, colors = colors, modifier = modifier, content = actions,

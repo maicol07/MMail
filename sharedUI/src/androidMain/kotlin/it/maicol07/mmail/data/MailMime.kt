@@ -18,40 +18,50 @@ import javax.mail.internet.MimeMessage
 import javax.mail.internet.MimeMultipart
 import javax.mail.internet.MimeUtility
 
-internal fun outgoingMime(from: String, recipient: String, subject: String, body: String, replyMessageId: String?): ByteArray = ByteArrayOutputStream().also { output ->
-    writeMime(from, recipient, subject, body, replyMessageId, emptyList(), output) { setRecipients(Message.RecipientType.TO, InternetAddress.parse(recipient, true)) }
+/** Bcc stays in the message for the provider's server, which delivers to it and removes it from what recipients get. */
+private val recipientFields = listOf(
+    Message.RecipientType.TO to Draft::recipient, Message.RecipientType.CC to Draft::cc, Message.RecipientType.BCC to Draft::bcc,
+)
+
+internal fun outgoingMime(from: String, draft: Draft, replyMessageId: String?): ByteArray = ByteArrayOutputStream().also { output ->
+    writeMime(from, draft, replyMessageId, emptyList(), output) { setRecipients(draft) }
 }.toByteArray()
 
 /** Writes [draft] with [files] to [destination] without holding the attachments in memory. */
 internal fun outgoingMime(from: String, draft: Draft, replyMessageId: String?, files: List<OutgoingFile>, destination: File) =
     destination.outputStream().buffered().use { output ->
-        writeMime(from, draft.recipient, draft.subject, draft.body, replyMessageId, files, output) {
-            setRecipients(Message.RecipientType.TO, InternetAddress.parse(draft.recipient, true))
-        }
+        writeMime(from, draft, replyMessageId, files, output) { setRecipients(draft) }
     }
 
-/** Drafts keep the recipient as typed, even when it is not a complete address yet. */
-internal fun draftMime(from: String, recipient: String, subject: String, body: String, replyMessageId: String?): ByteArray = ByteArrayOutputStream().also { output ->
-    writeMime(from, recipient, subject, body, replyMessageId, emptyList(), output) {
-        if (recipient.isNotBlank()) setHeader("To", MimeUtility.fold(4, MimeUtility.encodeText(recipient.trim(), "UTF-8", null)))
+private fun MimeMessage.setRecipients(draft: Draft) = recipientFields.forEach { (type, field) ->
+    setRecipients(type, InternetAddress.parse(recipientAddresses(field(draft)).joinToString(","), true))
+}
+
+/** Drafts keep the recipients as typed, even when they are not complete addresses yet. */
+internal fun draftMime(from: String, draft: Draft, replyMessageId: String?): ByteArray = ByteArrayOutputStream().also { output ->
+    writeMime(from, draft, replyMessageId, emptyList(), output) {
+        recipientFields.forEach { (type, field) ->
+            val value = field(draft).trim()
+            if (value.isNotEmpty()) setHeader(type.toString(), MimeUtility.fold(type.toString().length + 2, MimeUtility.encodeText(value, "UTF-8", null)))
+        }
     }
 }.toByteArray()
 
 private fun writeMime(
-    from: String, recipient: String, subject: String, body: String, replyMessageId: String?,
+    from: String, draft: Draft, replyMessageId: String?,
     files: List<OutgoingFile>, output: OutputStream, recipients: MimeMessage.() -> Unit,
 ) {
-    if (listOf(from, recipient, subject, replyMessageId.orEmpty()).any { '\r' in it || '\n' in it }) {
+    if (listOf(from, draft.recipient, draft.cc, draft.bcc, draft.subject, replyMessageId.orEmpty()).any { '\r' in it || '\n' in it }) {
         throw MailProviderException(MailFailure.Rejected)
     }
     try {
         val message = MimeMessage(Session.getInstance(Properties())).apply {
             setFrom(InternetAddress(from, true))
             recipients()
-            setSubject(subject, "UTF-8")
-            if (files.isEmpty()) setText(body, "UTF-8")
+            setSubject(draft.subject, "UTF-8")
+            if (files.isEmpty()) setText(draft.body, "UTF-8")
             else setContent(MimeMultipart().apply {
-                addBodyPart(MimeBodyPart().apply { setText(body, "UTF-8") })
+                addBodyPart(MimeBodyPart().apply { setText(draft.body, "UTF-8") })
                 files.forEach { addBodyPart(attachmentPart(it)) }
             })
             sentDate = Date()
