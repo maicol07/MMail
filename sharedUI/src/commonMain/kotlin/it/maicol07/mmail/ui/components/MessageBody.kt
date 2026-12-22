@@ -10,13 +10,17 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import it.maicol07.mmail.data.InlineImage
 import it.maicol07.mmail.data.RenderingOptions
 
 // Compose rejects larger pixel heights in constraints, although it can lay out taller content.
 private const val MAX_RESERVED_HEIGHT = 262_000
 
 @Composable
-fun MessageBody(text: String, html: String?, plainText: Boolean, options: RenderingOptions, modifier: Modifier) {
+fun MessageBody(
+    text: String, html: String?, plainText: Boolean, options: RenderingOptions,
+    loadInlineImage: suspend (contentId: String) -> InlineImage?, modifier: Modifier,
+) {
     var previousHeight by remember(text, html) { mutableIntStateOf(0) }
     var htmlReady by remember(html, plainText) { mutableStateOf(false) }
     val waitingForHtml = html != null && !plainText && !htmlReady
@@ -25,7 +29,7 @@ fun MessageBody(text: String, html: String?, plainText: Boolean, options: Render
         if (html == null || plainText) {
             SelectionContainer { PlainTextMessageBody(text, Modifier) }
         } else {
-            HtmlMessageBody(html, Modifier.fillMaxWidth().testTag("message-html"), options, onReady = { htmlReady = true })
+            HtmlMessageBody(html, Modifier.fillMaxWidth().testTag("message-html"), options, loadInlineImage, onReady = { htmlReady = true })
         }
     }
 }

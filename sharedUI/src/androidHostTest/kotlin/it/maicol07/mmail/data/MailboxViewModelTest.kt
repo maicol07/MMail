@@ -452,6 +452,29 @@ class MailboxViewModelTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun inlineImagesListAttachmentsOnceAndServeOnlyMatchingImages() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            var listings = 0
+            val provider = object : AccountMailProvider by AccountsProvider() {
+                override suspend fun loadAttachments(mail: Mail): List<MailAttachment> {
+                    listings++
+                    return listOf(MailAttachment("1", "logo.png", "image/png", contentId = "logo"), MailAttachment("2", "page.html", "text/html", contentId = "page"),
+                        MailAttachment("3", "gone.png", "image/png", contentId = "gone"))
+                }
+                override suspend fun cacheAttachment(mail: Mail, attachment: MailAttachment): String =
+                    if (attachment.id == "1") "/cache/logo.png" else throw MailProviderException(MailFailure.Network)
+            }
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            advanceUntilIdle()
+            val mail = viewModel.mailbox.messages.single()
+            assertEquals(listOf(InlineImage("/cache/logo.png", "image/png"), null, null, null),
+                listOf("logo", "page", "gone", "unknown").map { viewModel.inlineImage(mail, it) })
+            assertEquals(1, listings)
+            assertNull(viewModel.uiState.value.failure)
+        } finally { Dispatchers.resetMain() }
+    }
+
     private class AccountsProvider(override val kind: ProviderKind = ProviderKind.Outlook) : AccountMailProvider {
         var attachmentFailure: MailFailure? = null
         var saves = 0

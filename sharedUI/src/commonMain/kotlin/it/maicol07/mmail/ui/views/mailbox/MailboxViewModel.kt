@@ -47,6 +47,8 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
     private var pendingSave: Triple<String?, Mail, MailAttachment>? = null
     /** Mailboxes already shown in this session; accounts absent here are refreshed when selected. */
     private val mailboxes = mutableMapOf<String, MailboxState>()
+    /** Attachments of the last message that asked for inline images, by account and message ID. */
+    private var inlineFiles: Pair<Pair<String?, String>, List<MailAttachment>>? = null
     private var persisted: Pair<String, MailboxState>? = null
     private val operations = Mutex()
     /** The server draft being edited, per account. */
@@ -345,6 +347,26 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         validateAttachment(mail, attachment)
         trackDownload(mail, attachment) { provider.shareAttachment(mail, attachment, it) }
         dismissAttachments()
+    }
+
+    /**
+     * Downloads the image that [mail]'s HTML refers to as [contentId]; null when missing or unavailable, like any broken image.
+     * ponytail: waits behind queued operations without marking the mailbox busy; use a separate lock if large images delay actions.
+     */
+    suspend fun inlineImage(mail: Mail, contentId: String): InlineImage? {
+        val account = state.accountId
+        return operations.withLock {
+            if (account != state.accountId) return null
+            try {
+                val key = account to mail.id
+                val files = inlineFiles?.takeIf { it.first == key }?.second
+                    ?: provider.loadAttachments(mail).also { inlineFiles = key to it }
+                val file = files.find { it.contentId == contentId && it.downloadable && it.contentType.startsWith("image/") } ?: return null
+                InlineImage(provider.cacheAttachment(mail, file), file.contentType)
+            } catch (_: MailProviderException) {
+                null
+            }
+        }
     }
 
     fun prepareAttachmentSave(mail: Mail, attachment: MailAttachment) {

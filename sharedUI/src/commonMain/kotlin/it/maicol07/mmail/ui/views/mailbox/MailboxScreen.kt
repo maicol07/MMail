@@ -496,6 +496,7 @@ fun MailboxScreen(
                                                 onOpenAttachment = { file -> perform { viewModel.openAttachment(mail, file) } },
                                                 onSaveAttachment = { file -> saveAttachment(mail, file) },
                                                 onShareAttachment = { file -> perform { viewModel.shareAttachment(mail, file) } },
+                                                loadInlineImage = { viewModel.inlineImage(mail, it) },
                                                 renderingDefaults = renderingPreferences.options,
                                                 unavailableFolders = mailbox.unavailableFolders,
                                                 contentOptionsOpen = contentOptionsOpen,

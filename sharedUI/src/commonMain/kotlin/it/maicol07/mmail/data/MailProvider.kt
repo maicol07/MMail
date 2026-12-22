@@ -45,11 +45,23 @@ interface MailProvider {
     suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit)
     suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit)
     suspend fun shareAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit)
+    /** Downloads [attachment] to the private cache, which may later prune it, and returns the file's path. */
+    suspend fun cacheAttachment(mail: Mail, attachment: MailAttachment): String = throw MailProviderException(MailFailure.Rejected)
 }
 
-data class MailAttachment(val id: String, val name: String, val contentType: String, val downloadable: Boolean = true, val size: Long? = null) {
+data class MailAttachment(
+    val id: String, val name: String, val contentType: String, val downloadable: Boolean = true, val size: Long? = null,
+    /** What `cid:` URLs in the HTML body refer to; never persisted. */
+    val contentId: String? = null,
+) {
     init { require(size == null || size >= 0) }
 }
+
+/** A Content-ID without the angle brackets some servers keep. */
+internal fun contentId(value: String?): String? = value?.trim()?.removeSurrounding("<", ">")?.ifBlank { null }
+
+/** An image of the message itself, downloaded to the private file at [path]. */
+data class InlineImage(val path: String, val contentType: String)
 
 /** A local document picked in the composer, read only when sending; a null [size] is unknown. */
 data class OutgoingAttachment(val uri: String, val name: String, val contentType: String, val size: Long?)

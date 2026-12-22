@@ -381,7 +381,8 @@ internal class GraphClient(
     private suspend fun loadAttachments(messageId: String): List<MailAttachment> {
         val result = mutableListOf<MailAttachment>()
         var url: HttpUrl? = attachmentsUrl(messageId).newBuilder()
-            .addQueryParameter("\$select", "id,name,contentType,size,isInline").build()
+            // Graph rejects contentId without the cast, because the base attachment type does not have it.
+            .addQueryParameter("\$select", "id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId").build()
         val visited = mutableSetOf<String>()
         try {
             while (url != null) {
@@ -394,7 +395,8 @@ internal class GraphClient(
                     val id = value.getString("id")
                     if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
                     result.add(MailAttachment(id, value.getString("name"), value.optString("contentType"),
-                        type in setOf("#microsoft.graph.fileAttachment", "#microsoft.graph.itemAttachment"), value.getLong("size")))
+                        type in setOf("#microsoft.graph.fileAttachment", "#microsoft.graph.itemAttachment"), value.getLong("size"),
+                        contentId(if (value.isNull("contentId")) null else value.getString("contentId"))))
                 }
                 url = if (page.isNull("@odata.nextLink")) null else page.getString("@odata.nextLink").toHttpUrl()
             }

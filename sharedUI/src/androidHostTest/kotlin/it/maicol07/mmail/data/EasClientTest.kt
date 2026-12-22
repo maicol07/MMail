@@ -21,8 +21,8 @@ class EasClientTest {
             server.enqueue(response(eas("20:ItemOperations", eas("20:Status", "1"), eas("20:Response", eas("20:Fetch",
                 eas("20:Status", "1"), eas("0:CollectionId", "Folder/A"), eas("0:ServerId", "id"),
                 eas("20:Properties", eas("17:Attachments", eas("17:Attachment", eas("17:FileReference", "Opaque/Ref="),
-                    eas("17:DisplayName", "file.pdf"), eas("17:EstimatedDataSize", "2048"), eas("17:ContentType", "application/pdf")))))))))
-            assertEquals(listOf(MailAttachment("Opaque/Ref=", "file.pdf", "application/pdf", size = 2048)), client.loadAttachments(mail))
+                    eas("17:DisplayName", "file.pdf"), eas("17:EstimatedDataSize", "2048"), eas("17:ContentId", "logo@id"), eas("17:ContentType", "application/pdf")))))))))
+            assertEquals(listOf(MailAttachment("Opaque/Ref=", "file.pdf", "application/pdf", size = 2048, contentId = "logo@id")), client.loadAttachments(mail))
             assertEquals(4, server.requestCount)
         }
     }

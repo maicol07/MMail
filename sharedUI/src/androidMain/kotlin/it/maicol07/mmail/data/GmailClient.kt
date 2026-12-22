@@ -171,8 +171,10 @@ internal class GmailClient(
     }
 
     suspend fun loadAttachments(mail: Mail): List<MailAttachment> = json {
-        attachmentParts(mail).map { part ->
-            MailAttachment(part.first.getString("partId"), part.first.getString("filename"), part.first.getString("mimeType"), size = part.first.getJSONObject("body").getLong("size"))
+        attachmentParts(mail).map { (part, _) ->
+            val type = part.getString("mimeType")
+            MailAttachment(part.getString("partId"), part.optString("filename").ifEmpty { "image.${type.substringAfter('/').substringBefore('+')}" }, type,
+                size = part.getJSONObject("body").getLong("size"), contentId = contentId(header(part, "Content-ID")))
         }
     }
 
@@ -186,7 +188,9 @@ internal class GmailClient(
         val result = mutableListOf<Pair<JSONObject, String>>()
         fun visit(part: JSONObject, depth: Int, path: String) {
             if (depth > 64) throw MailProviderException(MailFailure.InvalidResponse)
-            if (part.optString("filename").isNotEmpty()) result.add(part to path)
+            // Images shown in the HTML body may have no file name.
+            val inlineImage = part.optString("mimeType").startsWith("image/", ignoreCase = true) && header(part, "Content-ID").isNotBlank()
+            if (part.optString("filename").isNotEmpty() || inlineImage) result.add(part to path)
             else part.optJSONArray("parts")?.let { parts -> for (i in 0 until parts.length()) visit(parts.getJSONObject(i), depth + 1, "$path/parts/$i") }
         }
         visit(message.getJSONObject("payload"), 0, "/payload")

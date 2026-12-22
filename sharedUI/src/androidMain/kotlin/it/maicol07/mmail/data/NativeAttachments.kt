@@ -49,6 +49,7 @@ abstract class NativeAttachmentProvider(context: Context) : AccountMailProvider 
     override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) {
         attachments.save(destination) { download(mail, attachment, onProgress) }
     }
+    override suspend fun cacheAttachment(mail: Mail, attachment: MailAttachment): String = download(mail, attachment) {}.path
 
     private suspend fun download(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit): File {
         val account = activeAccount ?: throw MailProviderException(MailFailure.Authentication)

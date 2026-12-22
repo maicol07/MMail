@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import it.maicol07.mmail.ui.components.HtmlMessageBody
 import it.maicol07.mmail.ui.components.MessageBody
+import it.maicol07.mmail.data.InlineImage
 import it.maicol07.mmail.data.RenderingOptions
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
@@ -43,6 +44,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlin.math.roundToInt
 
@@ -65,7 +67,7 @@ class HtmlMessageBodyTest {
                 Column(Modifier.verticalScroll(scroll)) {
                     Spacer(Modifier.height(900.dp))
                     Text("Message controls")
-                    MessageBody("Email paragraph\n".repeat(100), "<p>Email paragraph</p>".repeat(60), plainText, RenderingOptions(), Modifier.fillMaxWidth().testTag("body-transition"))
+                    MessageBody("Email paragraph\n".repeat(100), "<p>Email paragraph</p>".repeat(60), plainText, RenderingOptions(), { null }, Modifier.fillMaxWidth().testTag("body-transition"))
                 }
             }
         }
@@ -91,7 +93,7 @@ class HtmlMessageBodyTest {
         compose.setContent {
             Box(Modifier.requiredSize(400.dp, 800.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    MessageBody("Email paragraph\n".repeat(8_000), "<p>Email paragraph</p>", plainText, RenderingOptions(), Modifier.fillMaxWidth().testTag("tall-body"))
+                    MessageBody("Email paragraph\n".repeat(8_000), "<p>Email paragraph</p>", plainText, RenderingOptions(), { null }, Modifier.fillMaxWidth().testTag("tall-body"))
                 }
             }
         }
@@ -193,6 +195,30 @@ class HtmlMessageBodyTest {
             assertFalse(disabled.settings.allowFileAccess)
             assertFalse(disabled.settings.allowContentAccess)
         }
+    }
+
+    @Test
+    fun inlineImagesLoadFromTheMessageOnlyWhenImagesAreEnabled() {
+        val png = Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII=", Base64.DEFAULT)
+        val file = File.createTempFile("inline", ".png", compose.activity.cacheDir).apply { writeBytes(png) }
+        val requested = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var options by mutableStateOf(RenderingOptions(javaScript = true))
+        val html = """<script>window.n=0;function done(r){document.title=(++n)+r+document.title}</script>
+            <img src="cid:logo%20a@id" onload="done('A')" onerror="done('x')"><img src="cid:missing" onload="done('y')" onerror="done('B')">"""
+        compose.setContent {
+            HtmlMessageBody(html, Modifier.fillMaxWidth(), options, loadInlineImage = {
+                requested += it
+                if (it == "logo a@id") InlineImage(file.path, "image/png") else null
+            })
+        }
+        compose.waitUntil(10_000) { compose.runOnIdle { findWebView(compose.activity.window.decorView)!!.let { it.progress == 100 && it.contentHeight > 0 } } }
+        assertTrue(requested.isEmpty())
+        compose.runOnIdle { options = RenderingOptions(images = true, javaScript = true) }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { findWebView(compose.activity.window.decorView)!!.title.orEmpty().let { "A" in it && "B" in it && "x" !in it && "y" !in it } }
+        }
+        assertEquals(setOf("logo a@id", "missing"), requested.toSet())
+        file.delete()
     }
 
     @Test

@@ -97,6 +97,14 @@ class EmailHtmlTest {
     }
 
     @Test
+    fun inlineImagesFollowTheImagesPermission() {
+        val html = "<img src=\"cid:logo%20a@id\"><img src=\"data:image/png;base64,AA==\">"
+        assertTrue(Jsoup.parse(emailHtmlDocument(html)).select("img[src]").isEmpty())
+        assertEquals(listOf("https://email.invalid/cid/logo%20a@id", "data:image/png;base64,AA=="),
+            Jsoup.parse(emailHtmlDocument(html, RenderingOptions(images = true))).select("img").map { it.attr("src") })
+    }
+
+    @Test
     fun darkThemeUsesThemeColorsAndPreservesOnlyDarkColorSchemeMeta() {
         val darkTheme = EmailTheme(dark = true, background = "#0f0d13", foreground = "#e6e0e9", link = "#d0bcff")
         val plain = Jsoup.parse(emailHtmlDocument("<p>Hello</p>", theme = darkTheme))

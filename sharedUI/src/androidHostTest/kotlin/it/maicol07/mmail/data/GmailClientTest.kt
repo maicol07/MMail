@@ -37,6 +37,18 @@ class GmailClientTest {
         }
     }
 
+    @Test fun listsUnnamedInlineImagesByContentId() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/"))
+            val value = message()
+            value.getJSONObject("payload").getJSONArray("parts").put(2, JSONObject(
+                """{"partId":"2","filename":"","mimeType":"image/png","headers":[{"name":"Content-Id","value":"<logo@id>"}],"body":{"attachmentId":"a","size":4}}"""))
+            server.enqueue(MockResponse().setBody(value.toString()))
+            assertEquals(listOf(MailAttachment("2", "image.png", "image/png", size = 4, contentId = "logo@id")), client.loadAttachments(client.decode(value)))
+        }
+    }
+
     @Test fun downloadsBothExternalAndInlineAttachmentBodies() = runBlocking {
         MockWebServer().use { server ->
             server.start()

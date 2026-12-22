@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
 import it.maicol07.mmail.data.Folder
+import it.maicol07.mmail.data.InlineImage
 import it.maicol07.mmail.data.Mail
 import it.maicol07.mmail.data.MailAttachment
 import it.maicol07.mmail.data.RenderingOptions
@@ -43,6 +44,7 @@ fun SharedTransitionScope.MessageDetail(
     onOpenAttachment: (MailAttachment) -> Unit,
     onSaveAttachment: (MailAttachment) -> Unit,
     onShareAttachment: (MailAttachment) -> Unit,
+    loadInlineImage: suspend (contentId: String) -> InlineImage?,
     onMove: (Folder) -> Unit,
     onReply: () -> Unit,
     onReplyAll: () -> Unit,
@@ -118,7 +120,7 @@ fun SharedTransitionScope.MessageDetail(
                     }
                 }
                 MessageBody(
-                    mail.body, html, plainText, options,
+                    mail.body, html, plainText, options, loadInlineImage,
                     Modifier.fillMaxWidth().let { if (html == null || plainText) it.then(horizontalPadding) else it },
                 )
                 if (mail.attachments.isNotEmpty()) {

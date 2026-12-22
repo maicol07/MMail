@@ -217,7 +217,8 @@ internal class EasClient(private val credentials: EasCredentials, private val de
             val size = value.child("17:EstimatedDataSize")?.text?.let {
                 it.toLongOrNull()?.takeIf { size -> size >= 0 } ?: throw MailProviderException(MailFailure.InvalidResponse)
             }
-            MailAttachment(id, value.value("17:DisplayName"), value.child("17:ContentType")?.text.orEmpty(), size = size)
+            MailAttachment(id, value.value("17:DisplayName"), value.child("17:ContentType")?.text.orEmpty(), size = size,
+                contentId = contentId(value.child("17:ContentId")?.text))
         }
 
     suspend fun downloadAttachment(attachment: MailAttachment, destination: File) {

@@ -83,4 +83,5 @@ class CombinedMailProvider(
     override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = current.openAttachment(mail, attachment, onProgress)
     override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) = current.saveAttachment(mail, attachment, destination, onProgress)
     override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = current.shareAttachment(mail, attachment, onProgress)
+    override suspend fun cacheAttachment(mail: Mail, attachment: MailAttachment): String = current.cacheAttachment(mail, attachment)
 }

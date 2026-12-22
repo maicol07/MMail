@@ -14,6 +14,10 @@ internal data class EmailTheme(
     val link: String = "#1a73e8",
 )
 
+internal const val EMAIL_BASE_URL = "https://email.invalid/"
+/** Path under [EMAIL_BASE_URL] that stands for `cid:` URLs, which the WebView would treat as mixed content. */
+internal const val INLINE_IMAGE_PATH = "/cid/"
+
 private val DARK_COLOR_SCHEMES = setOf("dark", "light dark", "dark light")
 
 private fun emailSafelist(): Safelist = Safelist.relaxed()
@@ -116,7 +120,10 @@ internal fun emailHtmlDocument(
         ?.trim()?.lowercase()?.replace(Regex("\\s+"), " ")?.takeIf { it in DARK_COLOR_SCHEMES }
     source.body().prependChildren(source.head().select("style,link[rel=stylesheet],script"))
     val safelist = emailSafelist()
-    if (options.images) safelist.addProtocols("img", "src", "data")
+    if (options.images) {
+        safelist.addProtocols("img", "src", "data")
+        source.select("img[src^=cid:]").forEach { it.attr("src", EMAIL_BASE_URL.dropLast(1) + INLINE_IMAGE_PATH + it.attr("src").trim().drop("cid:".length)) }
+    }
     if (options.externalStyles) {
         safelist.addTags("link").addAttributes("link", "rel", "href", "type", "media")
             .addProtocols("link", "href", "https")
