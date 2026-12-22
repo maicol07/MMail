@@ -1,12 +1,12 @@
 package it.maicol07.mmail.ui
 
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.webkit.WebView
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -188,12 +188,20 @@ class HtmlMessageBodyTest {
                 HtmlMessageBody("<p>Dark email</p>", Modifier.fillMaxWidth())
             }
         }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { findWebView(compose.activity.window.decorView)?.let { it.progress == 100 && it.height > 0 } == true }
+        }
         compose.runOnIdle {
             val view = findWebView(compose.activity.window.decorView)!!
-            assertEquals(expectedBackground, (view.background as ColorDrawable).color)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 assertTrue(view.settings.isAlgorithmicDarkeningAllowed)
             }
+            // WebView.setBackgroundColor does not install a View background drawable, so sample what is painted instead.
+            val location = IntArray(2).also { view.getLocationOnScreen(it) }
+            val screenshot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            val painted = screenshot.getPixel(location[0] + view.width - 2, location[1] + view.height / 2)
+            screenshot.recycle()
+            assertEquals(expectedBackground, painted)
         }
     }
 }
