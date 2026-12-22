@@ -3,9 +3,14 @@ package it.maicol07.mmail.ui.views.mailbox
 import androidx.lifecycle.viewModelScope
 import it.maicol07.mmail.core.StateViewModel
 import it.maicol07.mmail.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class MailboxUiState(
     val mailbox: MailboxState = MailboxState(),
@@ -192,6 +197,28 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val search = mailbox.searchFor(folder, query) ?: return
         mailbox = provider.search(mailbox, folder, search.query, search.next ?: return)
     }
+
+    /**
+     * Suggests contacts from the loaded mail at once, then adds the server's after a pause in typing.
+     * Runs outside the operation queue, so a loading mailbox never delays suggestions.
+     */
+    fun searchContacts(query: String): Flow<List<Contact>> = flow {
+        val account = state.accountId
+        val messages = mailbox
+        val local = withContext(Dispatchers.Default) { messages.contacts().matching(query) }
+        emit(local.mergedWith(emptyList()))
+        if (query.trim().length < 2) return@flow
+        delay(300)
+        if (account != state.accountId) return@flow
+        val remote = try {
+            provider.searchContacts(query.trim())
+        } catch (_: MailProviderException) {
+            // Suggestions are optional: offline or without the contacts permission the local ones remain.
+            return@flow
+        }
+        if (account == state.accountId) emit(local.mergedWith(remote))
+    }
+
     suspend fun send(content: Draft, attachments: List<OutgoingAttachment> = emptyList()) {
         val account = state.accountId
         draftGeneration++

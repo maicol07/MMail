@@ -549,6 +549,7 @@ fun MailboxScreen(
                 else -> null
             },
             onDiscard = { viewModel.performExclusive { viewModel.discardDraft() } },
+            searchContacts = viewModel::searchContacts,
             attachments = attachments,
             onAttach = { picked -> attachments = (attachments + picked).distinctBy { it.uri } },
             onRemoveAttachment = { attachments = attachments - it },

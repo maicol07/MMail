@@ -22,6 +22,8 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,6 +37,13 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
     private val preferences = context.getSharedPreferences("google_accounts", 0)
     private val authorization = Identity.getAuthorizationClient(context)
     private val scopes = listOf(Scope("https://www.googleapis.com/auth/gmail.modify"))
+    /** Requested at sign-in; mail works without them, so renewing the mail token never asks for them. */
+    private val contactScopes = listOf(
+        Scope("https://www.googleapis.com/auth/contacts.readonly"), Scope("https://www.googleapis.com/auth/contacts.other.readonly"),
+    )
+    private val directoryScopes = listOf(Scope("https://www.googleapis.com/auth/directory.readonly"))
+    /** Accounts whose contact search cache Google was asked to refresh. */
+    private val preparedContacts = mutableSetOf<String>()
     private val tokens = mutableMapOf<String, Pair<String, Long>>()
     private val tokenMutex = Mutex()
     private var selected: String? = null
@@ -82,7 +91,7 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
         suspendCancellableCoroutine { continuation ->
             pending = continuation
             continuation.invokeOnCancellation { if (pending === continuation) pending = null }
-            val request = AuthorizationRequest.builder().setRequestedScopes(scopes).apply {
+            val request = AuthorizationRequest.builder().setRequestedScopes(if (address == null) scopes + contactScopes + directoryScopes else scopes).apply {
                 if (address == null) setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT)
                 else setAccount(Account(address, "com.google"))
             }.build()
@@ -114,6 +123,16 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
         val token = requiredToken(authorize(address))
         tokens[address] = token to SystemClock.elapsedRealtime()
         token
+    }
+
+    /** Null when the account has not allowed [scopes]; never shows a consent screen. */
+    private suspend fun contactsToken(address: String, scopes: List<Scope>): String? = suspendCancellableCoroutine { continuation ->
+        authorization.authorize(AuthorizationRequest.builder().setRequestedScopes(scopes).setAccount(Account(address, "com.google")).build())
+            .addOnSuccessListener { if (continuation.isActive) continuation.resume(if (it.hasResolution()) null else it.accessToken) }
+            .addOnFailureListener { exception ->
+                Log.w("MMail", "operation=googleContactsAuthorization state=failed code=${(exception as? ApiException)?.statusCode}")
+                if (continuation.isActive) continuation.resumeWithException(MailProviderException(MailFailure.Authentication, exception))
+            }
     }
 
     private suspend fun clearRejectedToken(token: String) {
@@ -178,6 +197,39 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = gmail { loadMore(mailbox, folder) }
     override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
         gmail { search(mailbox, folder, query, cursor) }
+    override suspend fun searchContacts(query: String): List<Contact> {
+        val account = selected ?: throw MailProviderException(MailFailure.Authentication)
+        return coroutineScope {
+            val contacts = async {
+                contactsFrom(account, contactScopes) {
+                    if (account !in preparedContacts) {
+                        search("")
+                        preparedContacts.add(account)
+                    }
+                    search(query)
+                }
+            }
+            // Personal accounts have no directory.
+            val directory = async {
+                if (account.substringAfterLast('@').lowercase() in setOf("gmail.com", "googlemail.com")) emptyList()
+                else contactsFrom(account, directoryScopes) { searchDirectory(query) }
+            }
+            contacts.await() + directory.await()
+        }
+    }
+
+    /** A source that fails or was not allowed is empty, so it never hides the results of the other one. */
+    private suspend fun contactsFrom(account: String, scopes: List<Scope>, search: suspend PeopleClient.() -> List<Contact>): List<Contact> {
+        var token: String? = null
+        return try {
+            token = contactsToken(account, scopes) ?: return emptyList()
+            PeopleClient(token).search()
+        } catch (exception: MailProviderException) {
+            Log.w("MMail", "operation=googleContactSearch state=failed failure=${exception.failure} directory=${scopes == directoryScopes}")
+            if (exception.failure == MailFailure.Authentication) token?.let { clearRejectedToken(it) }
+            emptyList()
+        }
+    }
     override suspend fun loadMessage(mail: Mail): Mail = gmail { loadMessage(mail) }
     override suspend fun setRead(id: String, read: Boolean) = gmail { setRead(id, read) }
     override suspend fun setStarred(id: String, starred: Boolean) = gmail { setStarred(id, starred) }

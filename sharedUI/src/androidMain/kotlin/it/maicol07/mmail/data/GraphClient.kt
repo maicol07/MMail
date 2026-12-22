@@ -343,6 +343,23 @@ internal class GraphClient(
         throw MailProviderException(MailFailure.InvalidResponse, exception)
     }
 
+    /** People relevant to the user: contacts, directory entries and correspondents. */
+    suspend fun searchContacts(query: String): List<Contact> {
+        val url = baseUrl.newBuilder().addPathSegments("me/people").addQueryParameter("\$search", "\"${query.replace(Regex("[\"\\\\]"), " ")}\"")
+            .addQueryParameter("\$select", "displayName,scoredEmailAddresses").addQueryParameter("\$top", "10").build()
+        val page = request("GET", url)
+        try {
+            val people = page.getJSONArray("value")
+            return (0 until people.length()).map(people::getJSONObject).flatMap { person ->
+                val name = if (person.isNull("displayName")) "" else person.getString("displayName")
+                val addresses = person.optJSONArray("scoredEmailAddresses")
+                (0 until (addresses?.length() ?: 0)).map { Contact(name, addresses!!.getJSONObject(it).optString("address").trim()) }
+            }.filter { isValidRecipient(it.address) }
+        } catch (exception: JSONException) {
+            throw MailProviderException(MailFailure.InvalidResponse, exception)
+        }
+    }
+
     suspend fun deleteDraft(id: String) { request("DELETE", messageUrl(id)) }
 
     /** A blank field clears the draft's recipients; an incomplete address leaves them unchanged. */

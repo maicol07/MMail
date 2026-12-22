@@ -8,6 +8,7 @@ import kotlin.test.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -372,6 +373,24 @@ class MailboxViewModelTest {
             assertTrue(base.draftCalls.isEmpty())
             assertNull(viewModel.uiState.value.draftStatus)
             assertEquals(EndedComposition("a", CompositionEnd.Sent), viewModel.uiState.value.endedComposition)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun contactSearchKeepsLocalSuggestionsWhenTheServerFails() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            var offline = false
+            val provider = object : AccountMailProvider by AccountsProvider() {
+                override suspend fun searchContacts(query: String): List<Contact> =
+                    if (offline) throw MailProviderException(MailFailure.Network) else listOf(Contact("Server", "a2@example.com"))
+            }
+            val viewModel = MailboxViewModel(provider, testMailboxCache())
+            advanceUntilIdle()
+            val local = Contact("a", "a@example.com")
+            assertEquals(listOf(listOf(local), listOf(local, Contact("Server", "a2@example.com"))), viewModel.searchContacts("a@").toList())
+            offline = true
+            assertEquals(listOf(listOf(local)), viewModel.searchContacts("a@").toList())
+            assertNull(viewModel.uiState.value.failure)
         } finally { Dispatchers.resetMain() }
     }
 

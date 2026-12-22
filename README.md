@@ -21,7 +21,7 @@ On macOS/Linux, use `./gradlew` instead of `.\gradlew.bat`.
 
 1. Create an application in Microsoft Entra **App registrations**. Choose accounts in any organizational directory and personal Microsoft accounts.
 2. Add the **Android** platform with package `it.maicol07.mmail` and the Base64-encoded SHA-1 hash of the certificate signing your APK. Use the signature hash instructions in [Microsoft's Android registration guide](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app). Debug and release certificates require their own registered redirects.
-3. Add Microsoft Graph **delegated** permissions `Mail.ReadWrite` and `Mail.Send`. Work/school tenants may require administrator consent. No client secret is needed or supported.
+3. Add Microsoft Graph **delegated** permissions `Mail.ReadWrite`, `Mail.Send`, `User.Read`, and `People.Read` (recipient suggestions). Work/school tenants may require administrator consent. No client secret is needed or supported.
 4. Add the following public registration values to the existing ignored `local.properties`, preserving `sdk.dir`:
 
 ```properties

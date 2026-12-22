@@ -47,6 +47,8 @@ class OutlookProvider(
     private var application: IMultipleAccountPublicClientApplication? = null
     private var account: IAccount? = null
     private val scopes = listOf("https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send", "https://graph.microsoft.com/User.Read")
+    /** Consented at sign-in but requested apart, so accounts that never allowed it keep renewing their mail token. */
+    private val contactScopes = listOf("https://graph.microsoft.com/People.Read")
     private val graph = GraphClient(token = { accessToken() })
 
     private suspend fun application(): IMultipleAccountPublicClientApplication {
@@ -106,7 +108,7 @@ class OutlookProvider(
         return suspendCancellableCoroutine { continuation ->
             val parameters = AcquireTokenParameters.Builder().startAuthorizationFromActivity(activity)
                 .withPrompt(Prompt.SELECT_ACCOUNT)
-                .withScopes(scopes).withCallback(object : AuthenticationCallback {
+                .withScopes(scopes).withOtherScopesToAuthorize(contactScopes).withCallback(object : AuthenticationCallback {
                     override fun onSuccess(result: IAuthenticationResult) {
                         Log.d("MMail", "operation=signIn state=completed")
                         account = result.account
@@ -155,7 +157,9 @@ class OutlookProvider(
         return GraphClient(token = { accessToken(current) }).photo(address)
     }
 
-    private suspend fun accessToken(current: IAccount = account ?: throw MailProviderException(MailFailure.Authentication)): String {
+    private suspend fun accessToken(
+        current: IAccount = account ?: throw MailProviderException(MailFailure.Authentication), scopes: List<String> = this.scopes,
+    ): String {
         Log.d("MMail", "operation=accessToken state=started")
         val app = application()
         return suspendCancellableCoroutine { continuation ->
@@ -199,6 +203,10 @@ class OutlookProvider(
     override suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState = graph.loadMore(mailbox, folder)
     override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
         graph.search(mailbox, folder, query, cursor)
+    override suspend fun searchContacts(query: String): List<Contact> {
+        val current = account ?: throw MailProviderException(MailFailure.Authentication)
+        return GraphClient(token = { accessToken(current, contactScopes) }).searchContacts(query)
+    }
     override suspend fun loadMessage(mail: Mail): Mail = graph.loadMessage(mail)
     override suspend fun setStarred(id: String, starred: Boolean) = graph.setStarred(id, starred)
     override suspend fun move(id: String, destination: Folder) = graph.move(id, destination)

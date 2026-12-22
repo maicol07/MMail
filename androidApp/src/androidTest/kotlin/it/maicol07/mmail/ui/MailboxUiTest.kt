@@ -158,6 +158,33 @@ class MailboxUiTest(
     }
 
     @Test
+    fun recipientAndMentionSuggestionsFillTheDraft() {
+        showApp()
+        val italian = languageTag == "it"
+        compose.onNodeWithText(if (italian) "Scrivi" else "Compose", useUnmergedTree = true).performClick()
+        val fields = compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        val suggestion = hasText("Test sender") and hasClickAction() and hasAnyAncestor(isDialog())
+        fun choose() {
+            compose.waitUntil(5_000) { compose.onAllNodes(suggestion).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(suggestion).performClick()
+        }
+        val remove = if (italian) "Rimuovi sender@example.com" else "Remove sender@example.com"
+        fields[0].performTextInput("test sen")
+        choose()
+        compose.onNodeWithContentDescription(remove).assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithContentDescription(remove).assertDoesNotExist()
+        fields[1].performTextInput("Hello")
+        fields[2].performScrollTo().performTextInput("Hi @test")
+        choose()
+        compose.onNode(hasText(if (italian) "Invia" else "Send") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil { provider.sends == 1 }
+        compose.runOnIdle {
+            assertEquals("sender@example.com", provider.sent!!.recipient)
+            assertEquals("Hi @Test sender ", provider.sent!!.body)
+        }
+    }
+
+    @Test
     fun composerClosesWhenTheScreenIsRecreatedWhileSending() {
         val gate = CompletableDeferred<Unit>()
         provider.sendGate = gate

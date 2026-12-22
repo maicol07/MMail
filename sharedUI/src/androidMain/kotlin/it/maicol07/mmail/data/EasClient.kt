@@ -198,6 +198,18 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         return state.withSearchResults(folder, terms, hits, (start + SEARCH_PAGE).takeIf { it < total }?.toString())
     }
 
+    /** Searches the organization's global address list. */
+    suspend fun searchContacts(query: String): List<Contact> {
+        val root = command("Search", eas("15:Search", eas("15:Store", eas("15:Name", "GAL"), eas("15:Query", query),
+            eas("15:Options", eas("15:Range", "0-9"))))) ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(root, "15:Status")
+        val store = root.child("15:Response")?.child("15:Store") ?: throw MailProviderException(MailFailure.InvalidResponse)
+        success(store, "15:Status")
+        return store.children.filter { it.tag == "15:Result" }.mapNotNull { it.child("15:Properties") }
+            .map { Contact(it.child("16:DisplayName")?.text.orEmpty(), it.child("16:EmailAddress")?.text.orEmpty().trim()) }
+            .filter { isValidRecipient(it.address) }
+    }
+
     suspend fun loadAttachments(mail: Mail): List<MailAttachment> =
         messageProperties(mail).child("17:Attachments")?.children.orEmpty().map { value ->
             val id = value.value("17:FileReference")

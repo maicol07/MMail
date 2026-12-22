@@ -16,6 +16,8 @@ interface MailProvider {
     suspend fun loadMore(mailbox: MailboxState, folder: Folder): MailboxState
     /** Searches [folder] on the server; a null [cursor] starts a new search, otherwise continues [MailboxState.search]. */
     suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState
+    /** Finds people matching [query] in the account's server contacts; empty when it has none or did not allow reading them. */
+    suspend fun searchContacts(query: String): List<Contact> = emptyList()
     suspend fun loadMessage(mail: Mail): Mail
     suspend fun setRead(id: String, read: Boolean)
     suspend fun setStarred(id: String, starred: Boolean)

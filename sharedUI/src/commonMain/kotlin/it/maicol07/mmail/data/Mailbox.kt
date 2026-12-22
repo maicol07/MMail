@@ -147,7 +147,10 @@ fun Mail.replyAllRecipients(own: String): Pair<String, String> {
 }
 
 /** The bare addresses of a list separated by commas or semicolons, whose entries may be `Name <address>`. */
-fun recipientAddresses(value: String): List<String> {
+fun recipientAddresses(value: String): List<String> = recipientContacts(value).map { it.address }
+
+/** Like [recipientAddresses], keeping the names. */
+fun recipientContacts(value: String): List<Contact> {
     val entries = mutableListOf(StringBuilder())
     var quoted = false
     var escaped = false
@@ -159,8 +162,10 @@ fun recipientAddresses(value: String): List<String> {
     }
     return entries.map { entry ->
         val text = entry.trim().toString()
-        if (text.endsWith('>') && '<' in text) text.substringAfterLast('<').dropLast(1).trim() else text
-    }.filter { it.isNotEmpty() }
+        if (text.endsWith('>') && '<' in text) Contact(
+            text.substringBeforeLast('<').trim().removeSurrounding("\"").replace(Regex("\\\\(.)"), "$1"), text.substringAfterLast('<').dropLast(1).trim(),
+        ) else Contact("", text)
+    }.filter { it.address.isNotEmpty() }
 }
 
 fun areValidRecipients(value: String): Boolean = recipientAddresses(value).let { it.isNotEmpty() && it.all(::isValidRecipient) }
