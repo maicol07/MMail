@@ -16,6 +16,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
+import android.service.notification.StatusBarNotification
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -141,10 +142,20 @@ class MailNotifications(
             .setCategory(NotificationCompat.CATEGORY_EMAIL).setGroup(channelId(target.accountId)).setSilent(sent).build())
     }
 
-    fun cancel(target: MessageTarget) {
-        manager.cancel(tag(target), MESSAGE_ID)
-        val group = channelId(target.accountId)
-        if (manager.activeNotifications.none { it.notification.group == group && it.id == MESSAGE_ID }) manager.cancel(target.accountId, SUMMARY_ID)
+    fun cancel(target: MessageTarget) = cancelTags(target.accountId) { it.tag == tag(target) }
+
+    /** Cancels [accountId]'s new-mail notifications whose message ID matches [handled]; reply outcomes stay until dismissed. */
+    fun cancelHandled(accountId: String, handled: (String) -> Boolean) = cancelTags(accountId) {
+        // Only new-mail notifications belong to a conversation shortcut.
+        NotificationCompat.getShortcutId(it.notification) != null && handled(it.tag.removePrefix(tag(MessageTarget(accountId, ""))))
+    }
+
+    /** Cancellation is asynchronous, so whether the summary is still needed is decided on the initial snapshot. */
+    private fun cancelTags(accountId: String, matches: (StatusBarNotification) -> Boolean) {
+        val group = channelId(accountId)
+        val (cancelled, kept) = manager.activeNotifications.filter { it.notification.group == group && it.id == MESSAGE_ID }.partition(matches)
+        cancelled.forEach { manager.cancel(it.tag, it.id) }
+        if (cancelled.isNotEmpty() && kept.isEmpty()) manager.cancel(accountId, SUMMARY_ID)
     }
 
     /** Removes a signed-out account's notifications, conversations, channel and notification history. */

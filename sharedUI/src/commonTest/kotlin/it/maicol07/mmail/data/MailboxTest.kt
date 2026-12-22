@@ -112,6 +112,7 @@ class MailboxTest {
             Mail("older", "S", "s@example.com", "S", "B", unread = true, receivedAt = 5),
         ))
         assertEquals(listOf("label", "new"), current.newInboxMail(previous).map { it.id })
+        assertEquals(setOf("read", "sent"), current.handledIds())
     }
 
     @Test

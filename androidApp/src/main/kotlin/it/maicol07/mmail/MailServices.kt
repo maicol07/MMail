@@ -23,15 +23,25 @@ import it.maicol07.mmail.data.OutlookProvider
 import it.maicol07.mmail.data.ProviderRegistry
 import it.maicol07.mmail.data.mailboxCache
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Mail services shared by the UI, background sync and notification actions. */
 internal object MailServices {
     private const val SYNC_WORK = "mail-sync"
     @Volatile private var cache: MailboxCache? = null
+    /** Keeps an older concurrent sync from cancelling notifications a newer one just posted. */
+    private val syncMutex = Mutex()
 
     /** One database connection per process, so background writes and UI writes never contend across drivers. */
     fun cache(context: Context): MailboxCache = cache ?: synchronized(this) {
-        cache ?: mailboxCache(context.applicationContext, "mailbox.db").also { cache = it }
+        cache ?: context.applicationContext.let { app ->
+            // Every read or move, from the UI or a sync, ends in a save. Missing messages are ignored: the UI's copy may predate them.
+            mailboxCache(app, "mailbox.db") { accountId, mailbox ->
+                val handled = mailbox.handledIds()
+                notifications(app).cancelHandled(accountId) { it in handled }
+            }
+        }.also { cache = it }
     }
 
     /** Builds an independent provider set; [saveAccount] persists the selection, which only the UI does. */
@@ -97,15 +107,21 @@ internal object MailServices {
      * Applies server changes to [account]'s cached mailbox and notifies about new Inbox mail.
      * Accounts never shown in the UI have no baseline and are skipped. Selects [account] on [provider].
      */
-    suspend fun syncAccount(context: Context, provider: CombinedMailProvider, account: MailAccount): MailboxState? {
+    suspend fun syncAccount(context: Context, provider: CombinedMailProvider, account: MailAccount): MailboxState? = syncMutex.withLock {
         val cache = cache(context)
-        val previous = cache.load(account.id) ?: return null
+        val previous = cache.load(account.id) ?: return@withLock null
         provider.selectAccount(account.id)
         val synced = provider.sync(previous)
         cache.save(account.id, synced)
         val options = NotificationPreferencesStore.load(context)
-        notifications(context).notify(provider, account, synced.newInboxMail(previous), Folder.Archive !in synced.unavailableFolders, options)
-        return synced
+        val notifications = notifications(context)
+        if (Folder.Inbox in synced.loadedFolders) {
+            // Messages deleted or moved elsewhere disappear from the synced mailbox.
+            val present = synced.messages.mapTo(HashSet()) { it.id }
+            notifications.cancelHandled(account.id) { it !in present }
+        }
+        notifications.notify(provider, account, synced.newInboxMail(previous), Folder.Archive !in synced.unavailableFolders, options)
+        synced
     }
 }
 

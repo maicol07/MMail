@@ -100,9 +100,14 @@ data class MailboxState(
         val known = previous.messages.mapTo(HashSet()) { it.id }
         val newest = previous.messages.maxOfOrNull { it.receivedAt ?: Long.MIN_VALUE } ?: Long.MIN_VALUE
         return messages.filter { mail ->
-            mail.unread && mail.id !in known && (mail.folder == Folder.Inbox || Folder.Inbox in mail.labels) && (mail.receivedAt ?: Long.MIN_VALUE) > newest
+            mail.isUnreadInInbox() && mail.id !in known && (mail.receivedAt ?: Long.MIN_VALUE) > newest
         }.sortedByDescending { it.receivedAt }
     }
+
+    /** IDs of loaded messages that no longer deserve a new-mail notification: read, or moved out of Inbox. */
+    fun handledIds(): Set<String> = messages.filterNot { it.isUnreadInInbox() }.mapTo(HashSet()) { it.id }
+
+    private fun Mail.isUnreadInInbox(): Boolean = unread && (folder == Folder.Inbox || Folder.Inbox in labels)
 
     /** Forgets [folder]'s messages and cursors so it reloads from the server when shown. */
     fun withoutFolder(folder: Folder): MailboxState = copy(

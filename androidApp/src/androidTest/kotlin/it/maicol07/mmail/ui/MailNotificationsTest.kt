@@ -48,6 +48,12 @@ class MailNotificationsTest {
             val icon = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
             posted!!.notification.bubbleMetadata!!.icon!!.loadDrawable(context)!!.apply { setBounds(0, 0, 100, 100) }.draw(Canvas(icon))
             assertEquals(Color.RED, icon.getPixel(50, 50))
+            fun active() = manager.activeNotifications.filter { it.notification.group == posted!!.notification.group }
+            notifications.cancelHandled(account.id) { it == "other" }
+            assertTrue(active().any { it.notification.shortcutId == conversation })
+            notifications.cancelHandled(account.id) { it == "m1" }
+            repeat(20) { if (active().isNotEmpty()) Thread.sleep(100) }
+            assertTrue(active().isEmpty())
         } finally {
             notifications.remove(account.id)
         }

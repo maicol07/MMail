@@ -11,7 +11,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 
 /** Offline copy of each account's [MailboxState]; rows are isolated by provider-qualified account ID. */
-class MailboxCache(private val database: MailDatabase, private val dispatcher: CoroutineDispatcher) {
+class MailboxCache(
+    private val database: MailDatabase,
+    private val dispatcher: CoroutineDispatcher,
+    /** Called with the account ID and mailbox after every save. */
+    private val onSaved: (String, MailboxState) -> Unit = { _, _ -> },
+) {
     private val queries get() = database.mailboxQueries
 
     /** Returns the stored mailbox, or null when the account has never been saved. */
@@ -70,6 +75,7 @@ class MailboxCache(private val database: MailDatabase, private val dispatcher: C
                 }
             }
         }
+        onSaved(accountId, mailbox)
     }
 
     suspend fun delete(accountId: String) = withContext(dispatcher) { database.transaction { deleteRows(accountId) } }
