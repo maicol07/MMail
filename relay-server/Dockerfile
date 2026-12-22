@@ -21,6 +21,9 @@ EXPOSE 8080
 ENV PORT=8080
 ENV RUST_LOG=info
 
+# Same user as the base image, stated explicitly for the config scan (DS-0002)
+USER nonroot
+
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD ["/usr/local/bin/mmail-push-relay", "--healthcheck"]
 
