@@ -400,6 +400,11 @@ class GraphClientTest {
     }
 
     @Test
+    fun readableTextKeepsLineBreaks() {
+        assertEquals("One two\nThree\nFour\n\nFive", readableText("<p>One\n two</p><p>Three<br>Four</p><div><br></div><div>Five</div>"))
+    }
+
+    @Test
     fun retriesInterruptedReadsButNeverInterruptedSends() = runBlocking {
         MockWebServer().use { server ->
             server.start()

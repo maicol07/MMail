@@ -19,6 +19,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.jsoup.Jsoup
+import org.jsoup.nodes.TextNode
 
 /**
  * Graph allows four concurrent requests per app and mailbox; more return 429 (MailboxConcurrency).
@@ -244,7 +245,7 @@ internal class GraphClient(
             val content = body.getString("content")
             return when (body.getString("contentType").lowercase()) {
                 "text" -> decodeMail(value, mail.folder, content)
-                "html" -> decodeMail(value, mail.folder, Jsoup.parse(content).body().text()).copy(htmlBody = content)
+                "html" -> decodeMail(value, mail.folder, readableText(content)).copy(htmlBody = content)
                 else -> throw MailProviderException(MailFailure.InvalidResponse)
             }
         } catch (exception: JSONException) {
@@ -461,6 +462,15 @@ internal val Folder.graphName: String
         require(this != Folder.Starred) { "Starred is a virtual folder" }
         return id
     }
+
+private const val LINE_BREAK = "\uE000"
+
+/** Text of an HTML body with its line breaks, which jsoup would collapse, so it can be read and quoted. */
+internal fun readableText(html: String): String {
+    val body = Jsoup.parse(html).body()
+    body.select("br,p,div,tr,li,h1,h2,h3,h4,h5,h6").forEach { it.before(TextNode(LINE_BREAK)) }
+    return body.text().split(LINE_BREAK).joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+}
 
 internal fun decodeMail(value: JSONObject, folder: Folder, body: String): Mail {
     try {
