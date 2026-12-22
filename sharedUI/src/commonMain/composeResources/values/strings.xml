@@ -90,7 +90,6 @@
     <string name="discard_draft">Discard draft</string>
     <string name="discard_draft_confirm">This draft will be deleted, including the copy saved to your account.</string>
     <string name="draft_discarded">Draft discarded</string>
-    <string name="draft_formatting">This draft has formatting. Editing it here saves it as plain text.</string>
     <string name="personal_mail">YOUR MAIL</string>
     <string name="working">Connecting to the mail server…</string>
     <string name="outlook_configuration_required">Outlook is not configured. Add the Microsoft app registration to local.properties and rebuild.</string>
@@ -220,4 +219,19 @@
     <string name="swipe_toggle_star">Add or remove star</string>
     <string name="mark_unread_action">Mark as unread</string>
     <string name="reply_unconfirmed">Reply not confirmed. Check Sent before sending it again.</string>
+    <string name="format_bold">Bold</string>
+    <string name="format_italic">Italic</string>
+    <string name="format_underline">Underline</string>
+    <string name="format_bulleted_list">Bulleted list</string>
+    <string name="format_numbered_list">Numbered list</string>
+    <string name="clear_formatting">Clear formatting</string>
+    <string name="insert_link">Insert link</string>
+    <string name="link_address">Link address</string>
+    <string name="insert">Insert</string>
+    <string name="composing">Composing</string>
+    <string name="html_composer">HTML messages</string>
+    <string name="html_composer_description">Write new messages with formatting. Turn off to write plain text; saved drafts keep their format.</string>
+    <string name="signature">Signature</string>
+    <string name="signature_description">Added to new messages, replies, and forwards</string>
+    <string name="signature_notice">Signature for %1$s. You can edit it in each message. Paste formatted content to keep its tables and images; the composer shows images only if they are allowed in Message content.</string>
 </resources>

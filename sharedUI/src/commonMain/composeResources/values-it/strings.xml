@@ -90,7 +90,6 @@
     <string name="discard_draft">Elimina bozza</string>
     <string name="discard_draft_confirm">La bozza verrà eliminata, inclusa la copia salvata nell’account.</string>
     <string name="draft_discarded">Bozza eliminata</string>
-    <string name="draft_formatting">Questa bozza contiene formattazione. Se la modifichi qui viene salvata come testo semplice.</string>
     <string name="personal_mail">LA TUA POSTA</string>
     <string name="working">Connessione al server di posta…</string>
     <string name="outlook_configuration_required">Outlook non è configurato. Aggiungi la registrazione Microsoft a local.properties e ricompila.</string>
@@ -220,4 +219,19 @@
     <string name="swipe_toggle_star">Aggiungi o rimuovi dai preferiti</string>
     <string name="mark_unread_action">Segna come non letto</string>
     <string name="reply_unconfirmed">Risposta non confermata. Controlla la posta inviata prima di inviarla di nuovo.</string>
+    <string name="format_bold">Grassetto</string>
+    <string name="format_italic">Corsivo</string>
+    <string name="format_underline">Sottolineato</string>
+    <string name="format_bulleted_list">Elenco puntato</string>
+    <string name="format_numbered_list">Elenco numerato</string>
+    <string name="clear_formatting">Rimuovi formattazione</string>
+    <string name="insert_link">Inserisci link</string>
+    <string name="link_address">Indirizzo del link</string>
+    <string name="insert">Inserisci</string>
+    <string name="composing">Composizione</string>
+    <string name="html_composer">Messaggi HTML</string>
+    <string name="html_composer_description">Scrivi i nuovi messaggi con la formattazione. Disattiva per scrivere testo semplice; le bozze salvate mantengono il loro formato.</string>
+    <string name="signature">Firma</string>
+    <string name="signature_description">Aggiunta a nuovi messaggi, risposte e inoltri</string>
+    <string name="signature_notice">Firma per %1$s. Puoi modificarla in ogni messaggio. Incolla contenuti formattati per conservarne tabelle e immagini; il composer mostra le immagini solo se sono consentite in Contenuto messaggi.</string>
 </resources>

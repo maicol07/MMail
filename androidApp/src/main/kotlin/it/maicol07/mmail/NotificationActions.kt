@@ -18,6 +18,7 @@ import it.maicol07.mmail.data.MailNotifications
 import it.maicol07.mmail.data.MailProviderException
 import it.maicol07.mmail.data.MessageTarget
 import it.maicol07.mmail.data.replySubject
+import it.maicol07.mmail.data.withSignedText
 import kotlinx.coroutines.delay
 import java.util.UUID
 
@@ -96,7 +97,8 @@ class MailActionWorker(context: Context, parameters: WorkerParameters) : Corouti
         val account = provider.accounts.find { it.id == target.accountId } ?: return false
         val state = MailServices.syncAccount(applicationContext, provider, account) ?: return false
         val mail = state.messages.find { it.id == target.messageId } ?: return false
-        provider.send(Draft(mail.address, mail.replySubject(), text, DraftSource(mail.id, DraftKind.Reply)))
+        val reply = Draft(mail.address, mail.replySubject(), source = DraftSource(mail.id, DraftKind.Reply))
+        provider.send(reply.withSignedText(applicationContext, account.id, text))
         return true
     }
 }

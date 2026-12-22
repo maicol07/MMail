@@ -49,6 +49,9 @@ import it.maicol07.mmail.data.withRecipient
 import it.maicol07.mmail.rememberAttachmentPicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.ErrorCard
+import it.maicol07.mmail.ui.components.HtmlEditor
+import it.maicol07.mmail.ui.components.HtmlEditorState
+import it.maicol07.mmail.ui.components.HtmlEditorToolbar
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.attachmentSizeLabel
@@ -61,6 +64,8 @@ private enum class ComposerField { Recipient, Cc, Bcc, Subject, Body }
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun Composer(
     draft: Draft, onDraft: (Draft) -> Unit,
+    /** Receives HTML edits, which can arrive before the previous [onDraft] is recomposed and must not replace other fields. */
+    onHtmlBody: (html: String, text: String) -> Unit,
     from: String,
     attachments: List<OutgoingAttachment>, onAttach: (List<OutgoingAttachment>) -> Unit, onRemoveAttachment: (OutgoingAttachment) -> Unit,
     onClose: () -> Unit, onSend: () -> Unit,
@@ -68,10 +73,11 @@ fun Composer(
     onDismissError: () -> Unit,
     enabled: Boolean,
     draftNotice: String,
-    /** What happens to content the editor does not show, such as formatting or forwarded attachments. */
+    /** What happens to content the editor does not show, such as forwarded attachments. */
     contentNotice: String?,
     onDiscard: () -> Unit,
     searchContacts: (String) -> Flow<List<Contact>>,
+    showImages: Boolean,
 ) {
     val pickAttachments = rememberAttachmentPicker(onAttach)
     var showCopies by rememberSaveable { mutableStateOf(draft.cc.isNotBlank() || draft.bcc.isNotBlank()) }
@@ -80,7 +86,13 @@ fun Composer(
     var activeField by rememberSaveable { mutableStateOf<ComposerField?>(null) }
     var editedBody by remember { mutableStateOf(TextFieldValue(draft.body)) }
     val body = if (editedBody.text == draft.body) editedBody else TextFieldValue(draft.body)
-    val mention = if (enabled && activeField == ComposerField.Body && body.selection.collapsed) mentionQuery(body.text, body.selection.start) else null
+    val editor = remember { HtmlEditorState() }
+    val mention = when {
+        !enabled || activeField != ComposerField.Body -> null
+        draft.htmlBody != null -> editor.mention
+        body.selection.collapsed -> mentionQuery(body.text, body.selection.start)
+        else -> null
+    }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
@@ -170,7 +182,11 @@ fun Composer(
                                 Text(stringResource(Res.string.attach_files))
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            TextField(
+                            if (draft.htmlBody != null) HtmlEditor(
+                                draft.htmlBody, onChange = onHtmlBody, state = editor,
+                                placeholder = stringResource(Res.string.body), images = showImages, enabled = enabled,
+                                onFocus = { activeField = ComposerField.Body }, modifier = Modifier.fillMaxWidth(),
+                            ) else TextField(
                                 value = body, onValueChange = { editedBody = it; if (it.text != draft.body) onDraft(draft.copy(body = it.text)) },
                                 placeholder = { Text(stringResource(Res.string.body)) },
                                 modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) activeField = ComposerField.Body }, minLines = 10, enabled = enabled, colors = fieldColors,
@@ -189,11 +205,17 @@ fun Composer(
                 // Outside the scrolling content, so mentions stay visible above the keyboard in a long message.
                 if (mention != null) Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     ContactSuggestions(mention, emptyList(), searchContacts, onSelect = { contact ->
+                        if (draft.htmlBody != null) {
+                            editor.completeMention(contact.name.ifBlank { contact.address })
+                            onDraft(draft.withRecipient(contact.address))
+                            return@ContactSuggestions
+                        }
                         val (text, cursor) = insertMention(body.text, body.selection.start, contact)
                         editedBody = TextFieldValue(text, TextRange(cursor))
                         onDraft(draft.copy(body = text).withRecipient(contact.address))
                     })
                 }
+                if (draft.htmlBody != null && activeField == ComposerField.Body) HtmlEditorToolbar(editor, enabled)
             }
         }
         if (confirmingDiscard) AlertDialog(

@@ -34,6 +34,23 @@ class EmailHtmlTest {
     }
 
     @Test
+    fun editorRunsOnlyItsOwnScript() {
+        val document = Jsoup.parse(emailEditorDocument("<table><tr><td onclick=\"x()\">Cell</td></tr></table><script>x()</script>", "\"Write\"", false, "abc"))
+        assertEquals(listOf("abc"), document.select("script").map { it.attr("nonce") })
+        assertTrue("script-src 'nonce-abc'; img-src 'none'" in document.select("meta[http-equiv]").attr("content"))
+        assertEquals("Cell", document.select("#editor td:not([onclick])").text())
+        assertEquals("\"Write\"", document.select("#editor").attr("data-placeholder"))
+    }
+
+    @Test
+    fun linksGetAScheme() {
+        assertEquals(
+            listOf("https://example.com", "https://example.com:8080/a", "mailto:a@example.com", "http://example.com", null, null, null),
+            listOf(" example.com ", "example.com:8080/a", "a@example.com", "http://example.com", "javascript:x()", "a b", "").map(::linkUrl),
+        )
+    }
+
+    @Test
     fun handlesMalformedHtmlAndUnicodeWithoutDroppingVisibleText() {
         val document = Jsoup.parse(emailHtmlDocument("<p>Caffè &amp; tè<table><tr><td>こんにちは"))
         assertEquals("Caffè & tè こんにちは", document.body().text())

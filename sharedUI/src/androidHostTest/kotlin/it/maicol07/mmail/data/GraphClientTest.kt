@@ -366,6 +366,20 @@ class GraphClientTest {
     }
 
     @Test
+    fun htmlDraftsAreSentAsHtml() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            repeat(2) { server.enqueue(MockResponse().setResponseCode(202)) }
+            val client = GraphClient({ "test-token" }, server.url("/v1.0/"))
+            val draft = Draft("recipient@example.com", "Subject", "Body")
+            client.send(draft.copy(htmlBody = "<b>Body</b>"))
+            client.send(draft)
+            val bodies = List(2) { JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("message").getJSONObject("body") }
+            assertEquals(listOf("HTML" to "<b>Body</b>", "Text" to "Body"), bodies.map { it.getString("contentType") to it.getString("content") })
+        }
+    }
+
+    @Test
     fun draftsAreCreatedAsRepliesUpdatedInPlaceAndSentWithoutABody() = runBlocking {
         MockWebServer().use { server ->
             server.start()

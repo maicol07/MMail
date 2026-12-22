@@ -94,5 +94,6 @@ symbolCraft {
         "check", "shield", "description", "tune", "download", "share", "dns", "arrow_forward", "error",
         "notifications", "bolt", "sync", "battery_saver",
         "swipe", "mark_email_read", "mark_email_unread",
+        "format_bold", "format_italic", "format_underlined", "format_list_bulleted", "format_list_numbered", "format_clear", "link",
     ) { bothFills(500, SymbolVariant.ROUNDED) }
 }

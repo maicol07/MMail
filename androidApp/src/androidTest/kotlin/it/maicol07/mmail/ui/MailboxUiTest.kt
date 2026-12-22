@@ -50,6 +50,8 @@ class MailboxUiTest(
     val compose = createComposeRule()
     private val provider = TestMailProvider()
     private val renderingPreferences = RenderingPreferences(RenderingOptions()) { }
+    private val stashed = mutableMapOf<String, String>()
+    private val composerStorage = ComposerStorage(emptyMap(), { _, _ -> }, { _, html -> "key".also { stashed[it] = html } }, { _, key -> stashed[key] }, { })
     private val originalLocale = java.util.Locale.getDefault()
     private var pickerIntent: Intent? = null
     private var pickerRequest = 0
@@ -76,7 +78,7 @@ class MailboxUiTest(
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList(languageTag))) {
                 CompositionLocalProvider(LocalActivityResultRegistryOwner provides resultOwner) {
-                    Box(Modifier.requiredSize(400.dp, 800.dp).testTag("mailbox-root")) { App(provider, mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), renderingPreferences) }
+                    Box(Modifier.requiredSize(400.dp, 800.dp).testTag("mailbox-root")) { App(provider, mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), renderingPreferences, composerStorage = composerStorage) }
                 }
             }
         }
@@ -157,8 +159,101 @@ class MailboxUiTest(
         }
     }
 
+    /** The WebView has no Compose semantics, so text goes through the focused window. */
+    private fun type(text: String) {
+        // Editor commands restart the keyboard connection, and the page reports edits asynchronously.
+        Thread.sleep(500)
+        InstrumentationRegistry.getInstrumentation().sendStringSync(text)
+        Thread.sleep(500)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun signatureIsWrittenInAccountSettings() {
+        showApp()
+        val italian = languageTag == "it"
+        compose.onNodeWithContentDescription(if (italian) "Apri cartelle" else "Open folders").performClick()
+        compose.onNodeWithText(if (italian) "Impostazioni" else "Settings").performScrollTo().performClick()
+        val accounts = if (italian) "Gestisci account" else "Manage accounts"
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(accounts).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(accounts).performScrollTo().performClick()
+        compose.onNodeWithText(if (italian) "Firma" else "Signature").performScrollTo().performClick()
+        // Taps are lost until the page has loaded.
+        compose.waitUntil(15_000) {
+            compose.onNodeWithTag("html-editor").performScrollTo().performTouchInput { click(androidx.compose.ui.geometry.Offset(60f, 60f)) }
+            type("a")
+            composerStorage.signature("test@example.com").startsWith("a", ignoreCase = true)
+        }
+    }
+
+    @Test
+    fun largeHtmlDraftSurvivesRecreationOutsideTheSavedState() {
+        // Also taller than Compose can measure.
+        composerStorage.updateSignature("test@example.com", "<table><tr><td>Original</td></tr></table>" + "<p>Paragraph</p>".repeat(5_000))
+        val restoration = StateRestorationTester(compose)
+        val cache = mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null)
+        restoration.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList(languageTag))) {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides resultOwner) { App(provider, cache, renderingPreferences, composerStorage = composerStorage) }
+            }
+        }
+        val italian = languageTag == "it"
+        compose.onNodeWithText(if (italian) "Scrivi" else "Compose", useUnmergedTree = true).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("html-editor").fetchSemanticsNodes().isNotEmpty() }
+        val fields = compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        fields[0].performTextInput("to@example.com")
+        fields[1].performTextInput("Hello")
+        // Lets the page load and take its full height.
+        Thread.sleep(2_000)
+        compose.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        assertEquals(1, stashed.size)
+        compose.onNode(hasText(if (italian) "Invia" else "Send") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(5_000) { provider.sends == 1 }
+        compose.runOnIdle { assertEquals(true, "<td>Original</td>" in provider.sent!!.htmlBody!!) }
+    }
+
+    @Test
+    fun htmlComposerEditsAroundTheSignatureAndTheForwardedMessage() {
+        composerStorage.updateSignature("test@example.com", "<b>Ann</b>")
+        provider.htmlBody = "<table><tr><td>Original</td></tr></table><img src=\"https://example.com/a.png\">"
+        showApp()
+        val italian = languageTag == "it"
+        compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithContentDescription(if (italian) "Inoltra" else "Forward").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("html-editor").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))[0].performTextInput("to@example.com")
+        val bold = compose.onNodeWithContentDescription(if (italian) "Grassetto" else "Bold")
+        compose.waitUntil(10_000) {
+            compose.onNodeWithTag("html-editor").performScrollTo().performTouchInput { click(androidx.compose.ui.geometry.Offset(60f, 60f)) }
+            compose.onAllNodesWithContentDescription(if (italian) "Grassetto" else "Bold").fetchSemanticsNodes().isNotEmpty()
+        }
+        bold.performClick()
+        compose.waitUntil(5_000) { runCatching { bold.assertIsOn() }.isSuccess }
+        type("hi")
+        bold.performClick()
+        compose.waitUntil(5_000) { runCatching { bold.assertIsOff() }.isSuccess }
+        type(" @test")
+        val suggestion = hasText("Test sender") and hasClickAction() and hasAnyAncestor(isDialog())
+        compose.waitUntil(5_000) { compose.onAllNodes(suggestion).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(suggestion).performClick()
+        type("ok")
+        compose.onNode(hasText(if (italian) "Invia" else "Send") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(5_000) { provider.sends == 1 }
+        compose.runOnIdle {
+            val sent = provider.sent!!
+            val html = sent.htmlBody!!
+            assertEquals("to@example.com, sender@example.com", sent.recipient)
+            assertEquals(html, true, "<b>hi</b>" in html.lowercase())
+            assertEquals(sent.body, true, sent.body.startsWith("hi @Test sender ok", ignoreCase = true))
+            val order = listOf("sender", "<b>Ann</b>", "<td>Original</td>", "https://example.com/a.png").map(html::indexOf)
+            assertEquals(html, order.sorted().filter { it >= 0 }, order)
+        }
+    }
+
     @Test
     fun recipientAndMentionSuggestionsFillTheDraft() {
+        renderingPreferences.update(RenderingOptions(htmlComposer = false))
         showApp()
         val italian = languageTag == "it"
         compose.onNodeWithText(if (italian) "Scrivi" else "Compose", useUnmergedTree = true).performClick()
@@ -186,6 +281,7 @@ class MailboxUiTest(
 
     @Test
     fun composerClosesWhenTheScreenIsRecreatedWhileSending() {
+        renderingPreferences.update(RenderingOptions(htmlComposer = false))
         val gate = CompletableDeferred<Unit>()
         provider.sendGate = gate
         val restoration = StateRestorationTester(compose)

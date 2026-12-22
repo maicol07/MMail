@@ -15,6 +15,8 @@ data class RenderingOptions(
     val favicons: Boolean = true,
     val swipeLeft: SwipeAction = SwipeAction.Archive,
     val swipeRight: SwipeAction = SwipeAction.None,
+    /** Format of new messages; existing drafts keep theirs. */
+    val htmlComposer: Boolean = true,
 )
 
 class RenderingPreferences(initial: RenderingOptions, private val save: (RenderingOptions) -> Unit) {

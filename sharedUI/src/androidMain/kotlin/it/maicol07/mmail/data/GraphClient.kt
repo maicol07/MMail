@@ -364,7 +364,8 @@ internal class GraphClient(
 
     /** A blank field clears the draft's recipients; an incomplete address leaves them unchanged. */
     private fun draftMessage(draft: Draft): JSONObject {
-        val message = JSONObject().put("subject", draft.subject).put("body", JSONObject().put("contentType", "Text").put("content", draft.body))
+        val body = JSONObject().put("contentType", if (draft.htmlBody == null) "Text" else "HTML").put("content", draft.htmlBody ?: draft.body)
+        val message = JSONObject().put("subject", draft.subject).put("body", body)
         for ((field, value) in listOf("toRecipients" to draft.recipient, "ccRecipients" to draft.cc, "bccRecipients" to draft.bcc)) {
             if (value.isBlank() || areValidRecipients(value)) {
                 message.put(field, JSONArray(recipientAddresses(value).map { JSONObject().put("emailAddress", JSONObject().put("address", it)) }))

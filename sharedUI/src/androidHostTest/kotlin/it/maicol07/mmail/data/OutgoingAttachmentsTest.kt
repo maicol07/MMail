@@ -40,6 +40,16 @@ class OutgoingAttachmentsTest {
         }
     }
 
+    @Test fun htmlAndAttachmentsAreNestedInOneMessage() {
+        val file = OutgoingFile("a.txt", "text/plain", File(directory, "a").apply { writeBytes(text) })
+        val mime = File(directory, "message.eml")
+        outgoingMime("me@example.com", draft.copy(htmlBody = "<b>Città</b>"), null, listOf(file), mime)
+        val content = MimeMessage(Session.getInstance(Properties()), mime.inputStream()).content as MimeMultipart
+        val alternatives = content.getBodyPart(0).content as MimeMultipart
+        assertEquals("<b>Città</b>", alternatives.getBodyPart(1).content.toString().trim())
+        assertContentEquals(text, content.getBodyPart(1).inputStream.readBytes())
+    }
+
     @Test fun stagingRejectsOversizedAndUnreadableDocumentsBeforeSendingAndCleansUp() = runBlocking {
         val target = File(directory, "staging")
         var sends = 0

@@ -31,8 +31,10 @@ import it.maicol07.mmail.ui.components.expressiveFadeThrough
 import it.maicol07.mmail.ui.components.expressiveSharedAxisX
 import it.maicol07.mmail.ui.components.receivedLabel
 import it.maicol07.mmail.ui.views.onboarding.OnboardingScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -45,17 +47,27 @@ private val attachmentsSaver = listSaver<List<OutgoingAttachment>, String>(
     restore = { values -> values.chunked(4).map { (uri, name, type, size) -> OutgoingAttachment(uri, name, type, size.toLongOrNull()) } },
 )
 
-private val draftSaver = listSaver<Draft, String>(
-    save = { listOf(it.recipient, it.subject, it.body, it.cc, it.bcc) + it.source?.let { source -> listOf(source.id, source.kind.name) }.orEmpty() },
+// Android limits the whole saved instance state to about 1 MB, which a quoted newsletter can exceed.
+private const val MAX_SAVED_HTML = 50_000
+
+private fun draftSaver(storage: ComposerStorage, accountId: String) = listSaver<Draft, String?>(
+    save = { draft ->
+        val html = draft.htmlBody
+        val key = if (html != null && html.length > MAX_SAVED_HTML) storage.stash(accountId, html) else null
+        listOf(draft.recipient, draft.subject, draft.body, draft.cc, draft.bcc, draft.source?.id, draft.source?.kind?.name, html.takeIf { key == null }, key)
+    },
     restore = { values ->
-        Draft(values[0], values[1], values[2], values.getOrNull(5)?.let { DraftSource(it, DraftKind.valueOf(values[6])) }, values[3], values[4])
+        Draft(
+            values[0]!!, values[1]!!, values[2]!!, values[5]?.let { DraftSource(it, DraftKind.valueOf(values[6]!!)) }, values[3]!!, values[4]!!,
+            htmlBody = values[7] ?: values[8]?.let { storage.unstash(accountId, it) },
+        )
     },
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MailboxScreen(
-    viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null,
+    viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, composerStorage: ComposerStorage, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null,
     /** Signs in through a chosen provider; null when no provider registry is available. */
     registry: ProviderRegistry? = null, onSignIn: ((ProviderKind, EasCredentials?) -> Unit)? = null,
     openRequest: MessageTarget? = null, onOpenRequestHandled: () -> Unit = {},
@@ -73,11 +85,12 @@ fun MailboxScreen(
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var contentOptionsOpen by rememberSaveable(selectedId) { mutableStateOf(false) }
     var composing by rememberSaveable { mutableStateOf(false) }
-    var draft by rememberSaveable(stateSaver = draftSaver) { mutableStateOf(Draft()) }
+    var draft by rememberSaveable(stateSaver = remember(composerStorage) { draftSaver(composerStorage, state.accountId.orEmpty()) }) { mutableStateOf(Draft()) }
+    // The signature a composition starts with does not count as written text.
+    var insertedBody by rememberSaveable { mutableStateOf("") }
     var attachments by rememberSaveable(stateSaver = attachmentsSaver) { mutableStateOf(emptyList()) }
     // Survives process death so autosaves keep updating the same server draft.
     var draftId by rememberSaveable { mutableStateOf<String?>(null) }
-    var htmlDraft by rememberSaveable { mutableStateOf(false) }
     val railState = rememberWideNavigationRailState(WideNavigationRailValue.Collapsed)
     val permanentRailState = rememberWideNavigationRailState(WideNavigationRailValue.Expanded)
     var accountSwitcherOpen by rememberSaveable { mutableStateOf(false) }
@@ -96,22 +109,26 @@ fun MailboxScreen(
     val saveAttachment: (Mail, MailAttachment) -> Unit = { mail, file ->
         perform { viewModel.prepareAttachmentSave(mail, file); savePicker(file) }
     }
-    val written = !draft.isBlank
+    val written = !draft.isUntouched(insertedBody)
     val composed = written || attachments.isNotEmpty()
     LaunchedEffect(state.draftId) { state.draftId?.let { draftId = it } }
     val ended = state.endedComposition?.takeIf { it.accountId == state.accountId }
     LaunchedEffect(state.accountId) { if (ended == null) draftId?.let(viewModel::restoreDraft) }
-    val startDraft: () -> Unit = {
+    val withContent: Draft.(Quote?) -> Draft = { quote ->
+        withContent(renderingPreferences.options.htmlComposer, composerStorage.signature(state.accountId), quote = quote)
+    }
+    val startDraft: (Draft) -> Unit = { content ->
         viewModel.newDraft()
         draftId = null
-        htmlDraft = false
+        draft = content
+        insertedBody = if (content.source?.kind == DraftKind.Forward) "" else content.body
     }
     val clearComposer: () -> Unit = {
         composing = false
         draft = Draft()
         attachments = emptyList()
         draftId = null
-        htmlDraft = false
+        insertedBody = ""
     }
     LaunchedEffect(composing, draft) {
         if (!composing || !written) return@LaunchedEffect
@@ -240,8 +257,7 @@ fun MailboxScreen(
         }
         val reply: (Mail) -> Unit = { mail ->
             if (!composed) {
-                startDraft()
-                draft = Draft(mail.address, mail.replySubject(), source = DraftSource(mail.id, DraftKind.Reply))
+                startDraft(Draft(mail.address, mail.replySubject(), source = DraftSource(mail.id, DraftKind.Reply)).withContent(null))
             } else scope.launch { snackbar.showSnackbar(draftResumed) }
             composing = true
         }
@@ -254,8 +270,7 @@ fun MailboxScreen(
                 val prepared = content(viewModel.openMessage(mail))
                 // The composer may have been opened meanwhile.
                 if (!composing) {
-                    startDraft()
-                    draft = prepared
+                    startDraft(prepared)
                     composing = true
                 }
             }
@@ -263,15 +278,19 @@ fun MailboxScreen(
         val replyAll: (Mail) -> Unit = { mail ->
             composeFrom(mail) { full ->
                 val (to, copies) = full.replyAllRecipients(account)
-                Draft(to, full.replySubject(), source = DraftSource(full.id, DraftKind.ReplyAll), cc = copies)
+                Draft(to, full.replySubject(), source = DraftSource(full.id, DraftKind.ReplyAll), cc = copies).withContent(null)
             }
         }
         val forward: (Mail) -> Unit = { mail ->
             composeFrom(mail) { full ->
-                val quote = if (provider.forwardedContent == ForwardedContent.ByServer) "" else "\n\n" + getString(
-                    Res.string.forwarded_message, "${full.sender} <${full.address}>", receivedLabel(full.receivedAt), full.subject, full.recipient,
-                ) + "\n\n" + full.body
-                Draft(subject = full.forwardSubject(), body = quote, source = DraftSource(full.id, DraftKind.Forward))
+                val quote = if (provider.forwardedContent == ForwardedContent.ByServer) null else {
+                    val header = getString(
+                        Res.string.forwarded_message, "${full.sender} <${full.address}>", receivedLabel(full.receivedAt), full.subject, full.recipient,
+                    ) + "\n\n"
+                    val html = withContext(Dispatchers.Default) { full.htmlBody?.let(::quotableHtml) ?: textToHtml(full.body) }
+                    Quote(header + full.body, textToHtml(header) + html)
+                }
+                Draft(subject = full.forwardSubject(), source = DraftSource(full.id, DraftKind.Forward)).withContent(quote)
             }
         }
         val addAccount: () -> Unit = {
@@ -301,7 +320,7 @@ fun MailboxScreen(
                     floatingActionButton = {
                         if (selected == null || twoPanes) {
                             MediumExtendedFloatingActionButton(
-                                onClick = { if (!composed) startDraft(); composing = true },
+                                onClick = { if (!composed) startDraft(Draft().withContent(null)); composing = true },
                                 icon = { Icon(Icons.EditW500Rounded, null) },
                                 text = { Text(stringResource(Res.string.compose)) },
                             )
@@ -428,7 +447,7 @@ fun MailboxScreen(
                                                 } else perform {
                                                     val resumed = viewModel.resumeDraft(mail)
                                                     draft = resumed.toDraft()
-                                                    htmlDraft = resumed.htmlBody != null
+                                                    insertedBody = ""
                                                     composing = true
                                                 }
                                             } else perform {
@@ -530,7 +549,7 @@ fun MailboxScreen(
                 onDismiss = viewModel::dismissAttachments)
         }
         if (composing && ended == null) Composer(
-            draft, onDraft = { draft = it }, from = account,
+            draft, onDraft = { draft = it }, onHtmlBody = { html, text -> if (composing) draft = draft.copy(body = text, htmlBody = html) }, from = account,
             error = failure?.let { stringResource(it.title) }, onDismissError = viewModel::dismissFailure,
             enabled = !busy,
             draftNotice = stringResource(when (state.draftStatus.takeIf { provider.savesDrafts }) {
@@ -539,17 +558,14 @@ fun MailboxScreen(
                 DraftStatus.Saved -> Res.string.draft_saved
                 DraftStatus.Failed -> Res.string.draft_failed
             }),
-            contentNotice = when {
-                draft.source?.kind == DraftKind.Forward -> stringResource(when (provider.forwardedContent) {
-                    ForwardedContent.InDraft -> Res.string.forward_in_draft
-                    ForwardedContent.OnSend -> Res.string.forward_on_send
-                    ForwardedContent.ByServer -> Res.string.forward_by_server
-                })
-                htmlDraft -> stringResource(Res.string.draft_formatting)
-                else -> null
-            },
+            contentNotice = if (draft.source?.kind == DraftKind.Forward) stringResource(when (provider.forwardedContent) {
+                ForwardedContent.InDraft -> Res.string.forward_in_draft
+                ForwardedContent.OnSend -> Res.string.forward_on_send
+                ForwardedContent.ByServer -> Res.string.forward_by_server
+            }) else null,
             onDiscard = { viewModel.performExclusive { viewModel.discardDraft() } },
             searchContacts = viewModel::searchContacts,
+            showImages = renderingPreferences.options.images,
             attachments = attachments,
             onAttach = { picked -> attachments = (attachments + picked).distinctBy { it.uri } },
             onRemoveAttachment = { attachments = attachments - it },

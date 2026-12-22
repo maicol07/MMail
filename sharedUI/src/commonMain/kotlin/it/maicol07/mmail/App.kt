@@ -30,6 +30,7 @@ fun App(
     renderingPreferences: RenderingPreferences = rememberRenderingPreferences(),
     notificationPreferences: NotificationPreferences = rememberNotificationPreferences(),
     platformNotificationActions: PlatformNotificationActions = rememberPlatformNotificationActions(),
+    composerStorage: ComposerStorage = rememberComposerStorage(),
     /** A message to open, such as a tapped notification; consumed through [onOpenRequestHandled]. */
     openRequest: MessageTarget? = null,
     onOpenRequestHandled: () -> Unit = {},
@@ -96,7 +97,7 @@ fun App(
                     entryProvider = entryProvider {
                         entry(Destination.Mailbox) {
                             savedScreens.SaveableStateProvider(state.accountId ?: "signed-out") {
-                                MailboxScreen(viewModel, renderingPreferences, onSettings = { backStack.add(Destination.Settings) },
+                                MailboxScreen(viewModel, renderingPreferences, composerStorage, onSettings = { backStack.add(Destination.Settings) },
                                     onAddAccount = if (registry.providers.isEmpty()) null else { { addingAccount = true } },
                                     registry = registry.takeIf { it.providers.isNotEmpty() },
                                     onSignIn = if (registry.providers.isEmpty()) null else signIn,
@@ -110,6 +111,7 @@ fun App(
                                     preferences = renderingPreferences,
                                     notificationPreferences = notificationPreferences,
                                     platformNotificationActions = platformNotificationActions,
+                                    composerStorage = composerStorage,
                                     state = state,
                                     registry = registry,
                                     onNavigate = { if (backStack.lastOrNull() == destination) backStack.add(it) },
@@ -120,6 +122,7 @@ fun App(
                                         viewModel.performExclusive {
                                             val removed = viewModel.uiState.value.accountId
                                             viewModel.signOut()
+                                            removed?.let(composerStorage::removeAccount)
                                             removed?.let { onSignedOut(it, viewModel.uiState.value.accounts) }
                                         }
                                     },

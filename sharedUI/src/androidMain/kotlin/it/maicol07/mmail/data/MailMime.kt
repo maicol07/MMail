@@ -59,9 +59,16 @@ private fun writeMime(
             setFrom(InternetAddress(from, true))
             recipients()
             setSubject(draft.subject, "UTF-8")
-            if (files.isEmpty()) setText(draft.body, "UTF-8")
+            val alternatives = draft.htmlBody?.let { html ->
+                // Clients show the last alternative they support.
+                MimeMultipart("alternative").apply {
+                    addBodyPart(MimeBodyPart().apply { setText(draft.body, "UTF-8") })
+                    addBodyPart(MimeBodyPart().apply { setText(html, "UTF-8", "html") })
+                }
+            }
+            if (files.isEmpty()) alternatives?.let(::setContent) ?: setText(draft.body, "UTF-8")
             else setContent(MimeMultipart().apply {
-                addBodyPart(MimeBodyPart().apply { setText(draft.body, "UTF-8") })
+                addBodyPart(MimeBodyPart().apply { alternatives?.let(::setContent) ?: setText(draft.body, "UTF-8") })
                 files.forEach { addBodyPart(attachmentPart(it)) }
             })
             sentDate = Date()

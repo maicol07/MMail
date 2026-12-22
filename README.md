@@ -86,7 +86,7 @@ The UI follows the device language, with English as the default and Italian tran
 
 **Reading.** HTML messages render with remote images, styles, and JavaScript blocked by default; each can be enabled for one message or in Settings. Attachments can be opened, saved, and shared. Inline (CID) images and attachments that are links to cloud files are not supported.
 
-**Composing.** Reply, reply all, and forward support Cc, Bcc, and attachments. Recipients and `@` mentions in the message suggest people from cached mail, then from the provider's contacts. A mention adds the person to To and is sent as plain text. Messages are composed as plain text, so forwarding loses the original HTML formatting.
+**Composing.** Reply, reply all, and forward support Cc, Bcc, and attachments. Recipients and `@` mentions in the message suggest people from cached mail, then from the provider's contacts. A mention adds the person to To and is sent as text. Messages are composed in HTML by default, with an option for plain text, and each account can have a formatted signature. Forwarding in HTML keeps the original formatting.
 
 **Drafts.** Outlook and Gmail save drafts to the server automatically; attachments are uploaded only when sending. EAS drafts stay in memory because EAS 14.1 cannot create them on the server.
 

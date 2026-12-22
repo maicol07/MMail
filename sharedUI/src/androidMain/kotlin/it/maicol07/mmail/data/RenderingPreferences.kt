@@ -19,13 +19,15 @@ internal fun loadRenderingPreferences(context: Context): RenderingPreferences {
             favicons = storage.getBoolean("favicons", true),
             swipeLeft = swipe("swipe_left", SwipeAction.Archive),
             swipeRight = swipe("swipe_right", SwipeAction.None),
+            htmlComposer = storage.getBoolean("html_composer", true),
         ),
         save = { value ->
             storage.edit().putBoolean("images", value.images).putBoolean("javascript", value.javaScript)
                 .putBoolean("external_styles", value.externalStyles)
                 .putBoolean("sender_pictures", value.senderPictures).putBoolean("directory_pictures", value.directoryPictures)
                 .putBoolean("gravatar", value.gravatar).putBoolean("favicons", value.favicons)
-                .putString("swipe_left", value.swipeLeft.name).putString("swipe_right", value.swipeRight.name).apply()
+                .putString("swipe_left", value.swipeLeft.name).putString("swipe_right", value.swipeRight.name)
+                .putBoolean("html_composer", value.htmlComposer).apply()
         },
     )
 }

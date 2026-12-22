@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -17,6 +18,9 @@ import it.maicol07.mmail.PlatformBackHandler
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.ErrorCard
+import it.maicol07.mmail.ui.components.HtmlEditor
+import it.maicol07.mmail.ui.components.HtmlEditorState
+import it.maicol07.mmail.ui.components.HtmlEditorToolbar
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.label
@@ -38,6 +42,7 @@ fun SettingsScreen(
     preferences: RenderingPreferences,
     notificationPreferences: NotificationPreferences,
     platformNotificationActions: PlatformNotificationActions,
+    composerStorage: ComposerStorage,
     state: MailboxUiState,
     registry: ProviderRegistry,
     onNavigate: (Destination) -> Unit,
@@ -55,6 +60,7 @@ fun SettingsScreen(
         Destination.SenderPictures -> Res.string.sender_pictures
         Destination.Notifications -> Res.string.notifications
         Destination.Accounts -> Res.string.accounts
+        Destination.Signature -> Res.string.signature
         else -> Res.string.settings
     }
     Scaffold(
@@ -102,6 +108,12 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     RenderingOptionsControls(preferences.options, preferences::update)
+                    SettingsSectionHeader(Res.string.composing)
+                    SegmentedListLayout {
+                        RenderingSwitch(Res.string.html_composer, Res.string.html_composer_description, preferences.options.htmlComposer, 0, 1) {
+                            preferences.update(preferences.options.copy(htmlComposer = it))
+                        }
+                    }
                 }
                 Destination.SwipeActions -> {
                     val options = preferences.options
@@ -151,6 +163,9 @@ fun SettingsScreen(
                             ) { Text(account.address) }
                         }
                     }
+                    if (state.account != null) SegmentedListLayout {
+                        SettingsLink(Res.string.signature, Res.string.signature_description, Icons.EditW500Rounded, 0, 1) { onNavigate(Destination.Signature) }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -166,9 +181,30 @@ fun SettingsScreen(
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.failure?.let { ErrorCard(stringResource(it.title), onDismissFailure) }
                 }
+                Destination.Signature -> state.accountId?.let { SignatureSettings(it, state.account.orEmpty(), composerStorage) }
                 Destination.Mailbox -> Unit
             }
         }
+    }
+}
+
+@Composable
+private fun SignatureSettings(accountId: String, address: String, storage: ComposerStorage) {
+    val editor = remember { HtmlEditorState() }
+    Text(
+        stringResource(Res.string.signature_notice, address),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 8.dp),
+    )
+    HtmlEditorToolbar(editor, enabled = true)
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        HtmlEditor(
+            storage.signature(accountId),
+            // Without text or images only empty markup is left.
+            onChange = { html, text -> storage.updateSignature(accountId, if (text.isBlank() && "<img" !in html) "" else html) },
+            state = editor, placeholder = stringResource(Res.string.signature), images = true, enabled = true, onFocus = {}, modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

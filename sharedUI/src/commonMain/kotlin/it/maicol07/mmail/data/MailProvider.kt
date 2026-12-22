@@ -59,6 +59,8 @@ data class Draft(
     val recipient: String = "", val subject: String = "", val body: String = "",
     val source: DraftSource? = null,
     val cc: String = "", val bcc: String = "",
+    /** Formatted content, with [body] as its plain-text alternative; null when composing plain text. */
+    val htmlBody: String? = null,
 ) {
     val isBlank: Boolean get() = listOf(recipient, cc, bcc, subject, body).all { it.isBlank() }
     /** A forward may have no text of its own. */
@@ -72,7 +74,7 @@ enum class DraftKind { Reply, ReplyAll, Forward }
 data class DraftSource(val id: String, val kind: DraftKind)
 
 /** The content of a message listed in Drafts, whose source is only known to the server. */
-fun Mail.toDraft(): Draft = Draft(recipient, subject, body, cc = cc, bcc = bcc)
+fun Mail.toDraft(): Draft = Draft(recipient, subject, body, cc = cc, bcc = bcc, htmlBody = htmlBody)
 
 /** Who adds the original attachments to a forward: the server draft, the client while sending, or the server along with the original text. */
 enum class ForwardedContent { InDraft, OnSend, ByServer }
