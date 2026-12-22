@@ -1,11 +1,12 @@
 # MMail
 
-Android email client built with Kotlin and Compose, using Material 3 Expressive. Outlook and Microsoft 365 mail are accessed through Microsoft Graph v1.0.
+Android email client built with Kotlin and Compose, using Material 3 Expressive. It supports several accounts across three providers: Outlook and Microsoft 365 through Microsoft Graph v1.0, Gmail and Google Workspace through the Gmail API, and Exchange servers through Exchange ActiveSync (EAS) 14.1.
 
 ## Modules
 
-- `sharedUI`: library containing the email model, provider contract, Android Outlook integration, theme, and screens. Uses the Kotlin Multiplatform plugin with Android as its only target.
+- `sharedUI`: library containing the email model, provider contract, Outlook, Google, and EAS integrations, theme, and screens. Uses the Kotlin Multiplatform plugin with Android as its only target.
 - `androidApp`: Android application, minimum API 26.
+- `relay-server`: optional self-hosted relay for realtime notifications, written in Rust.
 
 ## Getting started
 
@@ -31,7 +32,7 @@ outlook.signatureHash=YOUR_BASE64_SHA1_SIGNATURE_HASH
 
 Use the raw Base64 signature hash here, including any `+`, `/`, and trailing `=` characters. MMail constructs the encoded `msauth://it.maicol07.mmail/<signature-hash>` redirect for MSAL and the matching Android intent filter. Rebuild after changing these properties.
 
-Without this configuration, MMail builds and displays a setup message with sign-in disabled. Sign in with Microsoft to load real mail. Authentication uses the system browser; [MSAL](https://github.com/AzureAD/microsoft-authentication-library-for-android) manages cached credentials and silent token renewal. Signing out clears the app's account and in-memory mail/draft state; it does not sign out the browser's Microsoft session.
+Without this configuration, MMail builds but shows Outlook as not available; the other providers still work. Authentication uses the system browser; [MSAL](https://github.com/AzureAD/microsoft-authentication-library-for-android) manages cached credentials and silent token renewal. Signing out removes the selected account and its cached mail from the app; it does not sign out the browser's Microsoft session.
 
 ## Google setup
 
@@ -52,27 +53,46 @@ Google matches the app by package and certificate, so there is no client ID or s
 
 Mail works without the contact scopes. Accounts added before a contact permission was introduced must be added again to grant it. Directory suggestions also require the Workspace administrator to allow contact and profile sharing.
 
+## Exchange ActiveSync setup
+
+No registration is needed. Enter the server address, username, password, and email address when adding the account. The server must support EAS 14.1 with password sign-in over HTTPS and a trusted certificate. Servers that require device policies are not supported.
+
+## Realtime notifications
+
+Without further setup, MMail checks for new mail periodically, every 15 minutes by default. **Settings > Notifications > Realtime push notifications** delivers it sooner:
+
+- EAS accounts connect directly to their server.
+- Outlook and Gmail accounts need the self-hosted relay; Gmail also needs a Google Cloud Pub/Sub topic. See the [relay setup](relay-server/README.md).
+
+If the realtime connection drops, periodic checks continue unless the sync interval is set to manual.
+
 ## Verification
 
 ```powershell
 .\gradlew.bat :sharedUI:testAndroidHostTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 ```
 
-Host tests cover the mailbox model, Graph response validation, pagination, token destination checks, mutation payloads, and error handling without a live account. Android UI tests use an injected test provider and cover the filter bottom sheet, compact navigation, and attachment actions. Run them on a connected device or emulator with `:androidApp:connectedDebugAndroidTest`. Live Microsoft sign-in and token renewal require a configured registration and a test mailbox.
+Host tests cover the mailbox model and the Graph, Gmail, and EAS clients against mock servers, without a live account. Android UI tests use an injected test provider and cover the main mailbox, reader, and composer flows. Run them on a connected device or emulator with `:androidApp:connectedDebugAndroidTest`. The runner can uninstall the app afterwards, removing its accounts, so use a dedicated device or emulator. Live sign-in and token renewal require a configured registration and a test mailbox.
 
 ## Mail behavior and limits
 
 The UI follows the device language, with English as the default and Italian translations. Production contains no sample mail or hardcoded account.
 
-The UI includes search, filters in a bottom sheet opened from the top bar, starred messages, archiving, trash with undo, reading, and composing with replies. Attachments use rounded action chips. The layout shows the message list and detail from 840 dp, and permanent folder navigation from 1200 dp. Below these thresholds, it uses one screen at a time and a drawer, with shared transitions for avatars, subjects, and attachments.
+**Interface.** The message list and detail appear side by side from 840 dp, with permanent folder navigation from 1200 dp; smaller windows show one screen at a time. The theme follows the system, with dynamic colors on Android 12+ and the Material baseline colors on earlier versions. Swipe actions and notification buttons are configurable.
 
-The theme follows the system, with dynamic colors on Android 12+ and a green seed color on earlier versions. Navigation and list animations use Material Expressive motion tokens and respect the system animation scale. Material Symbols Rounded icons are generated with SymbolCraft.
+**Loading and sync.** The first load fetches up to 100 message summaries per main folder (Inbox only for Gmail); other folders and older pages load on demand. Later refreshes and background sync fetch only changes. Folders, summaries, and opened messages are cached on the device, but opening a message always needs a connection.
 
-Mail is refreshed after sign-in, startup, sending, and manual refresh from the folder drawer. Refresh loads only the first 100 summaries from each of Inbox, Sent Items, Archive, and Deleted Items. Use **Load more messages** in the list to retrieve another page; opening a message fetches its full plain-text body. Startup does not wait for the entire mailbox. Search and counters cover loaded messages and content, initially including previews rather than full bodies. Custom/nested folders, offline storage, delta synchronization, and background refresh are not implemented. Starred corresponds to Outlook flags in loaded folders excluding trash; its load-more action follows those folders' remaining pages.
+**Search.** Typing filters loaded messages; submitting also searches the current folder on the server. Starred covers loaded messages only.
 
-Reading, flagging, archiving, moving to trash, undo, sending, and replying update Graph. Moves use [immutable IDs](https://learn.microsoft.com/en-us/graph/outlook-immutable-id). Sending uses Graph's `sendMail` or `reply` endpoint and is never retried automatically. A successful response means [accepted for processing](https://learn.microsoft.com/en-us/graph/api/user-sendmail), not confirmed delivery. If sending cannot be confirmed, the draft remains available and an error asks you to check Outlook Sent mail before retrying.
+**Reading.** HTML messages render with remote images, styles, and JavaScript blocked by default; each can be enabled for one message or in Settings. Attachments can be opened, saved, and shared. Inline (CID) images and attachments that are links to cloud files are not supported.
 
-Attachment chips open the original message in Outlook using the system browser. Native attachment downloads/uploads and HTML rendering are not implemented. Drafts are local to the running UI and are not saved to Outlook. Mail changes persist on the server, while the in-memory mailbox is reloaded when the Activity is recreated.
+**Composing.** Reply, reply all, and forward support Cc, Bcc, and attachments. Recipients and `@` mentions in the message suggest people from cached mail, then from the provider's contacts. A mention adds the person to To and is sent as plain text. Messages are composed as plain text, so forwarding loses the original HTML formatting.
+
+**Drafts.** Outlook and Gmail save drafts to the server automatically; attachments are uploaded only when sending. EAS drafts stay in memory because EAS 14.1 cannot create them on the server.
+
+**Sending.** Sending is never retried automatically. A successful response means the server [accepted the message](https://learn.microsoft.com/en-us/graph/api/user-sendmail), not that it was delivered. If sending cannot be confirmed, the draft remains available and an error asks you to check Sent mail before trying again.
+
+**EAS limits.** Archive and other actions appear only when the server's folders support them. Autodiscover and OAuth sign-in are not implemented.
 
 Theme and motion reference: [Material 3 Expressive in Compose](https://android-developers.googleblog.com/2025/05/androidify-building-delightful-ui-with-compose.html).
 
