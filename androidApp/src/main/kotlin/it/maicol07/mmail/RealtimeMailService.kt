@@ -197,7 +197,16 @@ class RealtimeMailService : Service() {
                         val outlook = provider.registry.provider(ProviderKind.Outlook) as? OutlookProvider ?: continue
                         try {
                             outlook.selectAccount(account.id.substringAfter(':'))
-                            val existingId = subPrefs.getString("graph_id:${account.id}", null)
+                            val savedId = subPrefs.getString("graph_id:${account.id}", null)
+                            // A subscription keeps notifying the relay it was created for, so replace it when the relay changes.
+                            val existingId = savedId?.takeIf { subPrefs.getString("graph_url:${account.id}", null) == graphWebhookUrl }
+                            if (savedId != null && existingId == null) {
+                                try {
+                                    outlook.deleteSubscription(savedId)
+                                } catch (exception: MailProviderException) {
+                                    Log.w("MMail", "operation=graphUnsubscribe failure=${exception.failure}")
+                                }
+                            }
                             val existingExpiry = subPrefs.getLong("graph_exp:${account.id}", 0L)
                             val now = System.currentTimeMillis()
                             val sub = when {
@@ -220,6 +229,7 @@ class RealtimeMailService : Service() {
                             subPrefs.edit()
                                 .putString("graph_id:${account.id}", sub.first)
                                 .putLong("graph_exp:${account.id}", sub.second)
+                                .putString("graph_url:${account.id}", graphWebhookUrl)
                                 .apply()
                             subscriptionIds.add(sub.first)
                             subscriptionToAccount[sub.first] = account
@@ -235,9 +245,15 @@ class RealtimeMailService : Service() {
                         try {
                             google.selectAccount(account.id.substringAfter(':'))
                             val existingExpiry = subPrefs.getLong("gmail_exp:${account.id}", 0L)
-                            if (existingExpiry - System.currentTimeMillis() <= RENEW_THRESHOLD_MS) {
+                            val topicChanged = subPrefs.getString("gmail_topic:${account.id}", null) != topic
+                            if (topicChanged || existingExpiry - System.currentTimeMillis() <= RENEW_THRESHOLD_MS) {
+                                // Gmail allows one watched topic at a time.
+                                if (topicChanged && existingExpiry > 0L) google.stopWatch()
                                 val watch = google.watchInbox(topic)
-                                subPrefs.edit().putLong("gmail_exp:${account.id}", watch.expirationEpochMs).apply()
+                                subPrefs.edit()
+                                    .putLong("gmail_exp:${account.id}", watch.expirationEpochMs)
+                                    .putString("gmail_topic:${account.id}", topic)
+                                    .apply()
                             }
                             gmailAddresses.add(account.address.lowercase())
                             gmailToAccount[account.address.lowercase()] = account
