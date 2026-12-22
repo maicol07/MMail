@@ -309,6 +309,8 @@ class MailboxUiTest(
         showApp()
         compose.onNodeWithContentDescription(menu).performClick()
         compose.onNodeWithText(settings).performScrollTo().performClick()
+        // The rail navigates to settings after its ripple delay, so the first settings node appears later.
+        compose.waitUntil { compose.onAllNodesWithText(content).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(content).performClick()
         compose.onNodeWithText(images).performScrollTo().performClick().assertIsOn()
         compose.runOnIdle { assertEquals(RenderingOptions(images = true), renderingPreferences.options) }
