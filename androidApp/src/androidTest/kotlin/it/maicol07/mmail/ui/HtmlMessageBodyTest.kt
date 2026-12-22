@@ -86,6 +86,22 @@ class HtmlMessageBodyTest {
     }
 
     @Test
+    fun switchingAMessageTallerThanAConstraintToHtmlDoesNotCrash() {
+        var plainText by mutableStateOf(true)
+        compose.setContent {
+            Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    MessageBody("Email paragraph\n".repeat(8_000), "<p>Email paragraph</p>", plainText, RenderingOptions(), Modifier.fillMaxWidth().testTag("tall-body"))
+                }
+            }
+        }
+        val bounds = compose.onNodeWithTag("tall-body").getUnclippedBoundsInRoot()
+        assertTrue((bounds.bottom - bounds.top).value * compose.activity.resources.displayMetrics.density > 262_142)
+        compose.runOnIdle { plainText = false }
+        compose.waitUntil(10_000) { compose.runOnIdle { findWebView(compose.activity.window.decorView)?.progress == 100 } }
+    }
+
+    @Test
     fun changingRenderingOptionsPreservesTheParentScrollPosition() {
         val scroll = ScrollState(0)
         var options by mutableStateOf(RenderingOptions())
