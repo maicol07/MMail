@@ -89,8 +89,9 @@ class RealtimeMailService : Service() {
 
     private fun startForegroundNotification() {
         val notification = runBlocking { MailServices.notifications(this@RealtimeMailService).realtimeServiceNotification() }
-        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        // Not dataSync: Android 15+ stops it after 6 hours a day and does not let it start at boot.
+        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else {
             0
         }
