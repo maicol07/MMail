@@ -33,6 +33,25 @@ Use the raw Base64 signature hash here, including any `+`, `/`, and trailing `=`
 
 Without this configuration, MMail builds and displays a setup message with sign-in disabled. Sign in with Microsoft to load real mail. Authentication uses the system browser; [MSAL](https://github.com/AzureAD/microsoft-authentication-library-for-android) manages cached credentials and silent token renewal. Signing out clears the app's account and in-memory mail/draft state; it does not sign out the browser's Microsoft session.
 
+## Google setup
+
+1. Create a project in the [Google Cloud console](https://console.cloud.google.com/) and enable the **Gmail API** and the **People API** (recipient suggestions).
+2. Configure the OAuth consent screen. Choose the **External** audience to allow accounts outside your own Workspace organization, and add your accounts as test users while the app is in testing.
+3. Add the following scopes to the consent screen:
+
+| Scope (`https://www.googleapis.com/auth/...`) | Used for | Google classification |
+| --- | --- | --- |
+| `gmail.modify` | Reading, changing, and sending mail | Restricted |
+| `contacts.readonly` | Suggestions from saved contacts | Sensitive |
+| `contacts.other.readonly` | Suggestions from people you have emailed | Sensitive |
+| `directory.readonly` | Suggestions from the Google Workspace directory | Sensitive |
+
+4. Create an OAuth client of type **Android** with package `it.maicol07.mmail` and the SHA-1 fingerprint of the certificate signing your APK, as printed by `.\gradlew.bat :androidApp:signingReport`. Debug and release certificates each need their own client.
+
+Google matches the app by package and certificate, so there is no client ID or secret to add to `local.properties`. Google Play services are required on the device. Public release requires Google's verification of the restricted and sensitive scopes.
+
+Mail works without the contact scopes. Accounts added before a contact permission was introduced must be added again to grant it. Directory suggestions also require the Workspace administrator to allow contact and profile sharing.
+
 ## Verification
 
 ```powershell
