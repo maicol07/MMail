@@ -219,8 +219,11 @@ class MailboxUiTest(
     @Test
     fun unreadFilterAndNavigationKeepTheOpenedMessageVisible() {
         showApp()
-        val unreadChip = compose.onNode(hasText(unread) and isSelectable())
-        unreadChip.assertIsNotSelected().performClick().assertIsSelected()
+        val unreadOption = compose.onNode(hasText(unread) and isSelectable())
+        compose.onNodeWithTag("message-filter").performClick()
+        unreadOption.assertIsNotSelected().performClick()
+        compose.onNodeWithTag("message-filter").performClick()
+        unreadOption.assertIsSelected().performClick()
         compose.onNodeWithText(provider.message.subject).performClick()
         compose.onNodeWithContentDescription(back).assertIsDisplayed()
         compose.onNodeWithText(provider.message.body).assertExists()
@@ -237,7 +240,7 @@ class MailboxUiTest(
         compose.waitUntil { provider.pagesLoaded == 1 }
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithTag("message-list").performScrollToIndex(0)
-        compose.onNode(hasText(unread) and isSelectable()).assertIsDisplayed()
+        compose.onNodeWithTag("message-filter").assertIsDisplayed()
         compose.runOnIdle { provider.nextPageGate?.complete(Unit) }
         compose.onNodeWithTag("message-list").performScrollToNode(hasText(provider.olderMessage.subject))
         compose.onNodeWithText(provider.olderMessage.subject).assertIsDisplayed()

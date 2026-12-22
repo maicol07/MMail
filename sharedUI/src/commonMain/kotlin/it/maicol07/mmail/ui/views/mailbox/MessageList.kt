@@ -4,13 +4,10 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -27,6 +24,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -90,42 +88,31 @@ fun SharedTransitionScope.MessageList(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             item {
-                Column(
-                    Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             folderTitle(folder),
-                            style = MaterialTheme.typography.headlineSmallEmphasized,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         val unread = messages.count { it.unread }
-                        if (unread > 0) {
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                                Text(
-                                    stringResource(Res.string.unread_count, unread),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        } else if (messages.isNotEmpty()) {
+                        if (messages.isNotEmpty()) {
                             Text(
-                                stringResource(Res.string.message_count, messages.size),
+                                if (unread > 0) stringResource(Res.string.unread_count, unread)
+                                else stringResource(Res.string.message_count, messages.size),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (unread > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
                             )
                         }
                     }
-                    FilterChipRow(filter, onFilter)
+                    FilterMenu(filter, onFilter)
                 }
             }
             if (messages.isEmpty()) {
@@ -177,23 +164,27 @@ val MailFilter.title: StringResource
     }
 
 @Composable
-private fun FilterChipRow(filter: MailFilter, onFilter: (MailFilter) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        MailFilter.entries.forEach { item ->
-            val selected = filter == item
-            FilterChip(
-                selected = selected,
-                onClick = { onFilter(item) },
-                label = { Text(stringResource(item.title)) },
-                leadingIcon = if (selected) ({
-                    Icon(Icons.CheckW500Rounded, null, Modifier.size(FilterChipDefaults.IconSize))
-                }) else null,
-                shape = CircleShape,
-                modifier = Modifier.semantics { role = Role.RadioButton },
-            )
+private fun FilterMenu(filter: MailFilter, onFilter: (MailFilter) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val title = stringResource(filter.title)
+    val description = stringResource(Res.string.filters_active, title)
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.testTag("message-filter").semantics { contentDescription = description },
+        ) {
+            Text(title, maxLines = 1)
+            Icon(Icons.ExpandMoreW500Rounded, null, Modifier.padding(start = 4.dp).size(18.dp))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            MailFilter.entries.forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(item.title)) },
+                    onClick = { expanded = false; onFilter(item) },
+                    trailingIcon = if (item == filter) ({ Icon(Icons.CheckW500Rounded, null) }) else null,
+                    modifier = Modifier.semantics { role = Role.RadioButton; selected = item == filter },
+                )
+            }
         }
     }
 }
