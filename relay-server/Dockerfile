@@ -14,7 +14,7 @@ RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
 COPY src ./src
 RUN touch src/main.rs && cargo build --release
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot AS prod
 COPY --from=builder /app/target/release/mmail-push-relay /usr/local/bin/mmail-push-relay
 
 EXPOSE 8080
