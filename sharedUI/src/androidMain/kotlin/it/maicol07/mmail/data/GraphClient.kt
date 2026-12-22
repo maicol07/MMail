@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -40,6 +41,7 @@ internal class GraphClient(
     private val baseUrl: HttpUrl = "https://graph.microsoft.com/v1.0/".toHttpUrl(),
 ) {
     private val http = MailHttp
+    private val betaUrl = baseUrl.newBuilder("../beta/")!!.build()
     /**
      * Attachments each draft had before the first attempt to send files with it; any other is left over from a failed one.
      * ponytail: in memory, so files uploaded before the process died count as the draft's own; persist it if that matters.
@@ -396,7 +398,8 @@ internal class GraphClient(
                     if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
                     result.add(MailAttachment(id, value.getString("name"), value.optString("contentType"),
                         type in setOf("#microsoft.graph.fileAttachment", "#microsoft.graph.itemAttachment"), value.getLong("size"),
-                        contentId(if (value.isNull("contentId")) null else value.getString("contentId"))))
+                        contentId(if (value.isNull("contentId")) null else value.getString("contentId")),
+                        cloudLink = type == "#microsoft.graph.referenceAttachment"))
                 }
                 url = if (page.isNull("@odata.nextLink")) null else page.getString("@odata.nextLink").toHttpUrl()
             }
@@ -406,6 +409,15 @@ internal class GraphClient(
             throw MailProviderException(MailFailure.InvalidResponse, exception)
         }
         return result
+    }
+
+    /** The web address of a cloud attachment. Only the beta endpoint exposes it, so it is requested when the user opens the link. */
+    suspend fun cloudAttachmentUrl(mail: Mail, attachment: MailAttachment): String {
+        val value = request("GET", betaUrl.newBuilder().addPathSegments("me/messages").addPathSegment(mail.id)
+            .addPathSegment("attachments").addPathSegment(attachment.id).build())
+        // The sender controls this value: anything but a web page could start another app.
+        return value.optString("sourceUrl").toHttpUrlOrNull()?.takeIf { it.isHttps }?.toString()
+            ?: throw MailProviderException(MailFailure.InvalidResponse)
     }
 
     suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File) {
@@ -470,7 +482,7 @@ internal class GraphClient(
     private suspend fun authorized(method: String, url: HttpUrl, body: JSONObject?): Request {
         // Never send a bearer token to a pagination link outside this Graph endpoint.
         if (url.scheme != baseUrl.scheme || url.host != baseUrl.host || url.port != baseUrl.port ||
-            !url.encodedPath.startsWith(baseUrl.encodedPath) || url.username.isNotEmpty() || url.password.isNotEmpty()) {
+            listOf(baseUrl, betaUrl).none { url.encodedPath.startsWith(it.encodedPath) } || url.username.isNotEmpty() || url.password.isNotEmpty()) {
             throw MailProviderException(MailFailure.InvalidResponse)
         }
         return Request.Builder().url(url).header("Authorization", "Bearer ${token()}").header("Prefer", if (url.encodedPath.endsWith("/delta")) "IdType=\"ImmutableId\", odata.maxpagesize=100" else "IdType=\"ImmutableId\"")

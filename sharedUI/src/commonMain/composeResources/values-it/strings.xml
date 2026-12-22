@@ -100,6 +100,7 @@
     <string name="attachment_open_notice">I file vengono scaricati solo quando li apri, salvi o condividi.</string>
     <string name="attachment_size_unknown">Dimensione non disponibile</string>
     <string name="no_attachments">Nessun allegato disponibile.</string>
+    <string name="attachment_cloud_link">File nel cloud · Si apre nel browser</string>
     <string name="attachment_unsupported">Allegato nel cloud. Download non supportato.</string>
     <string name="error_attachment_app">Nessuna app installata può aprire questo tipo di file.</string>
     <string name="attach_files">Allega file</string>

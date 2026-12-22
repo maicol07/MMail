@@ -25,7 +25,7 @@ internal fun downloadFraction(bytes: Long, size: Long?): Float? = if (size != nu
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun AttachmentFileChip(file: MailAttachment, busy: Boolean, downloadedBytes: Long?, onOpen: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, modifier: Modifier = Modifier) {
-    val enabled = !busy && file.downloadable
+    val enabled = !busy && (file.downloadable || file.cloudLink)
     val type = file.name.substringAfterLast('.', "").uppercase().ifBlank { file.contentType.ifBlank { "application/octet-stream" } }
     val pdf = file.contentType == "application/pdf" || type == "PDF"
     Surface(
@@ -36,11 +36,12 @@ fun AttachmentFileChip(file: MailAttachment, busy: Boolean, downloadedBytes: Lon
             Surface(
                 shape = RoundedCornerShape(12.dp), modifier = Modifier.size(48.dp),
                 color = if (pdf) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-            ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.DescriptionW500Rounded, null) } }
+            ) { Box(contentAlignment = Alignment.Center) { Icon(if (file.cloudLink) Icons.LinkW500Rounded else Icons.DescriptionW500Rounded, null) } }
             Column(Modifier.weight(1f)) {
                 Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    type + " · " + (downloadedBytes?.let { attachmentSizeLabel(it) + " / " } ?: "") + (file.size?.let { attachmentSizeLabel(it) } ?: stringResource(Res.string.attachment_size_unknown)),
+                    // The size of a link is that of its metadata, not of the file.
+                    if (file.cloudLink) stringResource(Res.string.attachment_cloud_link) else type + " · " + (downloadedBytes?.let { attachmentSizeLabel(it) + " / " } ?: "") + (file.size?.let { attachmentSizeLabel(it) } ?: stringResource(Res.string.attachment_size_unknown)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -49,13 +50,15 @@ fun AttachmentFileChip(file: MailAttachment, busy: Boolean, downloadedBytes: Lon
                     val bar = Modifier.fillMaxWidth().padding(top = 8.dp)
                     if (fraction == null) LinearProgressIndicator(bar) else LinearProgressIndicator({ fraction }, bar)
                 }
-                if (!file.downloadable) Text(stringResource(Res.string.attachment_unsupported), style = MaterialTheme.typography.bodySmall)
+                if (!file.downloadable && !file.cloudLink) Text(stringResource(Res.string.attachment_unsupported), style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = onSave, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
-                Icon(Icons.DownloadW500Rounded, stringResource(Res.string.attachment_save_file, file.name))
-            }
-            IconButton(onClick = onShare, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
-                Icon(Icons.ShareW500Rounded, stringResource(Res.string.attachment_share_file, file.name))
+            if (!file.cloudLink) {
+                IconButton(onClick = onSave, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.DownloadW500Rounded, stringResource(Res.string.attachment_save_file, file.name))
+                }
+                IconButton(onClick = onShare, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.ShareW500Rounded, stringResource(Res.string.attachment_share_file, file.name))
+                }
             }
         }
     }

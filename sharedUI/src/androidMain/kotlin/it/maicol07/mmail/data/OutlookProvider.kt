@@ -227,6 +227,7 @@ class OutlookProvider(
         graph.deleteSubscription(subscriptionId)
 
     override suspend fun listAttachments(mail: Mail): List<MailAttachment> = graph.loadAttachments(mail)
+    override suspend fun cloudAttachmentUrl(mail: Mail, attachment: MailAttachment): String = graph.cloudAttachmentUrl(mail, attachment)
     override suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File) =
         graph.downloadAttachment(mail, attachment, destination)
 }

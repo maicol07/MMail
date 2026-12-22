@@ -100,6 +100,7 @@
     <string name="attachment_open_notice">Files download only when you open, save or share them.</string>
     <string name="attachment_size_unknown">Size unavailable</string>
     <string name="no_attachments">No attachments are available.</string>
+    <string name="attachment_cloud_link">Cloud file · Opens in the browser</string>
     <string name="attachment_unsupported">Cloud attachment. Downloading is not supported.</string>
     <string name="error_attachment_app">No app is installed that can open this file type.</string>
     <string name="attach_files">Attach files</string>

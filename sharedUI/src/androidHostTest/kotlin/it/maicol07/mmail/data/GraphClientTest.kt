@@ -28,6 +28,7 @@ class GraphClientTest {
             assertEquals(2, files.size)
             assertEquals(4L, files.first().size)
             assertTrue(!files.last().downloadable)
+            assertEquals(listOf(false, true), files.map { it.cloudLink })
             assertEquals(listOf("logo@id", null), files.map { it.contentId })
             val request = server.takeRequest()
             assertTrue("microsoft.graph.fileAttachment/contentId" in request.requestUrl!!.queryParameter("\$select")!!)
@@ -43,6 +44,22 @@ class GraphClientTest {
             server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(18 * 1024 * 1024))))
             client.downloadAttachment(mail, files.first(), destination)
             assertEquals(18L * 1024 * 1024, destination.length())
+        }
+    }
+
+    @Test fun resolvesCloudAttachmentsThroughBetaAndAcceptsOnlyHttpsLinks() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = GraphClient({ "token" }, server.url("/v1.0/"))
+            val mail = decodeMail(message(), Folder.Inbox, "Body")
+            val file = MailAttachment("cloud/ID=", "cloud.docx", "", downloadable = false, cloudLink = true)
+            server.enqueue(MockResponse().setBody("""{"sourceUrl":"https://contoso.sharepoint.com/Shared Documents/cloud.docx?web=1"}"""))
+            assertEquals("https://contoso.sharepoint.com/Shared%20Documents/cloud.docx?web=1", client.cloudAttachmentUrl(mail, file))
+            assertEquals("/beta/me/messages/immutable%2Fid=/attachments/cloud%2FID=", server.takeRequest().path)
+            for (body in listOf("{}", """{"sourceUrl":null}""", """{"sourceUrl":"intent://evil"}""", """{"sourceUrl":"http://contoso.com/file"}""")) {
+                server.enqueue(MockResponse().setBody(body))
+                assertEquals(MailFailure.InvalidResponse, assertFailsWith<MailProviderException> { client.cloudAttachmentUrl(mail, file) }.failure)
+            }
         }
     }
 

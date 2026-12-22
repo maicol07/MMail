@@ -53,6 +53,8 @@ data class MailAttachment(
     val id: String, val name: String, val contentType: String, val downloadable: Boolean = true, val size: Long? = null,
     /** What `cid:` URLs in the HTML body refer to; never persisted. */
     val contentId: String? = null,
+    /** A link to a cloud file, which opens in the browser instead of downloading; never persisted. */
+    val cloudLink: Boolean = false,
 ) {
     init { require(size == null || size >= 0) }
 }

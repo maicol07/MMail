@@ -333,12 +333,12 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
 
     suspend fun openAttachment(attachment: MailAttachment) {
         val (mail, files) = state.attachments ?: return
-        if (attachment !in files || !attachment.downloadable) throw MailProviderException(MailFailure.Rejected)
+        if (attachment !in files) throw MailProviderException(MailFailure.Rejected)
         openAttachment(mail.copy(attachments = files), attachment)
     }
 
     suspend fun openAttachment(mail: Mail, attachment: MailAttachment) {
-        validateAttachment(mail, attachment)
+        if (!attachment.cloudLink || attachment !in mail.attachments) validateAttachment(mail, attachment)
         trackDownload(mail, attachment) { provider.openAttachment(mail, attachment, it) }
         dismissAttachments()
     }

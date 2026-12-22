@@ -31,6 +31,8 @@ abstract class NativeAttachmentProvider(context: Context) : AccountMailProvider 
     private val attachments = NativeAttachments(context.applicationContext)
     protected abstract suspend fun listAttachments(mail: Mail): List<MailAttachment>
     protected abstract suspend fun downloadAttachment(mail: Mail, attachment: MailAttachment, destination: File)
+    /** The HTTPS address of a [MailAttachment.cloudLink]. */
+    protected open suspend fun cloudAttachmentUrl(mail: Mail, attachment: MailAttachment): String = throw MailProviderException(MailFailure.Rejected)
 
     /** Stages the attachments, each at most [maxBytes], for [send]. */
     internal suspend fun staged(attachments: List<OutgoingAttachment>, maxBytes: Long, send: suspend (StagedAttachments) -> Unit) =
@@ -44,7 +46,9 @@ abstract class NativeAttachmentProvider(context: Context) : AccountMailProvider 
     override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = withContext(Dispatchers.IO) {
         listAttachments(mail).map { it.copy(contentType = attachmentMimeType(it)) }
     }
-    override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = attachments.open(attachment, download(mail, attachment, onProgress))
+    override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) =
+        if (attachment.cloudLink) attachments.openLink(cloudAttachmentUrl(mail, attachment))
+        else attachments.open(attachment, download(mail, attachment, onProgress))
     override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = attachments.share(attachment, download(mail, attachment, onProgress))
     override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) {
         attachments.save(destination) { download(mail, attachment, onProgress) }
@@ -148,8 +152,11 @@ internal class NativeAttachments(private val context: Context) {
 
     fun open(attachment: MailAttachment, file: File) {
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri(file), attachmentMimeType(attachment))
-        launch(intent, file)
+        grantRead(intent, file)
+        launch(intent)
     }
+
+    fun openLink(url: String) = launch(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
 
     fun share(attachment: MailAttachment, file: File) {
         val intent = Intent(Intent.ACTION_SEND).setType(attachmentMimeType(attachment)).putExtra(Intent.EXTRA_STREAM, uri(file))
@@ -166,8 +173,7 @@ internal class NativeAttachments(private val context: Context) {
         intent.clipData = ClipData.newRawUri("", uri(file))
     }
 
-    private fun launch(intent: Intent, file: File) {
-        grantRead(intent, file)
+    private fun launch(intent: Intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try { context.startActivity(intent) }
         catch (exception: ActivityNotFoundException) { throw MailProviderException(MailFailure.NoAttachmentApp, exception) }
