@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -266,8 +267,8 @@ class RealtimeMailService : Service() {
         )
         relayClient = client
 
-        // Renewal coroutine for Graph subscriptions & Gmail watches.
-        scope.launch {
+        // Renewal coroutine for Graph subscriptions & Gmail watches; a child of this loop, so it stops when the relay changes.
+        CoroutineScope(currentCoroutineContext()).launch {
             while (isActive) {
                 delay(RENEW_CHECK_INTERVAL_MS)
                 ensureSubscriptions()
