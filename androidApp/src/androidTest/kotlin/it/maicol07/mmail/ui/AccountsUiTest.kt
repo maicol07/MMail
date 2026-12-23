@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.intl.LocaleList
@@ -185,6 +187,34 @@ class AccountsUiTest {
         compose.onNodeWithContentDescription("Open folders").performClick()
         compose.onNode(hasText("Projects") and hasClickAction()).assertIsDisplayed()
         compose.runOnIdle { assertTrue(provider.photos > 0) }
+    }
+
+    @Test
+    fun swipingTheAccountButtonFollowsTheFingerAndSwitchesOnRelease() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
+                Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                    App(MultipleAccountsProvider(), mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), RenderingPreferences(RenderingOptions()) {})
+                }
+            }
+        }
+        val button = compose.onNodeWithTag("toolbar-account-switcher")
+        // A busy mailbox does not switch.
+        val awaitIdle = { compose.waitUntil(10_000) { compose.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).fetchSemanticsNodes().isEmpty() } }
+        val awaitMessage = { subject: String -> compose.waitUntil(10_000) { compose.onNodeWithText(subject).isDisplayed() } }
+        awaitIdle()
+        // A drag taken slowly back to the start changes nothing.
+        button.performTouchInput { down(center); repeat(4) { moveBy(Offset(0f, 10.dp.toPx())) }; repeat(4) { moveBy(Offset(0f, -10.dp.toPx()), delayMillis = 200) }; up() }
+        compose.waitForIdle()
+        awaitIdle()
+        button.assertContentDescriptionEquals("Account: a@example.com")
+        button.performTouchInput { down(center); repeat(6) { moveBy(Offset(0f, 10.dp.toPx())) } }
+        compose.onNodeWithText("Message a").assertIsDisplayed()
+        button.performTouchInput { up() }
+        awaitMessage("Message b")
+        awaitIdle()
+        button.performTouchInput { swipeUp(startY = centerY, endY = centerY - 60.dp.toPx()) }
+        awaitMessage("Message a")
     }
 
     @Test

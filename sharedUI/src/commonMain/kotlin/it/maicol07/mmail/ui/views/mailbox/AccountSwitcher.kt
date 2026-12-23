@@ -1,8 +1,11 @@
 package it.maicol07.mmail.ui.views.mailbox
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -12,7 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -36,6 +39,9 @@ import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.WithAccountAvatars
 import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
 import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -55,33 +61,43 @@ fun AccountSwitcherButton(
     val fallbackLabel = stringResource(Res.string.push_status_fallback_short)
     val label = if (showFallbackDot) "${stringResource(Res.string.account_switcher, account)} · $fallbackLabel"
     else stringResource(Res.string.account_switcher, account)
-    val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
-    val currentViews by rememberUpdatedState(accounts.map { it.id } + ALL_ACCOUNTS)
-    val currentViewId by rememberUpdatedState(viewId)
+    val views = accounts.map { it.id } + ALL_ACCOUNTS
+    // The avatars sit on a vertical strip: dragging down reveals the next view, dragging up the previous one.
+    val travel = with(LocalDensity.current) { 48.dp.toPx() }
+    val switchDistance = travel / 2
+    val flingVelocity = with(LocalDensity.current) { 125.dp.toPx() }
+    val offset = remember(travel) { Animatable(0f).apply { updateBounds(-travel, travel) } }
+    val dragged by remember(offset) { derivedStateOf { offset.value != 0f } }
+    val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val scope = rememberCoroutineScope()
     val currentBusy by rememberUpdatedState(busy)
-    val currentOnQuickSwitch by rememberUpdatedState(onQuickSwitch)
-
-    val swipeModifier = Modifier.pointerInput(Unit) {
-        var totalDrag = 0f
-        var switched = false
-        detectVerticalDragGestures(
-            onDragStart = {
-                totalDrag = 0f
-                switched = false
-            },
-            onVerticalDrag = { _, dragAmount ->
-                if (switched || currentBusy || currentViews.size < 3) return@detectVerticalDragGestures
-                totalDrag += dragAmount
-                if (totalDrag > swipeThresholdPx || totalDrag < -swipeThresholdPx) {
-                    val index = currentViews.indexOf(currentViewId).coerceAtLeast(0)
-                    val delta = if (totalDrag > 0f) 1 else -1
-                    val nextIndex = (index + delta + currentViews.size) % currentViews.size
-                    currentOnQuickSwitch(currentViews[nextIndex])
-                    switched = true
-                }
-            },
-        )
-    }
+    // The view just swiped to, shown until the queued switch completes or fails.
+    var pendingId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(viewId, busy, pendingId) { if (!busy || pendingId == viewId) pendingId = null }
+    val shownId = pendingId ?: viewId
+    val neighbor: (Int) -> String = { delta -> views[(views.indexOf(shownId).coerceAtLeast(0) + delta).mod(views.size)] }
+    val swipeModifier = Modifier.draggable(
+        state = rememberDraggableState { delta ->
+            // Applied at once: a queued snap would cancel the settling animation after the release.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.snapTo(offset.value + delta) }
+        },
+        orientation = Orientation.Vertical,
+        enabled = views.size >= 3,
+        onDragStopped = { velocity ->
+            val direction = if (offset.value > 0f) 1 else -1
+            val speed = velocity * direction
+            // A busy mailbox cannot switch: the avatar springs back.
+            val switches = !currentBusy && offset.value != 0f &&
+                (speed > flingVelocity || (abs(offset.value) > switchDistance && speed > -flingVelocity))
+            offset.animateTo(if (switches) direction * travel else 0f, settleSpec, velocity)
+            if (switches) {
+                val target = neighbor(direction)
+                onQuickSwitch(target)
+                pendingId = target
+                offset.snapTo(0f)
+            }
+        },
+    )
 
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
@@ -98,14 +114,17 @@ fun AccountSwitcherButton(
                 .semantics { contentDescription = label },
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (viewId == ALL_ACCOUNTS) AllAccountsAvatar(34.dp) else SenderAvatar(
-                    name = account,
-                    index = 0,
-                    address = account,
-                    owner = true,
-                    shape = CircleShape,
-                    size = 34.dp,
-                )
+                for (slot in if (dragged) -1..1 else 0..0) {
+                    val id = if (slot == 0) shownId else neighbor(slot)
+                    key(id) {
+                        Box(Modifier.graphicsLayer { translationY = offset.value - slot * travel }) {
+                            val address = if (id == viewId) account else accounts.find { it.id == id }?.address.orEmpty()
+                            if (id == ALL_ACCOUNTS) AllAccountsAvatar(34.dp) else WithAccountAvatars(id) {
+                                SenderAvatar(name = address, index = 0, address = address, owner = true, shape = CircleShape, size = 34.dp)
+                            }
+                        }
+                    }
+                }
                 if (showFallbackDot) {
                     Box(
                         modifier = Modifier
