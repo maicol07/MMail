@@ -1,6 +1,8 @@
 package it.maicol07.mmail.ui.components
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -92,7 +94,8 @@ fun SenderAvatar(
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (loaded == null) {
-                Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                // Hidden, or screen readers spell the initial before the name.
+                Text(name.take(1).uppercase(), Modifier.semantics { hideFromAccessibility() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             } else {
                 Image(loaded, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
             }

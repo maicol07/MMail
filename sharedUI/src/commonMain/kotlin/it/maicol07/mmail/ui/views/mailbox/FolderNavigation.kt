@@ -16,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -111,7 +114,7 @@ fun FolderNavigationRail(
                     FilledTonalIconButton(
                         onClick = { scope.launch { railState.collapse() } },
                         shapes = IconButtonDefaults.shapes(),
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             if (hideOnCollapse) Icons.CloseW500Rounded else Icons.MenuW500Rounded,
@@ -191,7 +194,7 @@ private fun FolderNavigationContent(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.primary,
-                modifier = Modifier.padding(start = 24.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
+                modifier = Modifier.semantics { heading() }.padding(start = 24.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
             )
         }
         standardFolders.forEach { folder ->
@@ -342,6 +345,7 @@ private fun FolderRailItem(
     railExpanded: Boolean,
 ) {
     val unread = mailbox.unreadIn(folder)
+    val unreadLabel = stringResource(Res.string.unread_count, unread)
     val isSelected = selected == folder
     val colors = MaterialTheme.colorScheme
     val iconVector = folderIcon(folder, isSelected)
@@ -356,6 +360,7 @@ private fun FolderRailItem(
                 BadgedBox(
                     badge = {
                         Badge(
+                            Modifier.clearAndSetSemantics { contentDescription = unreadLabel },
                             containerColor = if (isSelected) colors.primary else colors.secondaryContainer,
                             contentColor = if (isSelected) colors.onPrimary else colors.onSecondaryContainer,
                         ) { Text(unread.toString()) }
@@ -380,6 +385,7 @@ private fun FolderRailItem(
                     )
                     if (unread > 0) {
                         Badge(
+                            Modifier.clearAndSetSemantics { contentDescription = unreadLabel },
                             containerColor = if (isSelected) colors.primary else colors.secondaryContainer,
                             contentColor = if (isSelected) colors.onPrimary else colors.onSecondaryContainer,
                         ) {

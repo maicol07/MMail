@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -401,13 +402,27 @@ class MailboxUiTest(
         val select = if (italian) "Seleziona" else "Select"
         val row = compose.onNode(SemanticsMatcher("has the select action") { node ->
             node.config.getOrElse(SemanticsActions.CustomActions) { emptyList() }.any { it.label == select }
-        } and hasAnyDescendant(hasText(provider.message.subject)))
+        } and hasText(provider.message.subject))
         row.performCustomAccessibilityActionWithLabel(select)
         compose.onNodeWithContentDescription(if (italian) "Altre azioni" else "More actions").performClick()
         compose.onNodeWithText(if (italian) "Sposta" else "Move").performClick()
         compose.onNodeWithText(if (italian) "Archivio" else "Archive").performClick()
         compose.waitUntil { provider.moves.isNotEmpty() }
         compose.runOnIdle { assertEquals(listOf("test-id" to Folder.Archive), provider.moves) }
+    }
+
+    @Test
+    fun screenReadersGetLabelsUnreadStateAndHeadings() {
+        val italian = languageTag == "it"
+        showApp()
+        val isHeading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        val row = compose.onNode(hasText(provider.message.subject) and hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+        compose.onNode(hasContentDescription(if (italian) "Scrivi" else "Compose") and hasClickAction()).assertIsDisplayed()
+        row.assert(hasContentDescription(unread)).assert(!SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        compose.onNode(isHeading and hasText(if (italian) "Posta in arrivo" else "Inbox")).assertIsDisplayed()
+        row.performClick()
+        compose.onNode(isHeading and hasText(provider.message.subject)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(if (italian) "Preferiti" else "Starred").assertIsOff().performClick().assertIsOn()
     }
 
     @Test

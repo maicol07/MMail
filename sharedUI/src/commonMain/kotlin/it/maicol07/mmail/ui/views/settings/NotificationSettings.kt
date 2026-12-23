@@ -15,6 +15,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
@@ -233,9 +237,9 @@ fun NotificationSettingsContent(
             accounts.forEachIndexed { index, account ->
                 val accountPrefs = options.forAccount(account.id)
                 ListItem(
-                    onClick = {
-                        applyUpdate(options.withAccount(account.id, accountPrefs.copy(enabled = !accountPrefs.enabled)))
-                    },
+                    checked = accountPrefs.enabled,
+                    onCheckedChange = { applyUpdate(options.withAccount(account.id, accountPrefs.copy(enabled = it))) },
+                    modifier = Modifier.semantics { role = Role.Switch },
                     leadingContent = {
                         SenderAvatar(account.address, index, address = account.address, owner = account.id == activeAccountId)
                     },
@@ -276,12 +280,7 @@ fun NotificationSettingsContent(
                         }
                     },
                     trailingContent = {
-                        Switch(
-                            checked = accountPrefs.enabled,
-                            onCheckedChange = { checked ->
-                                applyUpdate(options.withAccount(account.id, accountPrefs.copy(enabled = checked)))
-                            },
-                        )
+                        Switch(checked = accountPrefs.enabled, onCheckedChange = null)
                     },
                     shapes = ListItemDefaults.expressiveSegmentedShapes(index, accounts.size),
                     colors = ListItemDefaults.expressiveSegmentedColors(),
@@ -376,7 +375,7 @@ private fun NotificationSectionHeader(title: StringResource) {
         stringResource(title),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 8.dp),
+        modifier = Modifier.semantics { heading() }.padding(start = 8.dp),
     )
 }
 

@@ -79,6 +79,7 @@
     <string name="recipient">Recipient</string>
     <string name="subject">Subject</string>
     <string name="body">Write something…</string>
+    <string name="suggested_contacts">Suggested contacts</string>
     <string name="invalid_recipient">Enter valid email addresses, separated by commas</string>
     <string name="draft_notice">Your text stays available while the app is open.</string>
     <string name="draft_resumed">Resumed your existing draft</string>

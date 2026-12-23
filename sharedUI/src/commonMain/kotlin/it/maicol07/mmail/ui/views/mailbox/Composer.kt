@@ -22,6 +22,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -113,7 +118,7 @@ fun Composer(
                             DraftKind.ReplyAll -> Res.string.reply_all
                             DraftKind.Forward -> Res.string.forward
                         }),
-                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() },
                     )
                     if (enabled) MailAction(Icons.DeleteW500Rounded, stringResource(Res.string.discard_draft), { confirmingDiscard = true })
                     Button(
@@ -271,6 +276,7 @@ private fun RecipientField(
         onValueChange((completed.distinctBy { it.lowercase() } + listOf(typed).filter { it.isNotBlank() }).joinToString(", "))
     }
     val invalid = recipients.any { !isValidRecipient(it) } || !active && text.isNotBlank() && !isValidRecipient(text)
+    val invalidLabel = stringResource(Res.string.invalid_recipient)
     val interactions = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     Column {
@@ -281,6 +287,7 @@ private fun RecipientField(
                 change(recipients + completed, rest)
             },
             modifier = Modifier.fillMaxWidth()
+                .semantics { if (invalid) error(invalidLabel) }
                 .onFocusChanged {
                     if (it.isFocused) onActive() else if (focused && isValidRecipient(text)) change(recipients + text.trim(), "")
                     focused = it.isFocused
@@ -299,7 +306,7 @@ private fun RecipientField(
                     value = value, enabled = enabled, singleLine = false, visualTransformation = VisualTransformation.None,
                     interactionSource = interactions, isError = invalid, colors = colors,
                     label = { Text(label) }, trailingIcon = trailingIcon,
-                    supportingText = if (invalid) { { Text(stringResource(Res.string.invalid_recipient)) } } else null,
+                    supportingText = if (invalid) { { Text(invalidLabel) } } else null,
                     innerTextField = {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                             recipients.forEach { address ->
@@ -333,10 +340,13 @@ private fun RecipientChip(address: String, enabled: Boolean, onRemove: () -> Uni
 @Composable
 private fun ContactSuggestions(query: String, excluded: List<String>, search: (String) -> Flow<List<Contact>>, onSelect: (Contact) -> Unit) {
     val contacts by produceState(emptyList<Contact>(), query) { search(query).collect { value = it } }
-    Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
-        contacts.filter { contact -> excluded.none { it.equals(contact.address, ignoreCase = true) } }.forEachIndexed { index, contact ->
+    val shown = contacts.filter { contact -> excluded.none { it.equals(contact.address, ignoreCase = true) } }
+    val title = stringResource(Res.string.suggested_contacts)
+    // The pane title announces the suggestions once, when the first ones appear.
+    Column(Modifier.fillMaxWidth().semantics { if (shown.isNotEmpty()) paneTitle = title }.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+        shown.forEachIndexed { index, contact ->
             Row(
-                Modifier.fillMaxWidth().clickable { onSelect(contact) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { onSelect(contact) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val name = contact.name.ifBlank { contact.address }

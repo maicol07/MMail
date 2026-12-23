@@ -11,6 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
@@ -54,7 +57,7 @@ fun SettingsScreen(
     onNotificationSettingsChanged: () -> Unit,
 ) {
     PlatformBackHandler(true, onBack)
-    val title = when (destination) {
+    val title = stringResource(when (destination) {
         Destination.Content -> Res.string.content_options
         Destination.SwipeActions -> Res.string.swipe_actions
         Destination.SenderPictures -> Res.string.sender_pictures
@@ -62,11 +65,12 @@ fun SettingsScreen(
         Destination.Accounts -> Res.string.accounts
         Destination.Signature -> Res.string.signature
         else -> Res.string.settings
-    }
+    })
     Scaffold(
+        modifier = Modifier.semantics { paneTitle = title },
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            TopAppBar(title = { Text(stringResource(title)) }, navigationIcon = {
+            TopAppBar(title = { Text(title, Modifier.semantics { heading() }) }, navigationIcon = {
                 MailAction(Icons.ArrowBackW500Rounded, stringResource(Res.string.navigate_back), onBack)
             })
         },
@@ -242,7 +246,7 @@ private fun SettingsSectionHeader(title: StringResource) {
         stringResource(title),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 8.dp),
+        modifier = Modifier.semantics { heading() }.padding(start = 8.dp),
     )
 }
 

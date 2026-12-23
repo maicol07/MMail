@@ -16,6 +16,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,7 +93,7 @@ fun SharedTransitionScope.MessageDetail(
         withFrameNanos {}
         scrollState.animateScrollTo(messageTop)
     }
-    Box(modifier) {
+    Box(modifier.semantics { paneTitle = mail.subject }) {
         Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(scrollState)
@@ -102,14 +106,14 @@ fun SharedTransitionScope.MessageDetail(
                 }
                 Text(
                     mail.subject, style = MaterialTheme.typography.headlineMediumEmphasized, fontWeight = FontWeight.Bold,
-                    modifier = horizontalPadding.then(mailSharedBounds(transitionKey to "subject", visibilityScope)),
+                    modifier = Modifier.semantics { heading() }.then(horizontalPadding).then(mailSharedBounds(transitionKey to "subject", visibilityScope)),
                 )
                 thread.take(position).forEach { key(it.id) { CollapsedMessage(it, busy, { onSelect(it) }, horizontalPadding) } }
                 Surface(
                     modifier = horizontalPadding.fillMaxWidth().onPlaced { messageTop = it.positionInParent().y.toInt() },
                     shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.semantics(mergeDescendants = true) {}.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         SenderAvatar(mail.sender, mail.id.hashCode(), mailSharedBounds(transitionKey to "avatar", visibilityScope), address = mail.address)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,7 +208,7 @@ private fun ContentOptionsSheet(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(stringResource(Res.string.content_options), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(Res.string.content_options), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(Res.string.message_content_scope), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             RenderingOptionsControls(options, onOptionsChange, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
             FilledTonalButton(onClick = onTogglePlainText, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
@@ -217,9 +221,10 @@ private fun ContentOptionsSheet(
 /** Another message of the conversation; opening it collapses the current one. */
 @Composable
 private fun CollapsedMessage(mail: Mail, busy: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val unreadLabel = if (mail.unread) stringResource(Res.string.unread) else null
     Surface(onClick, modifier.fillMaxWidth(), enabled = !busy, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SenderAvatar(mail.sender, mail.id.hashCode(), address = mail.address)
+            SenderAvatar(mail.sender, mail.id.hashCode(), Modifier.semantics { unreadLabel?.let { contentDescription = it } }, address = mail.address)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -298,7 +303,8 @@ fun MessageToolbar(mail: Mail, onBack: () -> Unit, onStar: (() -> Unit)?, onCont
         ) {
             Icon(
                 if (mail.starred) Icons.StarW500RoundedFill else Icons.StarW500Rounded,
-                stringResource(if (mail.starred) Res.string.remove_star else Res.string.add_star),
+                // The checked state is announced next to it, so the label must not change with it.
+                stringResource(Res.string.starred),
             )
         }
     }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import it.maicol07.mmail.data.MailAttachment
 import it.maicol07.mmail.data.MailFailure
@@ -20,7 +22,7 @@ fun AttachmentSheet(files: List<MailAttachment>, busy: Boolean, downloadedBytes:
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(Res.string.attachments), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(Res.string.attachments), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(Res.string.attachment_open_notice), style = MaterialTheme.typography.bodyMedium)
             if (busy && files.none { downloadedBytes(it) != null }) LinearProgressIndicator(Modifier.fillMaxWidth())
             failure?.let { ErrorCard(stringResource(it.title), onDismissFailure) }

@@ -79,6 +79,7 @@
     <string name="recipient">Destinatario</string>
     <string name="subject">Oggetto</string>
     <string name="body">Scrivi qualcosa…</string>
+    <string name="suggested_contacts">Contatti suggeriti</string>
     <string name="invalid_recipient">Inserisci indirizzi email validi, separati da virgole</string>
     <string name="draft_notice">Il testo resta disponibile finché l’app rimane aperta.</string>
     <string name="draft_resumed">Ripresa la composizione già iniziata</string>

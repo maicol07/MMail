@@ -13,6 +13,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
@@ -62,6 +66,7 @@ fun OnboardingScreen(
             Text(
                 stringResource(if (step == OnboardingStep.Welcome) Res.string.onboarding_title else Res.string.choose_provider),
                 style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
             )
             Spacer(Modifier.height(8.dp))
             Text(

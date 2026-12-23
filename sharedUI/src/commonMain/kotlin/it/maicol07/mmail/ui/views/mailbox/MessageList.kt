@@ -21,14 +21,19 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,7 +83,8 @@ fun SharedTransitionScope.MessageList(
     }
     val refreshLabel = stringResource(Res.string.refresh_mail)
     val loadMoreLabel = stringResource(Res.string.load_more)
-    PullToRefreshBox(isRefreshing = loading, onRefresh = onRefresh, modifier = modifier) {
+    val title = folderTitle(folder)
+    PullToRefreshBox(isRefreshing = loading, onRefresh = onRefresh, modifier = modifier.semantics { paneTitle = title }) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("message-list").semantics {
                 customActions = buildList {
@@ -101,11 +107,11 @@ fun SharedTransitionScope.MessageList(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            folderTitle(folder),
+                            title,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                         )
                         val unread = conversations.sumOf { row -> row.messages.count { it.unread } }
                         if (conversations.isNotEmpty()) {
@@ -127,7 +133,7 @@ fun SharedTransitionScope.MessageList(
                         Icons.SearchW500Rounded,
                         stringResource(if (query.isBlank() && filter == MailFilter.All) Res.string.no_messages else Res.string.no_results),
                         stringResource(if (query.isBlank() && filter == MailFilter.All) Res.string.empty_folder else Res.string.try_search),
-                        Modifier.fillParentMaxWidth().fillParentMaxHeight(0.7f),
+                        Modifier.fillParentMaxWidth().fillParentMaxHeight(0.7f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
@@ -135,7 +141,7 @@ fun SharedTransitionScope.MessageList(
                 if (section != null) item(key = "section:${section.key}") {
                     Text(
                         stringResource(section), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp).animateItem(fadeSpec, placementSpec, fadeSpec),
+                        modifier = Modifier.semantics { heading() }.padding(start = 8.dp, top = 12.dp, bottom = 6.dp).animateItem(fadeSpec, placementSpec, fadeSpec),
                     )
                 }
                 itemsIndexed(rows, key = { _, item -> item.key }) { index, item ->
@@ -267,6 +273,7 @@ private fun SharedTransitionScope.MessageRow(
     }
     val swipeActions = listOfNotNull(swipeLeft, swipeRight).distinct().map { it to stringResource(it.label(mail)) }
     val checkable = !mail.readOnly
+    val unreadLabel = if (mail.unread) stringResource(Res.string.unread) else null
     val checkLabel = stringResource(if (checked == true) Res.string.deselect_message else Res.string.select_message_action)
     SwipeToDismissBox(
         state = dismissState,
@@ -300,14 +307,18 @@ private fun SharedTransitionScope.MessageRow(
         Surface(
             shape = shape,
             color = containerColor,
-            modifier = Modifier.fillMaxWidth().semantics {
-                this.selected = checked ?: selected
-                customActions = swipeActions.map { (action, label) -> CustomAccessibilityAction(label) { onSwipe(action, conversation); true } } +
-                    listOfNotNull(CustomAccessibilityAction(checkLabel) { onCheck(conversation); true }.takeIf { checkable })
-            },
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                Modifier.combinedClickable(
+                // On the clickable node, so the selection is read with the message.
+                Modifier.semantics {
+                    // Keeps the star after the message, whatever their positions.
+                    isTraversalGroup = true
+                    // Outside selection mode, "not selected" would be read on every message.
+                    if (checked != null || selected) this.selected = checked ?: true
+                    customActions = swipeActions.map { (action, label) -> CustomAccessibilityAction(label) { onSwipe(action, conversation); true } } +
+                        listOfNotNull(CustomAccessibilityAction(checkLabel) { onCheck(conversation); true }.takeIf { checkable })
+                }.combinedClickable(
                     onClickLabel = checkLabel.takeIf { checked != null && checkable },
                     onLongClickLabel = checkLabel.takeIf { checkable },
                     onLongClick = if (checkable) ({ onCheck(conversation) }) else null,
@@ -316,9 +327,9 @@ private fun SharedTransitionScope.MessageRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (checked == true) Surface(Modifier.size(44.dp), CircleShape, MaterialTheme.colorScheme.primary) {
-                    Icon(Icons.CheckW500Rounded, null, Modifier.padding(10.dp))
+                    Icon(Icons.CheckW500Rounded, unreadLabel, Modifier.padding(10.dp))
                 } else WithAccountAvatars(item.accountId) { SenderAvatar(
-                    mail.sender, mail.id.hashCode(), mailSharedBounds(conversation.key to "avatar", visibilityScope), address = mail.address,
+                    mail.sender, mail.id.hashCode(), mailSharedBounds(conversation.key to "avatar", visibilityScope).semantics { unreadLabel?.let { contentDescription = it } }, address = mail.address,
                     shape = if (mail.unread) RoundedCornerShape(16.dp) else CircleShape,
                 ) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

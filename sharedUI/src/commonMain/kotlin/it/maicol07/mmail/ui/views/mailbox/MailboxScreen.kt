@@ -16,6 +16,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -403,7 +406,8 @@ fun MailboxScreen(
                         if (!selecting && (selected == null || twoPanes)) {
                             MediumExtendedFloatingActionButton(
                                 onClick = { if (!composed) startDraft(state.accountId, Draft().withContent(state.accountId, null)); composing = true },
-                                icon = { Icon(Icons.EditW500Rounded, null) },
+                                // The button hides its text from screen readers, so the icon carries the label.
+                                icon = { Icon(Icons.EditW500Rounded, stringResource(Res.string.compose)) },
                                 text = { Text(stringResource(Res.string.compose)) },
                             )
                         }
@@ -528,7 +532,8 @@ fun MailboxScreen(
                             if (allAccounts) state.accountFailures.forEach { (id, error) ->
                                 errorCard(accountNames[id], error) { viewModel.dismissAccountFailure(id) }
                             }
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                            // Read after the compose button and the snackbar, which the paged list would otherwise put out of reach.
+                            Box(Modifier.weight(1f).fillMaxWidth().semantics { isTraversalGroup = true; traversalIndex = 1f }) {
                             SharedTransitionLayout(Modifier.fillMaxSize().padding(end = if (twoPanes) 16.dp else 0.dp)) {
                                 val motionScheme = MaterialTheme.motionScheme
                                 var zIndexCounter by remember { mutableFloatStateOf(0f) }

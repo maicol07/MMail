@@ -7,10 +7,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,7 +64,7 @@ internal fun SelectionBar(
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun MoveSheet(destinations: List<Folder>, onMove: (Folder) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(stringResource(Res.string.move_to), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(Res.string.move_to), Modifier.semantics { heading() }.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             items(destinations, key = { it.id }) { folder ->
                 Text(
@@ -81,7 +82,7 @@ internal fun MoveSheet(destinations: List<Folder>, onMove: (Folder) -> Unit, onD
 internal fun BulkFailureSheet(failures: List<BulkFailure>, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(Res.string.bulk_failed), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(Res.string.bulk_failed), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(failures, key = { it.item.key }) { (item, failure) ->
                     Column(Modifier.semantics(mergeDescendants = true) {}) {
