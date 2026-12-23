@@ -13,6 +13,7 @@ import it.maicol07.mmail.data.CombinedMailProvider
 import it.maicol07.mmail.data.EasProvider
 import it.maicol07.mmail.data.Folder
 import it.maicol07.mmail.data.GoogleProvider
+import it.maicol07.mmail.data.ImapProvider
 import it.maicol07.mmail.data.MailAccount
 import it.maicol07.mmail.data.MailNotifications
 import it.maicol07.mmail.data.MailProviderException
@@ -48,7 +49,7 @@ internal object MailServices {
     fun provider(context: Context, saveAccount: (String?) -> Unit): CombinedMailProvider {
         val app = context.applicationContext
         return CombinedMailProvider(
-            ProviderRegistry(listOf(OutlookProvider(app, BuildConfig.OUTLOOK_CLIENT_ID, BuildConfig.OUTLOOK_SIGNATURE_HASH), GoogleProvider(app), EasProvider(app))),
+            ProviderRegistry(listOf(OutlookProvider(app, BuildConfig.OUTLOOK_CLIENT_ID, BuildConfig.OUTLOOK_SIGNATURE_HASH), GoogleProvider(app), EasProvider(app), ImapProvider(app))),
             savedAccount = { preferences(app).getString("selected", null) }, saveAccount = saveAccount,
         )
     }

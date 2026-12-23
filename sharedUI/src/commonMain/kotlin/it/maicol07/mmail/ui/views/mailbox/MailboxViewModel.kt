@@ -121,7 +121,7 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         refresh()
     }
 
-    suspend fun signIn(kind: ProviderKind, credentials: EasCredentials?) {
+    suspend fun signIn(kind: ProviderKind, credentials: AccountCredentials?) {
         val managed = provider as? AccountMailProvider ?: throw MailProviderException(MailFailure.Authentication)
         activate(managed.signIn(kind, credentials))
         refresh()

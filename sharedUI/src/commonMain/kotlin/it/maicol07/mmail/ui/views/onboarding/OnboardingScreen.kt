@@ -27,12 +27,12 @@ import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-private enum class OnboardingStep { Welcome, Provider, Eas }
+private enum class OnboardingStep { Welcome, Provider, Eas, Imap }
 
 private val OnboardingStepSaver = Saver<OnboardingStep, Int>({ it.ordinal }, { OnboardingStep.entries[it] })
 
 /**
- * Signed-out wizard: what the app does, which provider to use, and the Exchange ActiveSync details when that provider is picked.
+ * Signed-out wizard: what the app does, which provider to use, and the server details when Exchange ActiveSync or IMAP is picked.
  * [onSignIn] is null when no provider registry is available; the single sign-in of [onLegacySignIn] is used instead.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -43,15 +43,15 @@ fun OnboardingScreen(
     failure: MailFailure?,
     onDismissFailure: () -> Unit,
     configured: Boolean,
-    onSignIn: ((ProviderKind, EasCredentials?) -> Unit)?,
+    onSignIn: ((ProviderKind, AccountCredentials?) -> Unit)?,
     onLegacySignIn: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var step by rememberSaveable(stateSaver = OnboardingStepSaver) { mutableStateOf(OnboardingStep.Welcome) }
     val form = rememberEasFormState()
-    PlatformBackHandler(step != OnboardingStep.Welcome && !busy) {
-        step = if (step == OnboardingStep.Eas) OnboardingStep.Provider else OnboardingStep.Welcome
-    }
+    val imapForm = rememberImapFormState()
+    val previousStep = if (step == OnboardingStep.Eas || step == OnboardingStep.Imap) OnboardingStep.Provider else OnboardingStep.Welcome
+    PlatformBackHandler(step != OnboardingStep.Welcome && !busy) { step = previousStep }
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
@@ -82,10 +82,15 @@ fun OnboardingScreen(
                         OnboardingStep.Welcome -> OnboardingFeatures()
                         OnboardingStep.Provider -> if (registry != null && onSignIn != null) {
                             ProviderPicker(registry, enabled = !busy) { kind ->
-                                if (kind == ProviderKind.ExchangeActiveSync) step = OnboardingStep.Eas else onSignIn(kind, null)
+                                when (kind) {
+                                    ProviderKind.ExchangeActiveSync -> step = OnboardingStep.Eas
+                                    ProviderKind.Imap -> step = OnboardingStep.Imap
+                                    ProviderKind.Outlook, ProviderKind.Google -> onSignIn(kind, null)
+                                }
                             }
                         }
                         OnboardingStep.Eas -> EasCredentialsFields(form, registry?.provider(ProviderKind.ExchangeActiveSync), enabled = !busy)
+                        OnboardingStep.Imap -> ImapCredentialsFields(imapForm, enabled = !busy)
                     }
                 }
             }
@@ -112,10 +117,14 @@ fun OnboardingScreen(
                     onClick = { onSignIn?.invoke(ProviderKind.ExchangeActiveSync, form.credentials()) },
                     enabled = !busy && form.valid, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes(),
                 ) { Text(stringResource(Res.string.connect_account)) }
+                OnboardingStep.Imap -> Button(
+                    onClick = { onSignIn?.invoke(ProviderKind.Imap, imapForm.credentials()) },
+                    enabled = !busy && imapForm.credentials().isValid, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shapes = ButtonDefaults.shapes(),
+                ) { Text(stringResource(Res.string.connect_account)) }
             }
             if (step != OnboardingStep.Welcome) {
                 TextButton(
-                    onClick = { step = if (step == OnboardingStep.Eas) OnboardingStep.Provider else OnboardingStep.Welcome },
+                    onClick = { step = previousStep },
                     enabled = !busy, shapes = ButtonDefaults.shapes(),
                 ) { Text(stringResource(Res.string.navigate_back)) }
             }

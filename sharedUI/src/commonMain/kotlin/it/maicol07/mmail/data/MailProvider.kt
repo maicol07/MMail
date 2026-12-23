@@ -93,14 +93,28 @@ fun Mail.toDraft(): Draft = Draft(recipient, subject, body, cc = cc, bcc = bcc, 
 /** Who adds the original attachments to a forward: the server draft, the client while sending, or the server along with the original text. */
 enum class ForwardedContent { InDraft, OnSend, ByServer }
 
-enum class ProviderKind { Outlook, Google, ExchangeActiveSync }
+enum class ProviderKind { Outlook, Google, ExchangeActiveSync, Imap }
 
 data class MailAccount(val id: String, val address: String, val provider: ProviderKind)
 
 /** A message addressed by its provider-qualified account ID, e.g. from a notification. */
 data class MessageTarget(val accountId: String, val messageId: String)
 
-class EasCredentials(val server: String, val username: String, val password: String, val address: String)
+/** What the user types for providers without an interactive sign-in of their own. */
+sealed interface AccountCredentials
+
+class EasCredentials(val server: String, val username: String, val password: String, val address: String) : AccountCredentials
+
+/** Both encrypt the connection before signing in; plaintext is never an option. */
+enum class MailSecurity { Tls, StartTls }
+
+data class MailServer(val host: String, val port: Int, val security: MailSecurity) {
+    val isValid: Boolean get() = host.isNotBlank() && host.none { it.isWhitespace() || it in "/:@" } && port in 1..65535
+}
+
+class ImapCredentials(val address: String, val username: String, val password: String, val imap: MailServer, val smtp: MailServer) : AccountCredentials {
+    val isValid: Boolean get() = isValidRecipient(address) && username.isNotBlank() && password.isNotEmpty() && imap.isValid && smtp.isValid
+}
 
 sealed interface EasDiscovery {
     data class Found(val server: String) : EasDiscovery
@@ -115,7 +129,7 @@ interface AccountMailProvider : MailProvider {
     val activeAccount: MailAccount?
     suspend fun selectAccount(id: String)
     suspend fun photo(address: String?): ByteArray?
-    suspend fun signIn(kind: ProviderKind, credentials: EasCredentials?): String {
+    suspend fun signIn(kind: ProviderKind, credentials: AccountCredentials?): String {
         if (kind != this.kind || credentials != null) throw MailProviderException(MailFailure.Authentication)
         return signIn()
     }
@@ -129,6 +143,6 @@ class ProviderRegistry(val providers: List<AccountMailProvider>) {
     fun provider(kind: ProviderKind): AccountMailProvider? = providers.find { it.kind == kind }
 }
 
-enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp, AttachmentTooLarge, AttachmentUnreadable, ServerNotFound }
+enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp, AttachmentTooLarge, AttachmentUnreadable, ServerNotFound, InsecureConnection }
 
 class MailProviderException(val failure: MailFailure, cause: Throwable? = null) : Exception(failure.name, cause)

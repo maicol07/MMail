@@ -43,7 +43,7 @@ class CombinedMailProvider(
 
     override suspend fun signIn(): String = signIn(selected?.kind ?: registry.providers.firstOrNull { it.configured }?.kind
         ?: throw MailProviderException(MailFailure.Authentication), null)
-    override suspend fun signIn(kind: ProviderKind, credentials: EasCredentials?): String {
+    override suspend fun signIn(kind: ProviderKind, credentials: AccountCredentials?): String {
         val provider = registry.provider(kind) ?: throw MailProviderException(MailFailure.Authentication)
         val address = provider.signIn(kind, credentials)
         selected = provider

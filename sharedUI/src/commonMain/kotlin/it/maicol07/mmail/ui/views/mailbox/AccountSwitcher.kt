@@ -239,5 +239,6 @@ private fun providerDisplayName(kind: ProviderKind): String = stringResource(
         ProviderKind.Outlook -> Res.string.provider_outlook
         ProviderKind.Google -> Res.string.provider_google
         ProviderKind.ExchangeActiveSync -> Res.string.provider_eas
+        ProviderKind.Imap -> Res.string.provider_imap
     },
 )

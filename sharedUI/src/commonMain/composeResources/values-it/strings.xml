@@ -131,6 +131,16 @@
     <string name="error_server_not_found">Impossibile trovare automaticamente il server. Controlla l’indirizzo email e la connessione, oppure inserisci l’URL del server.</string>
     <string name="error_device_policy">Il server richiede policy di gestione del dispositivo che MMail non può applicare.</string>
     <string name="error_google_configuration">Abilita Gmail API nel progetto Google Cloud che contiene il client OAuth Android di questa app, poi riprova.</string>
+    <string name="error_insecure_connection">Impossibile stabilire una connessione sicura con il server di posta. Il certificato non è attendibile oppure il server non offre la crittografia selezionata.</string>
+    <string name="provider_imap">IMAP / SMTP</string>
+    <string name="provider_imap_description">Qualsiasi altro server di posta</string>
+    <string name="imap_connection_notice">Trovi queste impostazioni presso il tuo provider. Le connessioni sono sempre crittografate; se l’account usa la verifica in due passaggi, potrebbe servire una password per le app.</string>
+    <string name="imap_server">Server IMAP</string>
+    <string name="imap_port">Porta IMAP</string>
+    <string name="imap_security">Crittografia IMAP</string>
+    <string name="smtp_server">Server SMTP</string>
+    <string name="smtp_port">Porta SMTP</string>
+    <string name="smtp_security">Crittografia SMTP</string>
     <string name="settings">Impostazioni</string>
     <string name="content_options">Contenuto messaggi</string>
     <string name="content_options_description">Immagini, script e stili esterni</string>
@@ -160,9 +170,9 @@
         <item quantity="other">%1$d nuovi messaggi</item>
     </plurals>
     <string name="onboarding_title">Benvenuto in MMail</string>
-    <string name="onboarding_subtitle">Una casella espressiva per i tuoi account Microsoft, Google ed Exchange.</string>
+    <string name="onboarding_subtitle">Una casella espressiva per i tuoi account Microsoft, Google, Exchange e IMAP.</string>
     <string name="onboarding_feature_accounts">Tutti gli account insieme</string>
-    <string name="onboarding_feature_accounts_description">Passa tra caselle Microsoft, Google ed Exchange ActiveSync.</string>
+    <string name="onboarding_feature_accounts_description">Passa tra caselle Microsoft, Google, Exchange ActiveSync e IMAP.</string>
     <string name="onboarding_feature_offline">Pronta appena la apri</string>
     <string name="onboarding_feature_offline_description">La casella viene memorizzata sul dispositivo e aggiornata in background.</string>
     <string name="onboarding_feature_privacy">Privata per impostazione predefinita</string>
@@ -182,7 +192,7 @@
     <string name="notifications_enable">Attiva notifiche</string>
     <string name="notifications_enable_description">Mostra avvisi per i nuovi messaggi in Posta in arrivo.</string>
     <string name="instant_notifications">Notifiche push in tempo reale</string>
-    <string name="instant_notifications_description">Ricevi subito le nuove email tramite EAS Ping e il tuo relay push self-hosted.</string>
+    <string name="instant_notifications_description">Ricevi subito le nuove email tramite EAS Ping, IMAP IDLE e il tuo relay push self-hosted.</string>
     <string name="show_body_preview">Anteprima messaggio</string>
     <string name="show_body_preview_description">Mostra l’inizio del corpo del messaggio nelle notifiche.</string>
     <string name="push_status_connected">Push in tempo reale connesso</string>
@@ -201,7 +211,7 @@
     <string name="notification_actions_section">Azioni rapide</string>
     <string name="notification_actions_description">Scegli fino a %1$d pulsanti da mostrare nelle notifiche.</string>
     <string name="relay_section">Relay push self-hosted (Outlook e Gmail)</string>
-    <string name="relay_description">Gli account EAS usano Ping diretto. Outlook e Gmail richiedono il tuo server relay self-hosted.</string>
+    <string name="relay_description">Gli account EAS e IMAP si collegano direttamente al proprio server. Outlook e Gmail richiedono il tuo server relay self-hosted.</string>
     <string name="relay_url">URL server relay (HTTPS)</string>
     <string name="relay_token">Token di accesso relay (opzionale)</string>
     <string name="gmail_pubsub_topic">Topic Gmail Pub/Sub</string>

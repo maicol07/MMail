@@ -45,7 +45,7 @@ fun App(
         val viewModel = koinViewModel<MailboxViewModel>(key = "mailbox:${provider.hashCode()}")
         val registry = koinInject<ProviderRegistry>()
         var addingAccount by remember { mutableStateOf(false) }
-        val signIn: (ProviderKind, EasCredentials?) -> Unit = { kind, credentials ->
+        val signIn: (ProviderKind, AccountCredentials?) -> Unit = { kind, credentials ->
             viewModel.performExclusive {
                 viewModel.signIn(kind, credentials)
                 addingAccount = false

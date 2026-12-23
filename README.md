@@ -1,10 +1,10 @@
 # MMail
 
-Android email client built with Kotlin and Compose, using Material 3 Expressive. It supports several accounts across three providers: Outlook and Microsoft 365 through Microsoft Graph v1.0, Gmail and Google Workspace through the Gmail API, and Exchange servers through Exchange ActiveSync (EAS) 14.1.
+Android email client built with Kotlin and Compose, using Material 3 Expressive. It supports several accounts across four providers: Outlook and Microsoft 365 through Microsoft Graph v1.0, Gmail and Google Workspace through the Gmail API, Exchange servers through Exchange ActiveSync (EAS) 14.1, and any other host through IMAP and SMTP.
 
 ## Modules
 
-- `sharedUI`: library containing the email model, provider contract, Outlook, Google, and EAS integrations, theme, and screens. Uses the Kotlin Multiplatform plugin with Android as its only target.
+- `sharedUI`: library containing the email model, provider contract, Outlook, Google, EAS, and IMAP integrations, theme, and screens. Uses the Kotlin Multiplatform plugin with Android as its only target.
 - `androidApp`: Android application, minimum API 26.
 - `relay-server`: optional self-hosted relay for realtime notifications, written in Rust.
 
@@ -57,11 +57,15 @@ Mail works without the contact scopes. Accounts added before a contact permissio
 
 No registration is needed. Enter the server address, username, password, and email address when adding the account. The server must support EAS 14.1 with password sign-in over HTTPS and a trusted certificate. Servers that require device policies are not supported.
 
+## IMAP/SMTP setup
+
+Enter the address, username, password, and the IMAP and SMTP host, port, and encryption published by the mail provider. Connections use implicit TLS or required STARTTLS with a trusted certificate; there is no plaintext fallback. Accounts with two-step verification usually need an app password. OAuth sign-in, POP3, and automatic server discovery are not supported.
+
 ## Realtime notifications
 
 Without further setup, MMail checks for new mail periodically, every 15 minutes by default. **Settings > Notifications > Realtime push notifications** delivers it sooner:
 
-- EAS accounts connect directly to their server.
+- EAS and IMAP accounts connect directly to their server; IMAP servers must support IDLE.
 - Outlook and Gmail accounts need the self-hosted relay; Gmail also needs a Google Cloud Pub/Sub topic. See the [relay setup](relay-server/README.md).
 
 If the realtime connection drops, periodic checks continue unless the sync interval is set to manual.
@@ -72,7 +76,7 @@ If the realtime connection drops, periodic checks continue unless the sync inter
 .\gradlew.bat :sharedUI:testAndroidHostTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 ```
 
-Host tests cover the mailbox model and the Graph, Gmail, and EAS clients against mock servers, without a live account. Android UI tests use an injected test provider and cover the main mailbox, reader, and composer flows. Run them on a connected device or emulator with `:androidApp:connectedDebugAndroidTest`. The runner can uninstall the app afterwards, removing its accounts, so use a dedicated device or emulator. Live sign-in and token renewal require a configured registration and a test mailbox.
+Host tests cover the mailbox model and the Graph, Gmail, EAS, and IMAP clients against mock servers, without a live account. Android UI tests use an injected test provider and cover the main mailbox, reader, and composer flows. Run them on a connected device or emulator with `:androidApp:connectedDebugAndroidTest`. The runner can uninstall the app afterwards, removing its accounts, so use a dedicated device or emulator. Live sign-in and token renewal require a configured registration and a test mailbox.
 
 ## Mail behavior and limits
 
@@ -80,7 +84,7 @@ The UI follows the device language, with English as the default and Italian tran
 
 **Interface.** The message list and detail appear side by side from 840 dp, with permanent folder navigation from 1200 dp; smaller windows show one screen at a time. The theme follows the system, with dynamic colors on Android 12+ and the Material baseline colors on earlier versions. Swipe actions and notification buttons are configurable.
 
-**Loading and sync.** The first load fetches up to 100 message summaries per main folder (Inbox only for Gmail); other folders and older pages load on demand. Later refreshes and background sync fetch only changes. Folders, summaries, and opened messages are cached on the device, but opening a message always needs a connection.
+**Loading and sync.** The first load fetches up to 100 message summaries per main folder (Inbox only for Gmail and IMAP); other folders and older pages load on demand. Later refreshes and background sync fetch only changes. Folders, summaries, and opened messages are cached on the device, but opening a message always needs a connection.
 
 **Search.** Typing filters loaded messages; submitting also searches the current folder on the server. Starred covers loaded messages only.
 
@@ -88,9 +92,11 @@ The UI follows the device language, with English as the default and Italian tran
 
 **Composing.** Reply, reply all, and forward support Cc, Bcc, and attachments. Recipients and `@` mentions in the message suggest people from cached mail, then from the provider's contacts. A mention adds the person to To and is sent as text. Messages are composed in HTML by default, with an option for plain text, and each account can have a formatted signature. Forwarding in HTML keeps the original formatting.
 
-**Drafts.** Outlook and Gmail save drafts to the server automatically; attachments are uploaded only when sending. EAS drafts stay in memory because EAS 14.1 cannot create them on the server.
+**Drafts.** Outlook, Gmail, and IMAP save drafts to the server automatically; attachments are uploaded only when sending. EAS drafts stay in memory because EAS 14.1 cannot create them on the server.
 
 **Sending.** Sending is never retried automatically. A successful response means the server [accepted the message](https://learn.microsoft.com/en-us/graph/api/user-sendmail), not that it was delivered. If sending cannot be confirmed, the draft remains available and an error asks you to check Sent mail before trying again.
+
+**IMAP limits.** Message lists show no text preview until a message is opened, and unread counts cover loaded messages only. Moving messages requires the MOVE or UIDPLUS extension. A sent message is copied to Sent unless the server already did it.
 
 **EAS limits.** Archive and other actions appear only when the server's folders support them. Unread counts cover loaded messages only. Autodiscover does not use DNS SRV records, so the server URL can also be entered manually. OAuth sign-in is not implemented.
 

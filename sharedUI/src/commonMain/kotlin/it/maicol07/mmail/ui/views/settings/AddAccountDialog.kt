@@ -20,26 +20,29 @@ import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismiss: () -> Unit, onDismissFailure: () -> Unit, onSignIn: (ProviderKind, EasCredentials?) -> Unit) {
-    var eas by remember { mutableStateOf(false) }
+fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismiss: () -> Unit, onDismissFailure: () -> Unit, onSignIn: (ProviderKind, AccountCredentials?) -> Unit) {
+    /** The provider whose server details are being entered. */
+    var editing by remember { mutableStateOf<ProviderKind?>(null) }
     val form = rememberEasFormState()
+    val imapForm = rememberImapFormState()
     AlertDialog(
         onDismissRequest = { if (!state.busy) onDismiss() },
         icon = { Icon(Icons.MailW500Rounded, null) },
-        title = { Text(stringResource(if (eas) Res.string.provider_eas else Res.string.add_account)) },
+        title = { Text(stringResource(editing?.label ?: Res.string.add_account)) },
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val motionScheme = MaterialTheme.motionScheme
                 val layoutDirection = LocalLayoutDirection.current
                 AnimatedContent(
-                    eas,
-                    transitionSpec = { expressiveStepTransition(motionScheme, layoutDirection, forward = targetState) },
-                ) { showEas ->
-                    if (showEas) EasCredentialsFields(form, registry.provider(ProviderKind.ExchangeActiveSync), enabled = !state.busy)
+                    editing,
+                    transitionSpec = { expressiveStepTransition(motionScheme, layoutDirection, forward = targetState != null) },
+                ) { kind ->
+                    if (kind == ProviderKind.ExchangeActiveSync) EasCredentialsFields(form, registry.provider(ProviderKind.ExchangeActiveSync), enabled = !state.busy)
+                    else if (kind == ProviderKind.Imap) ImapCredentialsFields(imapForm, enabled = !state.busy)
                     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(stringResource(Res.string.choose_provider_description), style = MaterialTheme.typography.bodyMedium)
-                        ProviderPicker(registry, enabled = !state.busy) { kind ->
-                            if (kind == ProviderKind.ExchangeActiveSync) eas = true else onSignIn(kind, null)
+                        ProviderPicker(registry, enabled = !state.busy) { picked ->
+                            if (picked == ProviderKind.ExchangeActiveSync || picked == ProviderKind.Imap) editing = picked else onSignIn(picked, null)
                         }
                     }
                 }
@@ -48,14 +51,15 @@ fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismis
             }
         },
         confirmButton = {
-            if (eas) TextButton(
-                onClick = { onSignIn(ProviderKind.ExchangeActiveSync, form.credentials()) },
-                enabled = !state.busy && form.valid, shapes = ButtonDefaults.shapes(),
+            val kind = editing
+            if (kind != null) TextButton(
+                onClick = { onSignIn(kind, if (kind == ProviderKind.Imap) imapForm.credentials() else form.credentials()) },
+                enabled = !state.busy && if (kind == ProviderKind.Imap) imapForm.credentials().isValid else form.valid, shapes = ButtonDefaults.shapes(),
             ) { Text(stringResource(Res.string.connect_account)) }
         },
         dismissButton = {
-            TextButton(onClick = { if (eas) eas = false else onDismiss() }, enabled = !state.busy, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(if (eas) Res.string.navigate_back else Res.string.cancel))
+            TextButton(onClick = { if (editing != null) editing = null else onDismiss() }, enabled = !state.busy, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(if (editing != null) Res.string.navigate_back else Res.string.cancel))
             }
         },
     )

@@ -69,7 +69,7 @@ private fun draftSaver(storage: ComposerStorage, accountId: String) = listSaver<
 fun MailboxScreen(
     viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, composerStorage: ComposerStorage, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null,
     /** Signs in through a chosen provider; null when no provider registry is available. */
-    registry: ProviderRegistry? = null, onSignIn: ((ProviderKind, EasCredentials?) -> Unit)? = null,
+    registry: ProviderRegistry? = null, onSignIn: ((ProviderKind, AccountCredentials?) -> Unit)? = null,
     openRequest: MessageTarget? = null, onOpenRequestHandled: () -> Unit = {},
 ) {
     val provider = viewModel.provider
@@ -599,4 +599,5 @@ val MailFailure.title: org.jetbrains.compose.resources.StringResource
         MailFailure.AttachmentTooLarge -> Res.string.error_attachment_too_large
         MailFailure.AttachmentUnreadable -> Res.string.error_attachment_unreadable
         MailFailure.ServerNotFound -> Res.string.error_server_not_found
+        MailFailure.InsecureConnection -> Res.string.error_insecure_connection
     }

@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import it.maicol07.mmail.data.CombinedMailProvider
 import it.maicol07.mmail.data.EasProvider
 import it.maicol07.mmail.data.GoogleProvider
+import it.maicol07.mmail.data.ImapProvider
 import it.maicol07.mmail.data.MailAccount
 import it.maicol07.mmail.data.MailProviderException
 import it.maicol07.mmail.data.NotificationOptions
@@ -46,6 +47,7 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Foreground service maintaining instant push connections:
  * - Direct EAS 14.1 Ping for Exchange ActiveSync accounts
+ * - Direct IMAP IDLE for IMAP accounts
  * - Self-hosted WebSocket relay + Graph subscriptions / Gmail watch for Outlook and Gmail accounts
  * Automatically reports [PushConnectionState.Fallback] when disconnected so WorkManager takes over.
  */
@@ -124,10 +126,14 @@ class RealtimeMailService : Service() {
             }
 
             val easAccounts = instantAccounts.filter { it.provider == ProviderKind.ExchangeActiveSync }
-            val relayAccounts = instantAccounts.filter { it.provider != ProviderKind.ExchangeActiveSync }
+            val relayAccounts = instantAccounts.filter { it.provider == ProviderKind.Outlook || it.provider == ProviderKind.Google }
+            val imapAccounts = instantAccounts.filter { it.provider == ProviderKind.Imap }
 
             easAccounts.forEach { account ->
                 launch { runEasPingLoop(account, options) }
+            }
+            imapAccounts.forEach { account ->
+                launch { runImapIdleLoop(account, options) }
             }
 
             if (relayAccounts.isNotEmpty()) {
@@ -162,6 +168,38 @@ class RealtimeMailService : Service() {
                 throw cancelled
             } catch (exception: Exception) {
                 Log.w("MMail", "operation=easPing state=failed cause=${exception.javaClass.simpleName}")
+                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+            }
+        }
+    }
+
+    /** Every connection starts with a sync, which finds what arrived while disconnected. */
+    private suspend fun runImapIdleLoop(account: MailAccount, options: NotificationOptions) {
+        var backoffMs = 5_000L
+        while (scope.isActive) {
+            if (!isNetworkAllowed(options.wifiOnly)) {
+                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                delay(15_000L)
+                continue
+            }
+            try {
+                val imapProvider = ImapProvider(applicationContext)
+                imapProvider.restoreAccount()
+                imapProvider.selectAccount(account.id.substringAfter(':'))
+                val supported = imapProvider.watchInbox {
+                    PushConnectionRegistry.update(PushConnectionState.Connected)
+                    backoffMs = 5_000L
+                    syncAccountSafely(account)
+                }
+                if (!supported) {
+                    Log.w("MMail", "operation=imapIdle state=unsupported")
+                    PushConnectionRegistry.update(PushConnectionState.Fallback)
+                    return
+                }
+            } catch (exception: MailProviderException) {
+                Log.w("MMail", "operation=imapIdle failure=${exception.failure}")
                 PushConnectionRegistry.update(PushConnectionState.Fallback)
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
@@ -263,7 +301,7 @@ class RealtimeMailService : Service() {
                         }
                     }
 
-                    ProviderKind.ExchangeActiveSync -> Unit
+                    ProviderKind.ExchangeActiveSync, ProviderKind.Imap -> Unit
                 }
             }
         }
@@ -317,7 +355,7 @@ class RealtimeMailService : Service() {
                 ?: subscriptionToAccount.values.firstOrNull()
             ProviderKind.Google -> event.emailAddress?.lowercase()?.let { gmailToAccount[it] }
                 ?: gmailToAccount.values.firstOrNull()
-            ProviderKind.ExchangeActiveSync -> null
+            ProviderKind.ExchangeActiveSync, ProviderKind.Imap -> null
         } ?: return
         scope.launch { syncAccountSafely(account) }
     }

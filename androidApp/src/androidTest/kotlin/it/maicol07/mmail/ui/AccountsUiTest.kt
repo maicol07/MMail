@@ -39,7 +39,7 @@ class AccountsUiTest {
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
                 AppTheme(false) {
-                    AddAccountDialog(registry, MailboxUiState(), {}, {}) { kind, value -> selected = kind; credentials = value }
+                    AddAccountDialog(registry, MailboxUiState(), {}, {}) { kind, value -> selected = kind; credentials = value as? EasCredentials }
                 }
             }
         }
@@ -57,6 +57,31 @@ class AccountsUiTest {
         compose.runOnIdle {
             assertTrue(selected == ProviderKind.ExchangeActiveSync)
             assertTrue(credentials?.username == "DOMAIN\\user" && credentials?.address == "user@example.com")
+        }
+    }
+
+    @Test
+    fun imapPortsFollowTheEncryption() {
+        var credentials: ImapCredentials? = null
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
+                AppTheme(false) {
+                    AddAccountDialog(ProviderRegistry(listOf(MultipleAccountsProvider(kind = ProviderKind.Imap))), MailboxUiState(), {}, {}) { _, value -> credentials = value as? ImapCredentials }
+                }
+            }
+        }
+        compose.onNodeWithText("IMAP / SMTP", substring = false).performClick()
+        compose.onNodeWithText("Email address", substring = false).performTextInput("user@example.com")
+        compose.onNodeWithText("Username", substring = false).performTextInput("user")
+        compose.onNodeWithText("Password", substring = false).performTextInput("test-password")
+        compose.onNodeWithText("IMAP server", substring = false).performScrollTo().performTextInput("imap.example.com")
+        compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
+        compose.onNodeWithText("SMTP server", substring = false).performScrollTo().performTextInput("smtp.example.com")
+        compose.onAllNodesWithText("STARTTLS")[1].performScrollTo().performClick()
+        compose.onNodeWithText("Connect", substring = false).assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertTrue(credentials?.imap == MailServer("imap.example.com", 993, MailSecurity.Tls))
+            assertTrue(credentials?.smtp == MailServer("smtp.example.com", 587, MailSecurity.StartTls))
         }
     }
 

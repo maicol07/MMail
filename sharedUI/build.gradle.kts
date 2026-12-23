@@ -63,6 +63,11 @@ kotlin {
             implementation(libs.json)
             implementation(libs.sqldelight.sqlite.driver)
             implementation(libs.okhttp.mockwebserver)
+            // Android Mail and Activation already contain these classes.
+            implementation(libs.greenmail.get().toString()) {
+                exclude(group = "com.sun.mail")
+                exclude(group = "com.sun.activation")
+            }
         }
     }
 }

@@ -27,8 +27,8 @@ class EasProvider(context: Context) : NativeAttachmentProvider(context) {
         return activeAccount?.address
     }
     override suspend fun signIn(): String = throw MailProviderException(MailFailure.Authentication)
-    override suspend fun signIn(kind: ProviderKind, credentials: EasCredentials?): String {
-        if (kind != this.kind || credentials == null || credentials.username.isBlank() || ':' in credentials.username || credentials.password.isEmpty() || !isValidRecipient(credentials.address)) {
+    override suspend fun signIn(kind: ProviderKind, credentials: AccountCredentials?): String {
+        if (kind != this.kind || credentials !is EasCredentials || credentials.username.isBlank() || ':' in credentials.username || credentials.password.isEmpty() || !isValidRecipient(credentials.address)) {
             throw MailProviderException(MailFailure.Authentication)
         }
         if (!restored) restoreAccount()

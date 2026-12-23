@@ -131,6 +131,16 @@
     <string name="error_server_not_found">The server could not be found automatically. Check the email address and your connection, or enter the server URL.</string>
     <string name="error_device_policy">This server requires device management policies that MMail cannot apply.</string>
     <string name="error_google_configuration">Enable Gmail API in the Google Cloud project containing this app’s Android OAuth client, then try again.</string>
+    <string name="error_insecure_connection">A secure connection to the mail server is not possible. Its certificate is not trusted, or it does not offer the selected encryption.</string>
+    <string name="provider_imap">IMAP / SMTP</string>
+    <string name="provider_imap_description">Any other mail host</string>
+    <string name="imap_connection_notice">Your provider lists these server settings. Connections are always encrypted; if your account uses two-step verification, you may need an app password.</string>
+    <string name="imap_server">IMAP server</string>
+    <string name="imap_port">IMAP port</string>
+    <string name="imap_security">IMAP encryption</string>
+    <string name="smtp_server">SMTP server</string>
+    <string name="smtp_port">SMTP port</string>
+    <string name="smtp_security">SMTP encryption</string>
     <string name="settings">Settings</string>
     <string name="content_options">Message content</string>
     <string name="content_options_description">Images, scripts, and external styles</string>
@@ -160,9 +170,9 @@
         <item quantity="other">%1$d new messages</item>
     </plurals>
     <string name="onboarding_title">Welcome to MMail</string>
-    <string name="onboarding_subtitle">One expressive inbox for your Microsoft, Google and Exchange accounts.</string>
+    <string name="onboarding_subtitle">One expressive inbox for your Microsoft, Google, Exchange and IMAP accounts.</string>
     <string name="onboarding_feature_accounts">Every account together</string>
-    <string name="onboarding_feature_accounts_description">Switch between Microsoft, Google and Exchange ActiveSync mailboxes.</string>
+    <string name="onboarding_feature_accounts_description">Switch between Microsoft, Google, Exchange ActiveSync and IMAP mailboxes.</string>
     <string name="onboarding_feature_offline">Ready when you open it</string>
     <string name="onboarding_feature_offline_description">The mailbox is cached on this device and refreshed in the background.</string>
     <string name="onboarding_feature_privacy">Private by default</string>
@@ -182,7 +192,7 @@
     <string name="notifications_enable">Enable notifications</string>
     <string name="notifications_enable_description">Show alerts for new messages in Inbox.</string>
     <string name="instant_notifications">Realtime push notifications</string>
-    <string name="instant_notifications_description">Receive new mail immediately via EAS Ping and your self-hosted push relay.</string>
+    <string name="instant_notifications_description">Receive new mail immediately via EAS Ping, IMAP IDLE and your self-hosted push relay.</string>
     <string name="show_body_preview">Message preview</string>
     <string name="show_body_preview_description">Show the beginning of the message body inside notifications.</string>
     <string name="push_status_connected">Realtime push connected</string>
@@ -201,7 +211,7 @@
     <string name="notification_actions_section">Quick actions</string>
     <string name="notification_actions_description">Choose up to %1$d buttons to show on new-mail notifications.</string>
     <string name="relay_section">Self-hosted push relay (Outlook &amp; Gmail)</string>
-    <string name="relay_description">EAS accounts push directly via Ping. Outlook and Gmail require your self-hosted relay server.</string>
+    <string name="relay_description">EAS and IMAP accounts connect directly to their server. Outlook and Gmail require your self-hosted relay server.</string>
     <string name="relay_url">Relay server URL (HTTPS)</string>
     <string name="relay_token">Relay access token (optional)</string>
     <string name="gmail_pubsub_topic">Gmail Pub/Sub topic</string>

@@ -17,6 +17,7 @@ coroutines = "1.11.0"
 playServicesAuth = "22.0.0"
 kxml = "2.3.0"
 androidMail = "1.6.8"
+greenmail = "1.6.15"
 json = "20261213"
 jacksonCore = "2.23.1"
 jsoup = "1.24.1"
@@ -40,6 +41,7 @@ android-mail = { module = "com.sun.mail:android-mail", version.ref = "androidMai
 android-activation = { module = "com.sun.mail:android-activation", version.ref = "androidMail" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
+greenmail = { module = "com.icegreen:greenmail", version.ref = "greenmail" }
 json = { module = "org.json:json", version.ref = "json" }
 jackson-core = { module = "com.fasterxml.jackson.core:jackson-core", version.ref = "jacksonCore" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }

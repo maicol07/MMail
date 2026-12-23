@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.ChevronRightW500Rounded
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.DnsW500Rounded
+import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.MailW500Rounded
 import it.maicol07.mmail.data.ProviderKind
 import it.maicol07.mmail.data.ProviderRegistry
 import it.maicol07.mmail.resources.*
@@ -25,6 +26,7 @@ val ProviderKind.label: StringResource
         ProviderKind.Outlook -> Res.string.provider_outlook
         ProviderKind.Google -> Res.string.provider_google
         ProviderKind.ExchangeActiveSync -> Res.string.provider_eas
+        ProviderKind.Imap -> Res.string.provider_imap
     }
 
 private val ProviderKind.description: StringResource
@@ -32,6 +34,7 @@ private val ProviderKind.description: StringResource
         ProviderKind.Outlook -> Res.string.provider_outlook_description
         ProviderKind.Google -> Res.string.provider_google_description
         ProviderKind.ExchangeActiveSync -> Res.string.provider_eas_description
+        ProviderKind.Imap -> Res.string.provider_imap_description
     }
 
 /** Brand mark of [kind] on a neutral container, so provider colours stay untinted by the theme. */
@@ -43,6 +46,8 @@ fun ProviderIcon(kind: ProviderKind, modifier: Modifier = Modifier) {
             ProviderKind.Google -> Image(painterResource(Res.drawable.provider_google), null, Modifier.padding(8.dp).size(24.dp))
             ProviderKind.ExchangeActiveSync ->
                 Icon(Icons.DnsW500Rounded, null, Modifier.padding(8.dp).size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            ProviderKind.Imap ->
+                Icon(Icons.MailW500Rounded, null, Modifier.padding(8.dp).size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
