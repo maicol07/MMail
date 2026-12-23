@@ -39,6 +39,7 @@ import it.maicol07.mmail.data.*
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
+import it.maicol07.mmail.ui.components.WithAccountAvatars
 import it.maicol07.mmail.ui.components.AttachmentChip
 import it.maicol07.mmail.ui.components.mailSharedBounds
 import it.maicol07.mmail.ui.components.receivedLabel
@@ -47,10 +48,14 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 fun SharedTransitionScope.MessageList(
-    messages: List<Mail>, folder: Folder, filter: MailFilter, query: String, selectedId: String?,
-    onOpen: (Mail) -> Unit, onStar: (String) -> Unit, onAttachment: (Mail) -> Unit,
+    messages: List<AccountMail>, folder: Folder, filter: MailFilter, query: String,
+    /** The [AccountMail.key] of the open message. */
+    selectedKey: String?,
+    /** Account names by ID, shown on each row while messages of several accounts are listed. */
+    accountNames: Map<String, String>,
+    onOpen: (AccountMail) -> Unit, onStar: (AccountMail) -> Unit, onAttachment: (AccountMail) -> Unit,
     onFilter: (MailFilter) -> Unit,
-    swipeLeft: SwipeAction, swipeRight: SwipeAction, canSwipe: (SwipeAction, Mail) -> Boolean, onSwipe: (SwipeAction, Mail) -> Unit,
+    swipeLeft: SwipeAction, swipeRight: SwipeAction, canSwipe: (SwipeAction, AccountMail) -> Boolean, onSwipe: (SwipeAction, AccountMail) -> Unit,
     hasMore: Boolean, loading: Boolean, loadFailed: Boolean,
     onLoadMore: () -> Unit, onRefresh: () -> Unit,
     scrollState: LazyListState, visibilityScope: AnimatedVisibilityScope?,
@@ -99,7 +104,7 @@ fun SharedTransitionScope.MessageList(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        val unread = messages.count { it.unread }
+                        val unread = messages.count { it.mail.unread }
                         if (messages.isNotEmpty()) {
                             Text(
                                 if (unread > 0) stringResource(Res.string.unread_count, unread)
@@ -123,18 +128,18 @@ fun SharedTransitionScope.MessageList(
                     )
                 }
             }
-            messages.groupBy { mail -> mail.receivedAt?.let(::dateSection) }.forEach { (section, sectionMessages) ->
+            messages.groupBy { it.mail.receivedAt?.let(::dateSection) }.forEach { (section, sectionMessages) ->
                 if (section != null) item(key = "section:${section.key}") {
                     Text(
                         stringResource(section), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp).animateItem(fadeSpec, placementSpec, fadeSpec),
                     )
                 }
-                itemsIndexed(sectionMessages, key = { _, mail -> mail.id }) { index, mail ->
+                itemsIndexed(sectionMessages, key = { _, item -> item.key }) { index, item ->
                     MessageRow(
-                        mail, index, sectionMessages.lastIndex, selectedId == mail.id,
+                        item, accountNames[item.accountId], index, sectionMessages.lastIndex, selectedKey == item.key,
                         onOpen, onStar, onAttachment,
-                        swipeLeft.takeIf { canSwipe(it, mail) }, swipeRight.takeIf { canSwipe(it, mail) }, onSwipe,
+                        swipeLeft.takeIf { canSwipe(it, item) }, swipeRight.takeIf { canSwipe(it, item) }, onSwipe,
                         visibilityScope, Modifier.animateItem(fadeInSpec = fadeSpec, placementSpec = placementSpec, fadeOutSpec = fadeSpec),
                     )
                 }
@@ -214,11 +219,12 @@ private fun SwipeAction.icon(mail: Mail): ImageVector = when (this) {
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 private fun SharedTransitionScope.MessageRow(
-    mail: Mail, index: Int, lastIndex: Int, selected: Boolean,
-    onOpen: (Mail) -> Unit, onStar: (String) -> Unit, onAttachment: (Mail) -> Unit,
-    swipeLeft: SwipeAction?, swipeRight: SwipeAction?, onSwipe: (SwipeAction, Mail) -> Unit,
+    item: AccountMail, accountName: String?, index: Int, lastIndex: Int, selected: Boolean,
+    onOpen: (AccountMail) -> Unit, onStar: (AccountMail) -> Unit, onAttachment: (AccountMail) -> Unit,
+    swipeLeft: SwipeAction?, swipeRight: SwipeAction?, onSwipe: (SwipeAction, AccountMail) -> Unit,
     visibilityScope: AnimatedVisibilityScope?, modifier: Modifier,
 ) {
+    val mail = item.mail
     val shape = RoundedCornerShape(
         topStart = if (index == 0) 24.dp else 6.dp,
         topEnd = if (index == 0) 24.dp else 6.dp,
@@ -240,7 +246,7 @@ private fun SharedTransitionScope.MessageRow(
     val direction by remember(dismissState) { derivedStateOf { dismissState.dismissDirection } }
     val scope = rememberCoroutineScope()
     val swiped by rememberUpdatedState { value: SwipeToDismissBoxValue ->
-        (if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart)?.let { onSwipe(it, mail) }
+        (if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart)?.let { onSwipe(it, item) }
     }
     // SwipeToDismissBox calls a changed callback again until the row is back, which would repeat toggles; keep one instance.
     // The row returns to place; the provider removes it from the folder only after the move succeeds.
@@ -286,17 +292,17 @@ private fun SharedTransitionScope.MessageRow(
             color = containerColor,
             modifier = Modifier.fillMaxWidth().semantics {
                 this.selected = selected
-                customActions = swipeActions.map { (action, label) -> CustomAccessibilityAction(label) { onSwipe(action, mail); true } }
+                customActions = swipeActions.map { (action, label) -> CustomAccessibilityAction(label) { onSwipe(action, item); true } }
             },
         ) {
             Row(
-                Modifier.clickable(onClick = { onOpen(mail) }).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
+                Modifier.clickable(onClick = { onOpen(item) }).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SenderAvatar(
-                    mail.sender, mail.id.hashCode(), mailSharedBounds(mail.id to "avatar", visibilityScope), address = mail.address,
+                WithAccountAvatars(item.accountId) { SenderAvatar(
+                    mail.sender, mail.id.hashCode(), mailSharedBounds(item.key to "avatar", visibilityScope), address = mail.address,
                     shape = if (mail.unread) RoundedCornerShape(16.dp) else CircleShape,
-                )
+                ) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -312,7 +318,7 @@ private fun SharedTransitionScope.MessageRow(
                     }
                     Text(
                         mail.subject, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = mailSharedBounds(mail.id to "subject", visibilityScope),
+                        modifier = mailSharedBounds(item.key to "subject", visibilityScope),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = if (mail.unread) FontWeight.SemiBold else FontWeight.Normal,
                     )
@@ -320,11 +326,15 @@ private fun SharedTransitionScope.MessageRow(
                         mail.body.replace("\n", " "), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (accountName != null) Text(
+                        accountName, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary,
+                    )
                     if (mail.hasAttachments) {
                         val first = mail.attachments.firstOrNull()
                         AttachmentChip(
-                            first?.name ?: stringResource(Res.string.open_attachments), { onAttachment(mail) },
-                            mailSharedBounds(mail.id to "attachment", visibilityScope),
+                            first?.name ?: stringResource(Res.string.open_attachments), { onAttachment(item) },
+                            mailSharedBounds(item.key to "attachment", visibilityScope),
                             icon = if (first != null) Icons.DescriptionW500Rounded else Icons.AttachFileW500Rounded,
                         )
                     }
@@ -332,7 +342,7 @@ private fun SharedTransitionScope.MessageRow(
                 if (!mail.readOnly) MailAction(
                     if (mail.starred) Icons.StarW500RoundedFill else Icons.StarW500Rounded,
                     stringResource(if (mail.starred) Res.string.remove_star else Res.string.add_star),
-                    onClick = { onStar(mail.id) },
+                    onClick = { onStar(item) },
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }

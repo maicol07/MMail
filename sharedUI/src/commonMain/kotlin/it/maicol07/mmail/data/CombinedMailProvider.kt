@@ -3,6 +3,7 @@ package it.maicol07.mmail.data
 /** Routes every operation through the selected provider; account IDs include the provider namespace. */
 class CombinedMailProvider(
     val registry: ProviderRegistry,
+    /** The last selected account ID, or [ALL_ACCOUNTS]. */
     private val savedAccount: () -> String?,
     private val saveAccount: (String?) -> Unit,
 ) : AccountMailProvider {
@@ -29,16 +30,38 @@ class CombinedMailProvider(
         }
         val saved = savedAccount()
         val account = accounts.find { it.id == saved } ?: accounts.firstOrNull() ?: return null
-        selectAccount(account.id)
+        if (saved == ALL_ACCOUNTS) {
+            useAccount(account.id)
+            allAccountsSelected = true
+        } else selectAccount(account.id)
         return activeAccount?.address
     }
 
+    override var allAccountsSelected: Boolean = false
+        private set
+
+    override fun selectAllAccounts() {
+        allAccountsSelected = true
+        saveAccount(ALL_ACCOUNTS)
+    }
+
     override suspend fun selectAccount(id: String) {
+        useAccount(id)
+        saveSelection()
+    }
+
+    private fun saveSelection() {
+        allAccountsSelected = false
+        saveAccount(activeAccount?.id)
+    }
+
+    override fun providerOf(id: String): MailProvider = accounts.find { it.id == id }?.let { registry.provider(it.provider) } ?: this
+
+    override suspend fun useAccount(id: String) {
         val account = accounts.find { it.id == id } ?: throw MailProviderException(MailFailure.Authentication)
         val provider = registry.provider(account.provider) ?: throw MailProviderException(MailFailure.Authentication)
         provider.selectAccount(id.substringAfter(':'))
         selected = provider
-        saveAccount(activeAccount?.id)
     }
 
     override suspend fun signIn(): String = signIn(selected?.kind ?: registry.providers.firstOrNull { it.configured }?.kind
@@ -47,14 +70,14 @@ class CombinedMailProvider(
         val provider = registry.provider(kind) ?: throw MailProviderException(MailFailure.Authentication)
         val address = provider.signIn(kind, credentials)
         selected = provider
-        saveAccount(activeAccount?.id)
+        saveSelection()
         return address
     }
 
     override suspend fun signOut() {
         current.signOut()
         selected = selected?.takeIf { it.activeAccount != null } ?: registry.providers.firstOrNull { it.activeAccount != null }
-        saveAccount(activeAccount?.id)
+        saveSelection()
     }
 
     override suspend fun loadMailbox(): MailboxState = current.loadMailbox()
@@ -79,6 +102,10 @@ class CombinedMailProvider(
         current.sendWithAttachments(draftId, draft, attachments)
     override suspend fun deleteDraft(id: String) = current.deleteDraft(id)
     override suspend fun photo(address: String?): ByteArray? = current.photo(address)
+    override suspend fun photoOf(accountId: String, address: String?): ByteArray? {
+        val account = accounts.find { it.id == accountId } ?: throw MailProviderException(MailFailure.Authentication)
+        return registry.provider(account.provider)?.photoOf(accountId.substringAfter(':'), address)
+    }
     override suspend fun loadAttachments(mail: Mail): List<MailAttachment> = current.loadAttachments(mail)
     override suspend fun openAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = current.openAttachment(mail, attachment, onProgress)
     override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) = current.saveAttachment(mail, attachment, destination, onProgress)

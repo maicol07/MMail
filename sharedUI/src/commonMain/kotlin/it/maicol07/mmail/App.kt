@@ -56,17 +56,21 @@ fun App(
         val backStack = rememberNavBackStack(Destination.Mailbox)
         val savedScreens = rememberSaveableStateHolder()
         val avatarLoader = rememberAvatarLoader(provider, state.accountId)
+        val accountAvatarLoaders = if (!state.allAccounts) emptyMap() else state.accounts.associate { account ->
+            key(account.id) { account.id to rememberAvatarLoader(provider, account.id) }
+        }
         var knownAccounts by remember { mutableStateOf(emptySet<String>()) }
         LaunchedEffect(state.accounts) {
             val current = state.accounts.map { it.id }.toSet()
             (knownAccounts - current).forEach { savedScreens.removeState(it) }
+            if (current.size < 2) savedScreens.removeState(ALL_ACCOUNTS)
             knownAccounts = current
         }
         LaunchedEffect(state.accounts, state.busy) { if (!state.busy) onAccountsChanged(state.accounts) }
-        // Switch accounts first; the mailbox screen of the target account opens the message.
-        LaunchedEffect(openRequest, state.accountId, state.busy) {
+        // Switch accounts first; the mailbox screen that shows the target account opens the message.
+        LaunchedEffect(openRequest, state.viewId, state.busy) {
             val target = openRequest ?: return@LaunchedEffect
-            if (state.busy || state.accountId == target.accountId) return@LaunchedEffect
+            if (state.busy || target.accountId in state.shownAccountIds) return@LaunchedEffect
             if (state.accounts.none { it.id == target.accountId }) onOpenRequestHandled()
             else viewModel.perform {
                 try { viewModel.selectAccount(target.accountId) }
@@ -83,6 +87,7 @@ fun App(
                 onDismissFailure = viewModel::dismissFailure, onSignIn = signIn)
             CompositionLocalProvider(
                 LocalAvatarLoader provides avatarLoader,
+                LocalAccountAvatarLoaders provides accountAvatarLoaders,
                 LocalAvatarOptions provides renderingPreferences.options,
                 LocalAccountFolders provides state.mailbox.folders,
             ) {
@@ -96,12 +101,12 @@ fun App(
                     predictivePopTransitionSpec = { edge -> expressivePredictivePop(motionScheme, edge) },
                     entryProvider = entryProvider {
                         entry(Destination.Mailbox) {
-                            savedScreens.SaveableStateProvider(state.accountId ?: "signed-out") {
+                            savedScreens.SaveableStateProvider(state.viewId ?: "signed-out") {
                                 MailboxScreen(viewModel, renderingPreferences, composerStorage, onSettings = { backStack.add(Destination.Settings) },
                                     onAddAccount = if (registry.providers.isEmpty()) null else { { addingAccount = true } },
                                     registry = registry.takeIf { it.providers.isNotEmpty() },
                                     onSignIn = if (registry.providers.isEmpty()) null else signIn,
-                                    openRequest = openRequest?.takeIf { it.accountId == state.accountId }, onOpenRequestHandled = onOpenRequestHandled)
+                                    openRequest = openRequest?.takeIf { it.accountId in state.shownAccountIds }, onOpenRequestHandled = onOpenRequestHandled)
                             }
                         }
                         for (destination in Destination.entries.filter { it != Destination.Mailbox }) {
@@ -116,7 +121,7 @@ fun App(
                                     registry = registry,
                                     onNavigate = { if (backStack.lastOrNull() == destination) backStack.add(it) },
                                     onBack = { if (backStack.lastOrNull() == destination && backStack.size > 1) backStack.removeLast() },
-                                    onAccount = { id -> viewModel.perform { viewModel.selectAccount(id) } },
+                                    onAccount = { id -> viewModel.perform { viewModel.manageAccount(id) } },
                                     onAddAccount = { addingAccount = true },
                                     onSignOut = {
                                         viewModel.performExclusive {

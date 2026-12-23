@@ -198,7 +198,7 @@ class MailNotifications(
 
     /** Loads pictures from the sources enabled in settings; slow ones fall back to initials instead of delaying the notifications. */
     private suspend fun senderPictures(provider: AccountMailProvider, mails: List<Mail>): Map<String, Bitmap?> = coroutineScope {
-        val loader = ProviderAvatarLoader(provider)
+        val loader = ProviderAvatarLoader(provider, provider.activeAccount?.id)
         val options = loadRenderingPreferences(context).options
         mails.map { it.address }.distinct().map { address ->
             async { address to withTimeoutOrNull(PICTURE_TIMEOUT_MS) { loader.load(address, owner = false, options)?.asAndroidBitmap() } }

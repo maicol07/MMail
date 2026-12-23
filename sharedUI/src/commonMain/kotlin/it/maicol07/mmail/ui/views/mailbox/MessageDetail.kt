@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
+import it.maicol07.mmail.data.AccountMail
 import it.maicol07.mmail.data.Folder
 import it.maicol07.mmail.data.InlineImage
 import it.maicol07.mmail.data.Mail
@@ -37,7 +38,10 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 fun SharedTransitionScope.MessageDetail(
-    mail: Mail, onAttachment: () -> Unit,
+    item: AccountMail,
+    /** Shown while messages of several accounts are listed. */
+    accountName: String?,
+    onAttachment: () -> Unit,
     visibilityScope: AnimatedVisibilityScope?,
     busy: Boolean,
     downloadedBytes: (MailAttachment) -> Long?,
@@ -56,10 +60,11 @@ fun SharedTransitionScope.MessageDetail(
     onContentOptionsOpenChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var images by rememberSaveable(mail.id, renderingDefaults.images) { mutableStateOf(renderingDefaults.images) }
-    var javaScript by rememberSaveable(mail.id, renderingDefaults.javaScript) { mutableStateOf(renderingDefaults.javaScript) }
-    var externalStyles by rememberSaveable(mail.id, renderingDefaults.externalStyles) { mutableStateOf(renderingDefaults.externalStyles) }
-    var plainText by rememberSaveable(mail.id) { mutableStateOf(false) }
+    val mail = item.mail
+    var images by rememberSaveable(item.key, renderingDefaults.images) { mutableStateOf(renderingDefaults.images) }
+    var javaScript by rememberSaveable(item.key, renderingDefaults.javaScript) { mutableStateOf(renderingDefaults.javaScript) }
+    var externalStyles by rememberSaveable(item.key, renderingDefaults.externalStyles) { mutableStateOf(renderingDefaults.externalStyles) }
+    var plainText by rememberSaveable(item.key) { mutableStateOf(false) }
     val options = RenderingOptions(images, javaScript, externalStyles)
     val horizontalPadding = Modifier.padding(horizontal = 24.dp)
     val html = mail.htmlBody
@@ -76,14 +81,14 @@ fun SharedTransitionScope.MessageDetail(
                 }
                 Text(
                     mail.subject, style = MaterialTheme.typography.headlineMediumEmphasized, fontWeight = FontWeight.Bold,
-                    modifier = horizontalPadding.then(mailSharedBounds(mail.id to "subject", visibilityScope)),
+                    modifier = horizontalPadding.then(mailSharedBounds(item.key to "subject", visibilityScope)),
                 )
                 Surface(
                     modifier = horizontalPadding.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SenderAvatar(mail.sender, mail.id.hashCode(), mailSharedBounds(mail.id to "avatar", visibilityScope), address = mail.address)
+                        SenderAvatar(mail.sender, mail.id.hashCode(), mailSharedBounds(item.key to "avatar", visibilityScope), address = mail.address)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
@@ -94,6 +99,10 @@ fun SharedTransitionScope.MessageDetail(
                             }
                             Text(mail.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(stringResource(Res.string.to_recipient, mail.recipient), style = MaterialTheme.typography.bodySmall)
+                            if (accountName != null) Text(
+                                stringResource(Res.string.account_switcher, accountName),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+                            )
                         }
                     }
                 }
@@ -127,12 +136,12 @@ fun SharedTransitionScope.MessageDetail(
                     Column(horizontalPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         mail.attachments.forEachIndexed { index, file ->
                             AttachmentFileChip(file, busy, downloadedBytes(file), { onOpenAttachment(file) }, { onSaveAttachment(file) }, { onShareAttachment(file) },
-                                if (index == 0) mailSharedBounds(mail.id to "attachment", visibilityScope) else Modifier)
+                                if (index == 0) mailSharedBounds(item.key to "attachment", visibilityScope) else Modifier)
                         }
                     }
                 } else if (mail.hasAttachments) {
                     Box(horizontalPadding) {
-                        AttachmentChip(stringResource(Res.string.open_attachments), onAttachment, mailSharedBounds(mail.id to "attachment", visibilityScope))
+                        AttachmentChip(stringResource(Res.string.open_attachments), onAttachment, mailSharedBounds(item.key to "attachment", visibilityScope))
                     }
                 }
                 // Keeps the end of the message clear of the floating toolbar.

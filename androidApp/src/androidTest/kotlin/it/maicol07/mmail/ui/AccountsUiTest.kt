@@ -152,6 +152,26 @@ class AccountsUiTest {
         compose.onNode(hasText("Projects") and hasClickAction()).assertIsDisplayed()
         compose.runOnIdle { assertTrue(provider.photos > 0) }
     }
+
+    @Test
+    fun showsEveryAccountTogetherWithTheirNames() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
+                Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                    App(MultipleAccountsProvider(), mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), RenderingPreferences(RenderingOptions()) {})
+                }
+            }
+        }
+        compose.onNodeWithTag("toolbar-account-switcher").performClick()
+        compose.onNodeWithContentDescription("Switch to All accounts").performClick()
+        compose.onNodeWithText("Message a", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Message b", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("b@example.com", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Compose", useUnmergedTree = true).performClick()
+        compose.onNode(hasText("a@example.com") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText("b@example.com") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
+        compose.onNode(hasText("b@example.com") and hasClickAction() and hasAnyAncestor(isDialog())).assertIsDisplayed()
+    }
 }
 
 internal class MultipleAccountsProvider(private val delegate: TestMailProvider = TestMailProvider(), override val kind: ProviderKind = ProviderKind.Outlook) :

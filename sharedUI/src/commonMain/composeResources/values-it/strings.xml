@@ -36,6 +36,7 @@
     <string name="menu">Apri cartelle</string>
     <string name="close_folders">Chiudi cartelle</string>
     <string name="account_switcher">Account: %1$s</string>
+    <string name="all_accounts">Tutti gli account</string>
     <string name="active_account">Account attivo</string>
     <string name="filters">Filtri</string>
     <string name="filters_active">Filtri: %1$s</string>

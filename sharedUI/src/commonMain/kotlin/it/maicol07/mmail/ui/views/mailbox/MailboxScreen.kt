@@ -27,6 +27,7 @@ import it.maicol07.mmail.rememberAttachmentSavePicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.ErrorCard
 import it.maicol07.mmail.ui.components.MailAction
+import it.maicol07.mmail.ui.components.WithAccountAvatars
 import it.maicol07.mmail.ui.components.expressiveFadeThrough
 import it.maicol07.mmail.ui.components.expressiveSharedAxisX
 import it.maicol07.mmail.ui.components.receivedLabel
@@ -50,16 +51,16 @@ private val attachmentsSaver = listSaver<List<OutgoingAttachment>, String>(
 // Android limits the whole saved instance state to about 1 MB, which a quoted newsletter can exceed.
 private const val MAX_SAVED_HTML = 50_000
 
-private fun draftSaver(storage: ComposerStorage, accountId: String) = listSaver<Draft, String?>(
+private fun draftSaver(storage: ComposerStorage, accountId: () -> String) = listSaver<Draft, String?>(
     save = { draft ->
         val html = draft.htmlBody
-        val key = if (html != null && html.length > MAX_SAVED_HTML) storage.stash(accountId, html) else null
-        listOf(draft.recipient, draft.subject, draft.body, draft.cc, draft.bcc, draft.source?.id, draft.source?.kind?.name, html.takeIf { key == null }, key)
+        val key = if (html != null && html.length > MAX_SAVED_HTML) storage.stash(accountId(), html) else null
+        listOf(draft.recipient, draft.subject, draft.body, draft.cc, draft.bcc, draft.source?.id, draft.source?.kind?.name, html.takeIf { key == null }, key, accountId())
     },
     restore = { values ->
         Draft(
             values[0]!!, values[1]!!, values[2]!!, values[5]?.let { DraftSource(it, DraftKind.valueOf(values[6]!!)) }, values[3]!!, values[4]!!,
-            htmlBody = values[7] ?: values[8]?.let { storage.unstash(accountId, it) },
+            htmlBody = values[7] ?: values[8]?.let { storage.unstash(values[9]!!, it) },
         )
     },
 )
@@ -72,20 +73,30 @@ fun MailboxScreen(
     registry: ProviderRegistry? = null, onSignIn: ((ProviderKind, AccountCredentials?) -> Unit)? = null,
     openRequest: MessageTarget? = null, onOpenRequestHandled: () -> Unit = {},
 ) {
-    val provider = viewModel.provider
     val state by viewModel.uiState.collectAsState()
-    val mailbox = state.mailbox
     val account = state.account
+    val allAccounts = state.allAccounts
+    val merged = remember(state.mailboxes, state.accounts, state.viewId, state.stalled) {
+        MergedMailbox(
+            state.shownAccountIds.mapNotNull { id -> state.mailboxes[id]?.let { id to it } }.toMap(), if (allAccounts) state.stalled else emptySet(),
+        )
+    }
+    val accountNames = if (allAccounts) state.accounts.associate { it.id to it.address } else emptyMap()
     val busy = state.busy
     val failure = state.failure
     var folderId by rememberSaveable { mutableStateOf(Folder.Inbox.id) }
     val folder = Folder(folderId)
     var filter by rememberSaveable { mutableStateOf(MailFilter.All) }
     var query by rememberSaveable { mutableStateOf("") }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var contentOptionsOpen by rememberSaveable(selectedId) { mutableStateOf(false) }
+    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var contentOptionsOpen by rememberSaveable(selectedKey) { mutableStateOf(false) }
     var composing by rememberSaveable { mutableStateOf(false) }
-    var draft by rememberSaveable(stateSaver = remember(composerStorage) { draftSaver(composerStorage, state.accountId.orEmpty()) }) { mutableStateOf(Draft()) }
+    /** Who sends the composed message while all accounts are shown. */
+    var composedFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    val fromId = composedFrom.takeIf { allAccounts } ?: state.accountId
+    val fromProvider = viewModel.providerOf(fromId)
+    val currentFromId by rememberUpdatedState(fromId)
+    var draft by rememberSaveable(stateSaver = remember(composerStorage) { draftSaver(composerStorage) { currentFromId.orEmpty() } }) { mutableStateOf(Draft()) }
     // The signature a composition starts with does not count as written text.
     var insertedBody by rememberSaveable { mutableStateOf("") }
     var attachments by rememberSaveable(stateSaver = attachmentsSaver) { mutableStateOf(emptyList()) }
@@ -106,20 +117,21 @@ fun MailboxScreen(
     val scope = rememberCoroutineScope()
     val perform: (suspend () -> Unit) -> Unit = viewModel::perform
     val savePicker = rememberAttachmentSavePicker(viewModel::finishAttachmentSave)
-    val saveAttachment: (Mail, MailAttachment) -> Unit = { mail, file ->
-        perform { viewModel.prepareAttachmentSave(mail, file); savePicker(file) }
+    val saveAttachment: (String?, Mail, MailAttachment) -> Unit = { owner, mail, file ->
+        perform { viewModel.onAccount(owner) { viewModel.prepareAttachmentSave(mail, file) }; savePicker(file) }
     }
     val written = !draft.isUntouched(insertedBody)
     val composed = written || attachments.isNotEmpty()
     LaunchedEffect(state.draftId) { state.draftId?.let { draftId = it } }
-    val ended = state.endedComposition?.takeIf { it.accountId == state.accountId }
-    LaunchedEffect(state.accountId) { if (ended == null) draftId?.let(viewModel::restoreDraft) }
-    val withContent: Draft.(Quote?) -> Draft = { quote ->
-        withContent(renderingPreferences.options.htmlComposer, composerStorage.signature(state.accountId), quote = quote)
+    val ended = state.endedComposition?.takeIf { it.viewId == state.viewId }
+    LaunchedEffect(state.viewId) { if (ended == null) draftId?.let { viewModel.restoreDraft(it, fromId) } }
+    val withContent: Draft.(String?, Quote?) -> Draft = { from, quote ->
+        withContent(renderingPreferences.options.htmlComposer, composerStorage.signature(from), quote = quote)
     }
-    val startDraft: (Draft) -> Unit = { content ->
+    val startDraft: (String?, Draft) -> Unit = { from, content ->
         viewModel.newDraft()
         draftId = null
+        composedFrom = from
         draft = content
         insertedBody = if (content.source?.kind == DraftKind.Forward) "" else content.body
     }
@@ -128,17 +140,25 @@ fun MailboxScreen(
         draft = Draft()
         attachments = emptyList()
         draftId = null
+        composedFrom = null
         insertedBody = ""
+    }
+    // A message cannot be sent from an account that was removed meanwhile.
+    LaunchedEffect(state.accounts) {
+        if (allAccounts && composedFrom != null && state.accounts.none { it.id == composedFrom }) {
+            clearComposer()
+            viewModel.newDraft()
+        }
     }
     LaunchedEffect(composing, draft) {
         if (!composing || !written) return@LaunchedEffect
         delay(2_000)
-        viewModel.autosave(draft)
+        viewModel.autosave(draft, fromId)
     }
+    // While all accounts are shown, load failures only stop the account they belong to.
+    val loadFailed = !allAccounts && failure != null
     LaunchedEffect(folder, busy) {
-        if (!busy && failure == null && folder != Folder.Starred && folder !in mailbox.loadedFolders && mailbox.folders.any { it.folder == folder }) {
-            perform { viewModel.loadFolder(folder) }
-        }
+        if (!busy && !loadFailed) viewModel.performOnEach(merged.toLoad(folder)) { viewModel.loadFolder(folder) }
     }
     LaunchedEffect(openRequest) {
         val target = openRequest ?: return@LaunchedEffect
@@ -146,13 +166,15 @@ fun MailboxScreen(
         folderId = Folder.Inbox.id
         filter = MailFilter.All
         query = ""
-        perform { viewModel.openMessage(target.messageId)?.let { selectedId = it } }
+        perform {
+            viewModel.onAccount(target.accountId) { viewModel.openMessage(target.messageId) }?.let { selectedKey = messageKey(target.accountId, it) }
+        }
     }
     // Background sync may have changed the server while the app was away; the first resume is covered by startup.
     var resumedOnce by remember { mutableStateOf(false) }
     val signedIn by rememberUpdatedState(account != null)
     LifecycleResumeEffect(Unit) {
-        if (resumedOnce && signedIn) perform { viewModel.syncChanges() }
+        if (resumedOnce && signedIn) viewModel.performOnEach(state.shownAccountIds) { viewModel.syncChanges() }
         resumedOnce = true
         onPauseOrDispose {}
     }
@@ -163,8 +185,8 @@ fun MailboxScreen(
         searchBarScrollBehavior.state.heightOffset = 0f
         searchBarScrollBehavior.state.contentOffset = 0f
     }
-    LaunchedEffect(selectedId) {
-        if (selectedId == null) {
+    LaunchedEffect(selectedKey) {
+        if (selectedKey == null) {
             searchBarScrollBehavior.state.heightOffset = 0f
         }
     }
@@ -179,7 +201,7 @@ fun MailboxScreen(
         if (account == null) {
             OnboardingScreen(
                 registry = registry, busy = busy, failure = failure, onDismissFailure = viewModel::dismissFailure,
-                configured = registry?.providers?.any { it.configured } ?: provider.configured,
+                configured = registry?.providers?.any { it.configured } ?: viewModel.provider.configured,
                 onSignIn = onSignIn, onLegacySignIn = { viewModel.performExclusive { viewModel.signIn() } },
             )
             return@run
@@ -202,32 +224,34 @@ fun MailboxScreen(
                 })
             }
         }
-        val messages = mailbox.messagesIn(folder, query, filter)
-        // Once submitted, paging continues the server search instead of the folder.
-        val search = mailbox.searchFor(folder, query)
-        val selected = mailbox.messages.find { it.id == selectedId }
-        val toggleStar: (String) -> Unit = { id ->
-            perform { viewModel.toggleStar(id) }
+        val messages = remember(merged, folder, query, filter) { merged.messagesIn(folder, query, filter) }
+        val selected = merged.find(selectedKey)
+        // Message actions run on the account that owns the message, not on the selected one.
+        val performOn: (AccountMail, suspend () -> Unit) -> Unit = { item, operation -> perform { viewModel.onAccount(item.accountId, operation) } }
+        val toggleStar: (AccountMail) -> Unit = { item ->
+            performOn(item) { viewModel.toggleStar(item.mail.id) }
         }
         val selectFolder: (Folder) -> Unit = {
             folderId = it.id
             filter = MailFilter.All
-            selectedId = null
+            selectedKey = null
             scope.launch { delay(RailRippleDelay); railState.collapse() }
-            perform { viewModel.loadFolder(it) }
+            val accounts = state.shownAccountIds.filter { id -> !allAccounts || it !in merged.mailbox(id).unavailableFolders }
+            viewModel.performOnEach(accounts) { _ -> viewModel.loadFolder(it) }
         }
         val openSettings: () -> Unit = {
             scope.launch { delay(RailRippleDelay); railState.snapTo(WideNavigationRailValue.Collapsed); onSettings() }
         }
         val selectAccount: (String) -> Unit = { id ->
             accountSwitcherOpen = false
-            perform { viewModel.selectAccount(id) }
+            perform { if (id == ALL_ACCOUNTS) viewModel.selectAllAccounts() else viewModel.selectAccount(id) }
         }
-        val moveMail: (Mail, Folder) -> Unit = { mail, destination ->
+        val moveMail: (AccountMail, Folder) -> Unit = { item, destination ->
+            val mail = item.mail
             val previousFolder = mail.folder
-            perform {
+            performOn(item) {
                 viewModel.move(mail.id, destination)
-                if (selectedId == mail.id) selectedId = null
+                if (selectedKey == item.key) selectedKey = null
                 scope.launch {
                     val result = snackbar.showSnackbar(
                         when (destination) {
@@ -236,62 +260,74 @@ fun MailboxScreen(
                             else -> restored
                         }, actionLabel = undo,
                     )
-                    if (result == SnackbarResult.ActionPerformed) perform {
+                    if (result == SnackbarResult.ActionPerformed) performOn(item) {
                         viewModel.move(mail.id, previousFolder)
                     }
                 }
             }
         }
-        val swipeMail: (SwipeAction, Mail) -> Unit = { action, mail ->
+        val swipeMail: (SwipeAction, AccountMail) -> Unit = { action, item ->
+            val mail = item.mail
             when (action) {
                 SwipeAction.None -> Unit
-                SwipeAction.Archive -> moveMail(mail, Folder.Archive)
-                SwipeAction.Delete -> moveMail(mail, Folder.Trash)
-                SwipeAction.ToggleStar -> toggleStar(mail.id)
-                SwipeAction.ToggleRead -> perform {
+                SwipeAction.Archive -> moveMail(item, Folder.Archive)
+                SwipeAction.Delete -> moveMail(item, Folder.Trash)
+                SwipeAction.ToggleStar -> toggleStar(item)
+                SwipeAction.ToggleRead -> performOn(item) {
                     viewModel.setRead(mail.id, mail.unread)
                     // An open message is marked as read again, so marking it unread closes it.
-                    if (!mail.unread && selectedId == mail.id) selectedId = null
+                    if (!mail.unread && selectedKey == item.key) selectedKey = null
                 }
             }
         }
-        val reply: (Mail) -> Unit = { mail ->
+        val reply: (AccountMail) -> Unit = { item ->
+            val mail = item.mail
             if (!composed) {
-                startDraft(Draft(mail.address, mail.replySubject(), source = DraftSource(mail.id, DraftKind.Reply)).withContent(null))
+                startDraft(item.accountId, Draft(mail.address, mail.replySubject(), source = DraftSource(mail.id, DraftKind.Reply)).withContent(item.accountId, null))
             } else scope.launch { snackbar.showSnackbar(draftResumed) }
             composing = true
         }
         // Copies are not cached and the cached body may be a preview, so the message is loaded again first.
-        val composeFrom: (Mail, suspend (Mail) -> Draft) -> Unit = { mail, content ->
+        val composeFrom: (AccountMail, suspend (Mail) -> Draft) -> Unit = { item, content ->
             if (composed) {
                 scope.launch { snackbar.showSnackbar(draftResumed) }
                 composing = true
-            } else perform {
-                val prepared = content(viewModel.openMessage(mail))
+            } else performOn(item) {
+                val prepared = content(viewModel.openMessage(item.mail))
                 // The composer may have been opened meanwhile.
                 if (!composing) {
-                    startDraft(prepared)
+                    startDraft(item.accountId, prepared)
                     composing = true
                 }
             }
         }
-        val replyAll: (Mail) -> Unit = { mail ->
-            composeFrom(mail) { full ->
-                val (to, copies) = full.replyAllRecipients(account)
-                Draft(to, full.replySubject(), source = DraftSource(full.id, DraftKind.ReplyAll), cc = copies).withContent(null)
+        val replyAll: (AccountMail) -> Unit = { item ->
+            composeFrom(item) { full ->
+                val (to, copies) = full.replyAllRecipients(accountNames[item.accountId] ?: account)
+                Draft(to, full.replySubject(), source = DraftSource(full.id, DraftKind.ReplyAll), cc = copies).withContent(item.accountId, null)
             }
         }
-        val forward: (Mail) -> Unit = { mail ->
-            composeFrom(mail) { full ->
-                val quote = if (provider.forwardedContent == ForwardedContent.ByServer) null else {
+        val forward: (AccountMail) -> Unit = { item ->
+            composeFrom(item) { full ->
+                val quote = if (viewModel.providerOf(item.accountId).forwardedContent == ForwardedContent.ByServer) null else {
                     val header = getString(
                         Res.string.forwarded_message, "${full.sender} <${full.address}>", receivedLabel(full.receivedAt), full.subject, full.recipient,
                     ) + "\n\n"
                     val html = withContext(Dispatchers.Default) { full.htmlBody?.let(::quotableHtml) ?: textToHtml(full.body) }
                     Quote(header + full.body, textToHtml(header) + html)
                 }
-                Draft(subject = full.forwardSubject(), source = DraftSource(full.id, DraftKind.Forward)).withContent(quote)
+                Draft(subject = full.forwardSubject(), source = DraftSource(full.id, DraftKind.Forward)).withContent(item.accountId, quote)
             }
+        }
+        val changeSender: (String) -> Unit = { id ->
+            viewModel.newDraft()
+            // Text already written stays as it is, including the previous signature.
+            if (Draft(body = draft.body).isUntouched(insertedBody)) {
+                val content = Draft().withContent(id, null)
+                draft = draft.copy(body = content.body, htmlBody = content.htmlBody)
+                insertedBody = content.body
+            }
+            composedFrom = id
         }
         val addAccount: () -> Unit = {
             accountSwitcherOpen = false
@@ -300,18 +336,18 @@ fun MailboxScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val permanentNavigation = maxWidth >= 1200.dp
             val twoPanes = maxWidth >= 840.dp
-            PlatformBackHandler(!composing && selectedId != null && !twoPanes) { selectedId = null }
+            PlatformBackHandler(!composing && selected != null && !twoPanes) { selectedKey = null }
             Row(Modifier.fillMaxSize()) {
                 FolderNavigationRail(
-                    mailbox = mailbox,
+                    mailbox = if (allAccounts) remember(merged) { merged.folderSummary() } else state.mailbox,
                     selected = folder,
                     onSelect = selectFolder,
                     onSettings = openSettings,
                     railState = if (permanentNavigation) permanentRailState else railState,
                     permanent = permanentNavigation,
                     hideOnCollapse = !twoPanes,
-                    account = account,
-                    accountId = state.accountId,
+                    account = if (allAccounts) stringResource(Res.string.all_accounts) else account,
+                    accountId = state.viewId,
                 )
                 Scaffold(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -320,7 +356,7 @@ fun MailboxScreen(
                     floatingActionButton = {
                         if (selected == null || twoPanes) {
                             MediumExtendedFloatingActionButton(
-                                onClick = { if (!composed) startDraft(Draft().withContent(null)); composing = true },
+                                onClick = { if (!composed) startDraft(state.accountId, Draft().withContent(state.accountId, null)); composing = true },
                                 icon = { Icon(Icons.EditW500Rounded, null) },
                                 text = { Text(stringResource(Res.string.compose)) },
                             )
@@ -340,10 +376,10 @@ fun MailboxScreen(
                     ) {
                         if (selected != null) {
                             MessageToolbar(
-                                selected,
-                                onBack = { selectedId = null },
-                                onStar = { toggleStar(selected.id) }.takeUnless { selected.readOnly },
-                                onContentOptions = { contentOptionsOpen = true }.takeIf { selected.htmlBody != null },
+                                selected.mail,
+                                onBack = { selectedKey = null },
+                                onStar = { toggleStar(selected) }.takeUnless { selected.mail.readOnly },
+                                onContentOptions = { contentOptionsOpen = true }.takeIf { selected.mail.htmlBody != null },
                             )
                         } else {
                             // AppBarWithSearch disables the soft keyboard unless paired with an expanded search view;
@@ -373,7 +409,8 @@ fun MailboxScreen(
                                                 onSearch = {
                                                     focusManager.clearFocus()
                                                     keyboardController?.hide()
-                                                    perform { viewModel.search(folder, it) }
+                                                    val accounts = state.shownAccountIds.filter { id -> !allAccounts || folder !in merged.mailbox(id).unavailableFolders }
+                                                    viewModel.performOnEach(accounts) { _ -> viewModel.search(folder, it) }
                                                 },
                                                 // The list filters in place, so the field never expands into a search view.
                                                 expanded = false, onExpandedChange = {},
@@ -393,9 +430,9 @@ fun MailboxScreen(
                                 },
                                 actions = {
                                     AccountSwitcherButton(
-                                        account = account,
+                                        account = if (allAccounts) stringResource(Res.string.all_accounts) else account,
                                         accounts = state.accounts,
-                                        accountId = state.accountId,
+                                        viewId = state.viewId,
                                         busy = busy,
                                         onClick = {
                                             focusManager.clearFocus()
@@ -408,9 +445,9 @@ fun MailboxScreen(
                                 },
                             )
                         }
-                            failure?.let { error ->
+                            val errorCard: @Composable (String?, MailFailure, () -> Unit) -> Unit = { address, error, onDismiss ->
                                 ErrorCard(
-                                    stringResource(error.title), viewModel::dismissFailure, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    listOfNotNull(address, stringResource(error.title)).joinToString(": "), onDismiss, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                     action = if (error == MailFailure.Authentication) {
                                         {
                                             TextButton(onClick = {
@@ -422,47 +459,61 @@ fun MailboxScreen(
                                     } else null,
                                 )
                             }
+                            failure?.let { errorCard(null, it, viewModel::dismissFailure) }
+                            if (allAccounts) state.accountFailures.forEach { (id, error) ->
+                                errorCard(accountNames[id], error) { viewModel.dismissAccountFailure(id) }
+                            }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                             SharedTransitionLayout(Modifier.fillMaxSize().padding(end = if (twoPanes) 16.dp else 0.dp)) {
                                 val motionScheme = MaterialTheme.motionScheme
                                 var zIndexCounter by remember { mutableFloatStateOf(0f) }
-                                val targetZIndex = remember(selectedId) { ++zIndexCounter }
-                                val transition = updateTransition(selectedId, label = "Mail navigation")
+                                val targetZIndex = remember(selectedKey) { ++zIndexCounter }
+                                val transition = updateTransition(selectedKey, label = "Mail navigation")
                                 // Mark read after opening so unread filtering does not remove the shared source mid-transition.
                                 LaunchedEffect(transition.currentState, busy) {
                                     if (busy || failure != null) return@LaunchedEffect
-                                    mailbox.messages.find { it.id == transition.currentState && it.id == selectedId && it.unread && !it.readOnly }?.let { mail ->
-                                        perform { viewModel.setRead(mail.id, true) }
+                                    selected?.takeIf { it.key == transition.currentState && it.mail.unread && !it.mail.readOnly }?.let { item ->
+                                        performOn(item) { viewModel.setRead(item.mail.id, true) }
                                     }
                                 }
                                 val listContent: @Composable (AnimatedVisibilityScope?, Modifier) -> Unit = { visibilityScope, modifier ->
                                     MessageList(
-                                        messages, folder, filter, query, if (twoPanes) selectedId else null,
-                                        onOpen = { mail ->
+                                        messages, folder, filter, query, if (twoPanes) selectedKey else null, accountNames,
+                                        onOpen = { item ->
                                             val openingFolder = folder
-                                            if (folder == Folder.Drafts && provider.savesDrafts && !mail.readOnly) {
+                                            if (folder == Folder.Drafts && viewModel.providerOf(item.accountId).savesDrafts && !item.mail.readOnly) {
                                                 if (composed) {
                                                     scope.launch { snackbar.showSnackbar(draftResumed) }
                                                     composing = true
-                                                } else perform {
-                                                    val resumed = viewModel.resumeDraft(mail)
+                                                } else performOn(item) {
+                                                    val resumed = viewModel.resumeDraft(item.mail)
+                                                    composedFrom = item.accountId
                                                     draft = resumed.toDraft()
                                                     insertedBody = ""
                                                     composing = true
                                                 }
-                                            } else perform {
-                                                val full = viewModel.openMessage(mail)
-                                                if (folder == openingFolder) selectedId = full.id
+                                            } else performOn(item) {
+                                                viewModel.openMessage(item.mail)
+                                                if (folder == openingFolder) selectedKey = item.key
                                             }
                                         },
                                         onStar = toggleStar,
-                                        onAttachment = { mail -> perform { viewModel.openAttachments(mail) } },
-                                        onFilter = { filter = it; selectedId = null },
+                                        onAttachment = { item -> performOn(item) { viewModel.openAttachments(item.mail) } },
+                                        onFilter = { filter = it; selectedKey = null },
                                         swipeLeft = renderingPreferences.options.swipeLeft, swipeRight = renderingPreferences.options.swipeRight,
-                                        canSwipe = mailbox::canSwipe, onSwipe = swipeMail,
-                                        hasMore = search?.let { it.next != null } ?: mailbox.hasMore(folder), loading = busy, loadFailed = failure != null,
-                                        onRefresh = { perform { selectedId = viewModel.reload(folder, selectedId) } },
-                                        onLoadMore = { perform { if (search != null) viewModel.searchMore(folder, query) else viewModel.loadMore(folder) } },
+                                        canSwipe = { action, item -> merged.mailbox(item.accountId).canSwipe(action, item.mail) }, onSwipe = swipeMail,
+                                        hasMore = merged.withMore(folder, query).isNotEmpty(), loading = busy, loadFailed = loadFailed,
+                                        onRefresh = {
+                                            viewModel.performOnEach(state.shownAccountIds) { id ->
+                                                val open = selected?.takeIf { it.accountId == id }
+                                                if (viewModel.reload(folder, open?.mail?.id) == null && open != null && selectedKey == open.key) selectedKey = null
+                                            }
+                                        },
+                                        onLoadMore = {
+                                            viewModel.performOnEach(merged.withMore(folder, query)) {
+                                                if (viewModel.mailbox.searchFor(folder, query) != null) viewModel.searchMore(folder, query) else viewModel.loadMore(folder)
+                                            }
+                                        },
                                         scrollState = listScrollState, visibilityScope = visibilityScope, modifier = modifier,
                                     )
                                 }
@@ -482,30 +533,34 @@ fun MailboxScreen(
                                                 )
                                             }).using(null)
                                         },
-                                    ) { messageId ->
-                                        val mail = mailbox.messages.find { it.id == messageId }
-                                        if (!twoPanes && mail == null) {
+                                    ) { key ->
+                                        val item = merged.find(key)
+                                        if (!twoPanes && item == null) {
                                             listContent(this, Modifier.fillMaxSize())
-                                        } else if (mail != null) {
-                                            MessageDetail(
-                                                mail,
-                                                onAttachment = { perform { viewModel.openAttachments(mail) } },
-                                                visibilityScope = if (twoPanes) null else this,
-                                                busy = busy,
-                                                downloadedBytes = { file -> state.download?.bytesFor(mail, file) },
-                                                onOpenAttachment = { file -> perform { viewModel.openAttachment(mail, file) } },
-                                                onSaveAttachment = { file -> saveAttachment(mail, file) },
-                                                onShareAttachment = { file -> perform { viewModel.shareAttachment(mail, file) } },
-                                                loadInlineImage = { viewModel.inlineImage(mail, it) },
-                                                renderingDefaults = renderingPreferences.options,
-                                                unavailableFolders = mailbox.unavailableFolders,
-                                                contentOptionsOpen = contentOptionsOpen,
-                                                onContentOptionsOpenChange = { contentOptionsOpen = it },
-                                                onMove = { destination -> moveMail(mail, destination) },
-                                                onReply = { reply(mail) }, onReplyAll = { replyAll(mail) }, onForward = { forward(mail) },
-                                                toolbarAlignment = if (twoPanes) Alignment.BottomStart else Alignment.BottomCenter,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
+                                        } else if (item != null) {
+                                            val mail = item.mail
+                                            val owner = merged.mailbox(item.accountId)
+                                            CompositionLocalProvider(LocalAccountFolders provides owner.folders) { WithAccountAvatars(item.accountId) {
+                                                MessageDetail(
+                                                    item, accountNames[item.accountId],
+                                                    onAttachment = { performOn(item) { viewModel.openAttachments(mail) } },
+                                                    visibilityScope = if (twoPanes) null else this,
+                                                    busy = busy,
+                                                    downloadedBytes = { file -> state.download?.takeIf { it.accountId == item.accountId }?.bytesFor(mail, file) },
+                                                    onOpenAttachment = { file -> performOn(item) { viewModel.openAttachment(mail, file) } },
+                                                    onSaveAttachment = { file -> saveAttachment(item.accountId, mail, file) },
+                                                    onShareAttachment = { file -> performOn(item) { viewModel.shareAttachment(mail, file) } },
+                                                    loadInlineImage = { viewModel.inlineImage(mail, it, item.accountId) },
+                                                    renderingDefaults = renderingPreferences.options,
+                                                    unavailableFolders = owner.unavailableFolders,
+                                                    contentOptionsOpen = contentOptionsOpen,
+                                                    onContentOptionsOpenChange = { contentOptionsOpen = it },
+                                                    onMove = { destination -> moveMail(item, destination) },
+                                                    onReply = { reply(item) }, onReplyAll = { replyAll(item) }, onForward = { forward(item) },
+                                                    toolbarAlignment = if (twoPanes) Alignment.BottomStart else Alignment.BottomCenter,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } }
                                         } else {
                                             Surface(
                                                 modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(28.dp),
@@ -528,9 +583,9 @@ fun MailboxScreen(
         }
         if (accountSwitcherOpen) {
             AccountSwitcherSheet(
-                account = account,
+                account = if (allAccounts) stringResource(Res.string.all_accounts) else account,
                 accounts = state.accounts,
-                accountId = state.accountId,
+                viewId = state.viewId,
                 busy = busy,
                 onSelectAccount = selectAccount,
                 onAddAccount = addAccount,
@@ -543,29 +598,34 @@ fun MailboxScreen(
         }
         state.attachments?.let { (mail, files) ->
             val message = mail.copy(attachments = files)
+            val owner = state.attachmentsAccountId
             AttachmentSheet(files, busy, { file -> state.download?.bytesFor(mail, file) }, failure, onDismissFailure = viewModel::dismissFailure,
-                onOpen = { file -> perform { viewModel.openAttachment(file) } },
-                onSave = { file -> saveAttachment(message, file) },
-                onShare = { file -> perform { viewModel.shareAttachment(message, file) } },
+                onOpen = { file -> perform { viewModel.onAccount(owner) { viewModel.openAttachment(file) } } },
+                onSave = { file -> saveAttachment(owner, message, file) },
+                onShare = { file -> perform { viewModel.onAccount(owner) { viewModel.shareAttachment(message, file) } } },
                 onDismiss = viewModel::dismissAttachments)
         }
-        if (composing && ended == null) Composer(
-            draft, onDraft = { draft = it }, onHtmlBody = { html, text -> if (composing) draft = draft.copy(body = text, htmlBody = html) }, from = account,
+        // Replies stay with the receiving account, and a server draft with the account that holds it.
+        val senders = if (draft.source != null || draftId != null || state.draftId != null || state.draftStatus == DraftStatus.Saving) emptyList()
+            else state.accounts.filter { allAccounts && it.id != fromId }
+        if (composing && ended == null) WithAccountAvatars(fromId) { Composer(
+            draft, onDraft = { draft = it }, onHtmlBody = { html, text -> if (composing) draft = draft.copy(body = text, htmlBody = html) },
+            from = MailSender(fromId, fromId?.let(accountNames::get) ?: account, senders, changeSender),
             error = failure?.let { stringResource(it.title) }, onDismissError = viewModel::dismissFailure,
             enabled = !busy,
-            draftNotice = stringResource(when (state.draftStatus.takeIf { provider.savesDrafts }) {
-                null -> if (provider.savesDrafts) Res.string.draft_autosave else Res.string.draft_notice
+            draftNotice = stringResource(when (state.draftStatus.takeIf { fromProvider.savesDrafts }) {
+                null -> if (fromProvider.savesDrafts) Res.string.draft_autosave else Res.string.draft_notice
                 DraftStatus.Saving -> Res.string.draft_saving
                 DraftStatus.Saved -> Res.string.draft_saved
                 DraftStatus.Failed -> Res.string.draft_failed
             }),
-            contentNotice = if (draft.source?.kind == DraftKind.Forward) stringResource(when (provider.forwardedContent) {
+            contentNotice = if (draft.source?.kind == DraftKind.Forward) stringResource(when (fromProvider.forwardedContent) {
                 ForwardedContent.InDraft -> Res.string.forward_in_draft
                 ForwardedContent.OnSend -> Res.string.forward_on_send
                 ForwardedContent.ByServer -> Res.string.forward_by_server
             }) else null,
-            onDiscard = { viewModel.performExclusive { viewModel.discardDraft() } },
-            searchContacts = viewModel::searchContacts,
+            onDiscard = { viewModel.performExclusive { viewModel.onAccount(fromId) { viewModel.discardDraft() } } },
+            searchContacts = { viewModel.searchContacts(it, fromId) },
             showImages = renderingPreferences.options.images,
             attachments = attachments,
             onAttach = { picked -> attachments = (attachments + picked).distinctBy { it.uri } },
@@ -574,14 +634,14 @@ fun MailboxScreen(
                 if (!busy) {
                     composing = false
                     // Save immediately instead of waiting for the debounce, then reload Drafts when shown.
-                    if (written && provider.savesDrafts) {
-                        viewModel.autosave(draft)
-                        perform { viewModel.forgetDrafts() }
+                    if (written && fromProvider.savesDrafts) {
+                        viewModel.autosave(draft, fromId)
+                        perform { viewModel.onAccount(fromId) { viewModel.forgetDrafts() } }
                     }
                 }
             },
-            onSend = { viewModel.performExclusive { viewModel.send(draft, attachments) } },
-        )
+            onSend = { viewModel.performExclusive { viewModel.onAccount(fromId) { viewModel.send(draft, attachments) } } },
+        ) }
     }
 }
 

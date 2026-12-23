@@ -36,6 +36,7 @@
     <string name="menu">Open folders</string>
     <string name="close_folders">Close folders</string>
     <string name="account_switcher">Account: %1$s</string>
+    <string name="all_accounts">All accounts</string>
     <string name="active_account">Active account</string>
     <string name="filters">Filters</string>
     <string name="filters_active">Filters: %1$s</string>

@@ -128,7 +128,17 @@ interface AccountMailProvider : MailProvider {
     val accounts: List<MailAccount>
     val activeAccount: MailAccount?
     suspend fun selectAccount(id: String)
+    /** Selects [id] for the next operations without remembering it as the user's choice. */
+    suspend fun useAccount(id: String) = selectAccount(id)
+    /** Whether the user last chose to see every account together. */
+    val allAccountsSelected: Boolean get() = false
+    /** Remembers that the user wants to see every account together; the selected account stays the same. */
+    fun selectAllAccounts() {}
+    /** The provider of account [id], for what does not depend on the selection, such as [savesDrafts]. */
+    fun providerOf(id: String): MailProvider = this
     suspend fun photo(address: String?): ByteArray?
+    /** Like [photo] for account [accountId], whatever the selection; pictures load while other operations change it. */
+    suspend fun photoOf(accountId: String, address: String?): ByteArray? = photo(address)
     suspend fun signIn(kind: ProviderKind, credentials: AccountCredentials?): String {
         if (kind != this.kind || credentials != null) throw MailProviderException(MailFailure.Authentication)
         return signIn()

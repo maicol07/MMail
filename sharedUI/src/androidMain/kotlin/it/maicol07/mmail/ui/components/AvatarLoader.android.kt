@@ -67,7 +67,7 @@ internal fun faviconUrls(address: String): List<HttpUrl> {
 
 private data class AvatarKey(val address: String, val owner: Boolean, val options: RenderingOptions)
 
-internal class ProviderAvatarLoader(private val provider: AccountMailProvider?) : AvatarLoader {
+internal class ProviderAvatarLoader(private val provider: AccountMailProvider?, private val accountId: String?) : AvatarLoader {
     private val cache = LinkedHashMap<AvatarKey, ImageBitmap?>()
     private val requests = Semaphore(4)
     private val client = mailHttpClient.newBuilder()
@@ -84,7 +84,9 @@ internal class ProviderAvatarLoader(private val provider: AccountMailProvider?) 
             var transient = false
             if (owner || options.directoryPictures) {
                 try {
-                    val bytes = provider.photo(if (owner || address.equals(provider.activeAccount?.address, ignoreCase = true)) null else address)
+                    val account = accountId ?: provider.activeAccount?.id ?: throw MailProviderException(MailFailure.Authentication)
+                    val own = owner || address.equals(provider.accounts.find { it.id == account }?.address, ignoreCase = true)
+                    val bytes = provider.photoOf(account, if (own) null else address)
                     image = withContext(Dispatchers.IO) { bytes?.let { decode(it) } }
                 } catch (exception: MailProviderException) {
                     Log.d("MMail", "operation=avatar source=directory failure=${exception.failure}")
@@ -155,4 +157,4 @@ internal class ProviderAvatarLoader(private val provider: AccountMailProvider?) 
 
 @Composable
 actual fun rememberAvatarLoader(provider: MailProvider, accountId: String?): AvatarLoader =
-    remember(provider, accountId) { ProviderAvatarLoader(provider as? AccountMailProvider) }
+    remember(provider, accountId) { ProviderAvatarLoader(provider as? AccountMailProvider, accountId) }

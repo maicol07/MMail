@@ -35,10 +35,12 @@ import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.Att
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.CloseW500Rounded
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.DeleteW500Rounded
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.DescriptionW500Rounded
+import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.ExpandMoreW500Rounded
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.SendW500Rounded
 import it.maicol07.mmail.data.Contact
 import it.maicol07.mmail.data.Draft
 import it.maicol07.mmail.data.DraftKind
+import it.maicol07.mmail.data.MailAccount
 import it.maicol07.mmail.data.OutgoingAttachment
 import it.maicol07.mmail.data.insertMention
 import it.maicol07.mmail.data.isValidRecipient
@@ -60,13 +62,16 @@ import org.jetbrains.compose.resources.stringResource
 
 private enum class ComposerField { Recipient, Cc, Bcc, Subject, Body }
 
+/** The sending account, which the user can change through [onSelect] when there are [alternatives]. */
+class MailSender(val accountId: String?, val address: String, val alternatives: List<MailAccount>, val onSelect: (String) -> Unit)
+
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun Composer(
     draft: Draft, onDraft: (Draft) -> Unit,
     /** Receives HTML edits, which can arrive before the previous [onDraft] is recomposed and must not replace other fields. */
     onHtmlBody: (html: String, text: String) -> Unit,
-    from: String,
+    from: MailSender,
     attachments: List<OutgoingAttachment>, onAttach: (List<OutgoingAttachment>) -> Unit, onRemoveAttachment: (OutgoingAttachment) -> Unit,
     onClose: () -> Unit, onSend: () -> Unit,
     error: String?,
@@ -134,12 +139,7 @@ fun Composer(
                         Column {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(stringResource(Res.string.from), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                                    Text(
-                                        from, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                }
+                                SenderChip(from, enabled)
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             RecipientField(
@@ -182,11 +182,12 @@ fun Composer(
                                 Text(stringResource(Res.string.attach_files))
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            if (draft.htmlBody != null) HtmlEditor(
+                            // The editor reads its content only when it opens, and another sender brings another signature.
+                            if (draft.htmlBody != null) key(from.accountId) { HtmlEditor(
                                 draft.htmlBody, onChange = onHtmlBody, state = editor,
                                 placeholder = stringResource(Res.string.body), images = showImages, enabled = enabled,
                                 onFocus = { activeField = ComposerField.Body }, modifier = Modifier.fillMaxWidth(),
-                            ) else TextField(
+                            ) } else TextField(
                                 value = body, onValueChange = { editedBody = it; if (it.text != draft.body) onDraft(draft.copy(body = it.text)) },
                                 placeholder = { Text(stringResource(Res.string.body)) },
                                 modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) activeField = ComposerField.Body }, minLines = 10, enabled = enabled, colors = fieldColors,
@@ -226,6 +227,30 @@ fun Composer(
             confirmButton = { TextButton({ confirmingDiscard = false; onDiscard() }) { Text(stringResource(Res.string.discard)) } },
             dismissButton = { TextButton({ confirmingDiscard = false }) { Text(stringResource(Res.string.cancel)) } },
         )
+    }
+}
+
+@Composable
+private fun SenderChip(from: MailSender, enabled: Boolean) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectable = enabled && from.alternatives.isNotEmpty()
+    val label: @Composable (Modifier) -> Unit = {
+        Text(from.address, it, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (!selectable) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+        label(Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    } else Box {
+        Surface(onClick = { expanded = true }, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                label(Modifier.weight(1f, fill = false))
+                Icon(Icons.ExpandMoreW500Rounded, null, Modifier.padding(start = 4.dp).size(18.dp))
+            }
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            from.alternatives.forEach { account ->
+                DropdownMenuItem(text = { Text(account.address) }, onClick = { expanded = false; from.onSelect(account.id) })
+            }
+        }
     }
 }
 

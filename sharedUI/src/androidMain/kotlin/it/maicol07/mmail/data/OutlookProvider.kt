@@ -154,7 +154,12 @@ class OutlookProvider(
     override suspend fun photo(address: String?): ByteArray? {
         // Capture the account before suspension so an avatar can never use another account's token.
         val current = account ?: throw MailProviderException(MailFailure.Authentication)
-        return GraphClient(token = { accessToken(current) }).photo(address)
+        return photoOf(current.id, address)
+    }
+
+    override suspend fun photoOf(accountId: String, address: String?): ByteArray? {
+        val owner = knownAccounts.find { it.id == accountId } ?: throw MailProviderException(MailFailure.Authentication)
+        return GraphClient(token = { accessToken(owner) }).photo(address)
     }
 
     private suspend fun accessToken(

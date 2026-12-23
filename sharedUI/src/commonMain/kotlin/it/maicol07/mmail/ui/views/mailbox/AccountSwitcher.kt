@@ -19,10 +19,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.AddW500Rounded
+import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.InboxW500Rounded
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.SettingsW500Rounded
+import it.maicol07.mmail.data.ALL_ACCOUNTS
 import it.maicol07.mmail.data.MailAccount
 import it.maicol07.mmail.data.ProviderKind
 import it.maicol07.mmail.data.PushConnectionRegistry
@@ -38,7 +41,8 @@ import org.jetbrains.compose.resources.stringResource
 fun AccountSwitcherButton(
     account: String,
     accounts: List<MailAccount>,
-    accountId: String?,
+    /** The shown account ID, or [ALL_ACCOUNTS]. */
+    viewId: String?,
     busy: Boolean,
     onClick: () -> Unit,
     onQuickSwitch: (String) -> Unit,
@@ -50,8 +54,8 @@ fun AccountSwitcherButton(
     val label = if (showFallbackDot) "${stringResource(Res.string.account_switcher, account)} · $fallbackLabel"
     else stringResource(Res.string.account_switcher, account)
     val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
-    val currentAccounts by rememberUpdatedState(accounts)
-    val currentAccountId by rememberUpdatedState(accountId)
+    val currentViews by rememberUpdatedState(accounts.map { it.id } + ALL_ACCOUNTS)
+    val currentViewId by rememberUpdatedState(viewId)
     val currentBusy by rememberUpdatedState(busy)
     val currentOnQuickSwitch by rememberUpdatedState(onQuickSwitch)
 
@@ -64,13 +68,13 @@ fun AccountSwitcherButton(
                 switched = false
             },
             onVerticalDrag = { _, dragAmount ->
-                if (switched || currentBusy || currentAccounts.size < 2) return@detectVerticalDragGestures
+                if (switched || currentBusy || currentViews.size < 3) return@detectVerticalDragGestures
                 totalDrag += dragAmount
                 if (totalDrag > swipeThresholdPx || totalDrag < -swipeThresholdPx) {
-                    val index = currentAccounts.indexOfFirst { it.id == currentAccountId }.coerceAtLeast(0)
+                    val index = currentViews.indexOf(currentViewId).coerceAtLeast(0)
                     val delta = if (totalDrag > 0f) 1 else -1
-                    val nextIndex = (index + delta + currentAccounts.size) % currentAccounts.size
-                    currentOnQuickSwitch(currentAccounts[nextIndex].id)
+                    val nextIndex = (index + delta + currentViews.size) % currentViews.size
+                    currentOnQuickSwitch(currentViews[nextIndex])
                     switched = true
                 }
             },
@@ -92,7 +96,7 @@ fun AccountSwitcherButton(
                 .semantics { contentDescription = label },
         ) {
             Box(contentAlignment = Alignment.Center) {
-                SenderAvatar(
+                if (viewId == ALL_ACCOUNTS) AllAccountsAvatar(34.dp) else SenderAvatar(
                     name = account,
                     index = 0,
                     address = account,
@@ -119,7 +123,8 @@ fun AccountSwitcherButton(
 fun AccountSwitcherSheet(
     account: String,
     accounts: List<MailAccount>,
-    accountId: String?,
+    /** The shown account ID, or [ALL_ACCOUNTS]. */
+    viewId: String?,
     busy: Boolean,
     onSelectAccount: (String) -> Unit,
     onAddAccount: () -> Unit,
@@ -127,8 +132,10 @@ fun AccountSwitcherSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val active = accounts.find { it.id == accountId }
-    val others = accounts.filter { it.id != accountId }
+    val allAccounts = stringResource(Res.string.all_accounts)
+    val active = accounts.find { it.id == viewId }
+    // Null is the entry for every account together.
+    val others = (if (accounts.size > 1 && viewId != ALL_ACCOUNTS) listOf<MailAccount?>(null) else emptyList()) + accounts.filter { it.id != viewId }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -153,7 +160,7 @@ fun AccountSwitcherSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    SenderAvatar(
+                    if (viewId == ALL_ACCOUNTS) AllAccountsAvatar(48.dp) else SenderAvatar(
                         name = account,
                         index = 0,
                         address = account,
@@ -182,16 +189,17 @@ fun AccountSwitcherSheet(
             if (others.isNotEmpty()) {
                 SegmentedListLayout {
                     others.forEachIndexed { index, item ->
-                        val switchLabel = stringResource(Res.string.switch_to_account, item.address)
+                        val title = item?.address ?: allAccounts
+                        val switchLabel = stringResource(Res.string.switch_to_account, title)
                         ListItem(
-                            onClick = { onSelectAccount(item.id) },
+                            onClick = { onSelectAccount(item?.id ?: ALL_ACCOUNTS) },
                             enabled = !busy,
                             modifier = Modifier.semantics { contentDescription = switchLabel },
                             shapes = ListItemDefaults.expressiveSegmentedShapes(index, others.size),
                             colors = ListItemDefaults.segmentedColors(),
                             leadingContent = {
                                 // Initials only: the owner photo endpoint belongs to the active account, not to this one.
-                                Surface(
+                                if (item == null) AllAccountsAvatar(40.dp) else Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -206,9 +214,9 @@ fun AccountSwitcherSheet(
                                     }
                                 }
                             },
-                            supportingContent = { Text(providerDisplayName(item.provider)) },
+                            supportingContent = item?.let { { Text(providerDisplayName(it.provider)) } },
                         ) {
-                            Text(item.address, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -230,6 +238,13 @@ fun AccountSwitcherSheet(
                 ) { Text(stringResource(Res.string.settings)) }
             }
         }
+    }
+}
+
+@Composable
+private fun AllAccountsAvatar(size: Dp) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.size(size)) {
+        Box(contentAlignment = Alignment.Center) { Icon(Icons.InboxW500Rounded, null, Modifier.size(size * 0.6f)) }
     }
 }
 
