@@ -153,6 +153,7 @@ class ProviderRegistry(val providers: List<AccountMailProvider>) {
     fun provider(kind: ProviderKind): AccountMailProvider? = providers.find { it.kind == kind }
 }
 
-enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp, AttachmentTooLarge, AttachmentUnreadable, ServerNotFound, InsecureConnection }
+/** [NotDownloaded] means that a message never opened before was read without a connection. */
+enum class MailFailure { Authentication, Network, NotDownloaded, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp, AttachmentTooLarge, AttachmentUnreadable, ServerNotFound, InsecureConnection }
 
 class MailProviderException(val failure: MailFailure, cause: Throwable? = null) : Exception(failure.name, cause)

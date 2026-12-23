@@ -174,7 +174,7 @@ fun MailboxScreen(
         query = ""
         viewModel.select(emptySet())
         perform {
-            viewModel.onAccount(target.accountId) { viewModel.openMessage(target.messageId) }?.let { selectedKey = messageKey(target.accountId, it) }
+            viewModel.onAccount(target.accountId) { viewModel.readMessage(target.messageId) { selectedKey = messageKey(target.accountId, target.messageId) } }
         }
     }
     // Background sync may have changed the server while the app was away; the first resume is covered by startup.
@@ -541,7 +541,7 @@ fun MailboxScreen(
                                 val transition = updateTransition(selectedKey, label = "Mail navigation")
                                 // Mark read after opening so unread filtering does not remove the shared source mid-transition.
                                 LaunchedEffect(transition.currentState, busy) {
-                                    if (busy || failure != null) return@LaunchedEffect
+                                    if (busy || failure != null || transition.currentState in state.outdated) return@LaunchedEffect
                                     selected?.takeIf { it.key == transition.currentState && it.mail.unread && !it.mail.readOnly }?.let { item ->
                                         performOn(item) { viewModel.setRead(item.mail.id, true) }
                                     }
@@ -565,9 +565,13 @@ fun MailboxScreen(
                                                     insertedBody = ""
                                                     composing = true
                                                 }
-                                            } else performOn(item) {
-                                                viewModel.openMessage(item.mail)
-                                                if (folder == openingFolder) selectedKey = item.key
+                                            } else {
+                                                // A copy opened before shows at once and is refreshed behind queued operations.
+                                                if (item.mail.opened) selectedKey = item.key
+                                                performOn(item) {
+                                                    viewModel.readMessage(item.mail)
+                                                    if (!item.mail.opened && folder == openingFolder) selectedKey = item.key
+                                                }
                                             }
                                         },
                                         onStar = toggleStar,
@@ -619,15 +623,16 @@ fun MailboxScreen(
                                                 MessageDetail(
                                                     item, merged.thread(item, threaded), movable, item.rowKey(threaded),
                                                     onSelect = { other ->
+                                                        if (other.opened) selectedKey = messageKey(item.accountId, other.id)
                                                         performOn(item) {
-                                                            viewModel.openMessage(other)
-                                                            if (selectedKey == item.key) selectedKey = messageKey(item.accountId, other.id)
+                                                            viewModel.readMessage(other)
+                                                            if (!other.opened && selectedKey == item.key) selectedKey = messageKey(item.accountId, other.id)
                                                         }
                                                     },
                                                     accountName = accountNames[item.accountId],
                                                     onAttachment = { performOn(item) { viewModel.openAttachments(mail) } },
                                                     visibilityScope = if (twoPanes) null else this,
-                                                    busy = busy,
+                                                    busy = busy, outdated = item.key in state.outdated,
                                                     downloadedBytes = { file -> state.download?.takeIf { it.accountId == item.accountId }?.bytesFor(mail, file) },
                                                     onOpenAttachment = { file -> performOn(item) { viewModel.openAttachment(mail, file) } },
                                                     onSaveAttachment = { file -> saveAttachment(item.accountId, mail, file) },
@@ -738,6 +743,7 @@ val MailFailure.title: org.jetbrains.compose.resources.StringResource
     get() = when (this) {
         MailFailure.Authentication -> Res.string.error_authentication
         MailFailure.Network -> Res.string.error_network
+        MailFailure.NotDownloaded -> Res.string.error_not_downloaded
         MailFailure.Throttled -> Res.string.error_throttled
         MailFailure.Rejected -> Res.string.error_rejected
         MailFailure.InvalidResponse -> Res.string.error_response

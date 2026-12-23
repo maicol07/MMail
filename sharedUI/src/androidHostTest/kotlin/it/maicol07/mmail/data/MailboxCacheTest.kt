@@ -15,7 +15,7 @@ class MailboxCacheTest {
         messages = listOf(
             Mail("ABC", "Sender", "s@example.com", "Subject", "Full body", Folder("Custom/ID"), unread = true, starred = true,
                 hasAttachments = true, recipient = "me@example.com", webLink = "https://example.com/m", htmlBody = "<p>Full body</p>",
-                labels = setOf(Folder.Inbox, Folder("Label_1")), receivedAt = 1_700_000_000_000, conversationId = "Conversation/ID",
+                labels = setOf(Folder.Inbox, Folder("Label_1")), receivedAt = 1_700_000_000_000, conversationId = "Conversation/ID", opened = true,
                 attachments = listOf(MailAttachment("a1", "file.pdf", "application/pdf", size = 42), MailAttachment("a2", "link", "text/uri-list", downloadable = false))),
             Mail("abc", "Other", "o@example.com", "Preview", "Preview"),
         ),

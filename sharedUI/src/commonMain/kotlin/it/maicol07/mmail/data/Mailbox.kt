@@ -55,6 +55,8 @@ data class Mail(
     val bcc: String = "",
     /** The server's thread ID, or the Message-ID that started the thread on IMAP; opaque and only unique within an account. */
     val conversationId: String? = null,
+    /** The full content was loaded, so [body] is not just a preview and the message can be read offline. */
+    val opened: Boolean = false,
 )
 
 /** Server-side search results merged into the mailbox for [folder] and the trimmed [query]; [next] continues paging. */
@@ -99,7 +101,7 @@ data class MailboxState(
     fun withChanges(upserts: List<Mail>, removed: (Mail) -> Boolean): MailboxState {
         val updates = upserts.associateBy { it.id }
         val kept = messages.filterNot(removed).map { old ->
-            updates[old.id]?.copy(body = old.body, htmlBody = old.htmlBody, attachments = old.attachments) ?: old
+            updates[old.id]?.copy(body = old.body, htmlBody = old.htmlBody, attachments = old.attachments, opened = old.opened) ?: old
         }
         val keptIds = kept.mapTo(HashSet()) { it.id }
         return copy(messages = kept + upserts.filter { it.id !in keptIds }.distinctBy { it.id })

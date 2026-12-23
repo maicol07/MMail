@@ -97,7 +97,7 @@ symbolCraft {
         "mail", "inbox", "star", "send", "draft", "archive", "delete", "edit", "search",
         "close", "arrow_back", "reply", "reply_all", "forward", "menu", "filter_list", "attach_file", "settings", "folder", "report", "add", "expand_more", "person", "image", "security", "chevron_right", "more_vert",
         "check", "shield", "description", "tune", "download", "share", "dns", "arrow_forward", "error",
-        "notifications", "bolt", "sync", "battery_saver",
+        "notifications", "bolt", "sync", "cloud_off", "battery_saver",
         "swipe", "mark_email_read", "mark_email_unread",
         "format_bold", "format_italic", "format_underlined", "format_list_bulleted", "format_list_numbered", "format_clear", "link",
     ) { bothFills(500, SymbolVariant.ROUNDED) }

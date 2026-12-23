@@ -58,6 +58,8 @@ fun SharedTransitionScope.MessageDetail(
     onAttachment: () -> Unit,
     visibilityScope: AnimatedVisibilityScope?,
     busy: Boolean,
+    /** The offline copy is shown because the message could not be refreshed. */
+    outdated: Boolean,
     downloadedBytes: (MailAttachment) -> Long?,
     onOpenAttachment: (MailAttachment) -> Unit,
     onSaveAttachment: (MailAttachment) -> Unit,
@@ -129,6 +131,16 @@ fun SharedTransitionScope.MessageDetail(
                                 stringResource(Res.string.account_switcher, accountName),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
                             )
+                        }
+                    }
+                }
+                if (outdated) {
+                    Surface(
+                        horizontalPadding.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.CloudOffW500Rounded, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(Res.string.offline_copy), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -222,7 +234,7 @@ private fun ContentOptionsSheet(
 @Composable
 private fun CollapsedMessage(mail: Mail, busy: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val unreadLabel = if (mail.unread) stringResource(Res.string.unread) else null
-    Surface(onClick, modifier.fillMaxWidth(), enabled = !busy, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(onClick, modifier.fillMaxWidth(), enabled = !busy || mail.opened, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SenderAvatar(mail.sender, mail.id.hashCode(), Modifier.semantics { unreadLabel?.let { contentDescription = it } }, address = mail.address)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

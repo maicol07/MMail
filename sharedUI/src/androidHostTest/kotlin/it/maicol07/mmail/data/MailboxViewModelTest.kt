@@ -475,6 +475,65 @@ class MailboxViewModelTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test fun openedMessagesStayReadableOffline() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            var failure: MailFailure? = null
+            var version = 1
+            val summaries = listOf("opened", "new").map { Mail(it, "Sender", "s@example.com", "Subject", "Preview") }
+            fun provider() = object : AccountMailProvider by AccountsProvider() {
+                override suspend fun sync(mailbox: MailboxState): MailboxState {
+                    failure?.let { throw MailProviderException(it) }
+                    return mailbox.withChanges(summaries) { false }.copy(loadedFolders = setOf(Folder.Inbox))
+                }
+                override suspend fun loadFolders() = emptyList<AccountFolder>()
+                override suspend fun loadMessage(mail: Mail): Mail {
+                    failure?.let { throw MailProviderException(it) }
+                    return mail.copy(body = "Full $version", hasAttachments = true, opened = false)
+                }
+                override suspend fun loadAttachments(mail: Mail) = listOf(MailAttachment("1", "file.pdf", "application/pdf"))
+            }
+            val cache = testMailboxCache()
+            val online = MailboxViewModel(provider(), cache)
+            advanceUntilIdle()
+            online.perform { online.readMessage(online.mailbox.messages.first { it.id == "opened" }) }
+            advanceUntilIdle()
+
+            // A new process without a connection starts from the cache.
+            failure = MailFailure.Network
+            val viewModel = MailboxViewModel(provider(), cache)
+            advanceUntilIdle()
+            fun mail(id: String) = viewModel.mailbox.messages.first { it.id == id }
+            var ready = 0
+            viewModel.perform { viewModel.readMessage("opened") { ready++ } }
+            advanceUntilIdle()
+            assertEquals(1, ready)
+            assertEquals("Full 1", mail("opened").body)
+            assertEquals(listOf("file.pdf"), mail("opened").attachments.map { it.name })
+            assertEquals(setOf(messageKey("a", "opened")), viewModel.uiState.value.outdated)
+            assertNull(viewModel.uiState.value.failure)
+
+            viewModel.perform { viewModel.readMessage("new") { ready++ } }
+            advanceUntilIdle()
+            assertEquals(1, ready)
+            assertEquals(MailFailure.NotDownloaded, viewModel.uiState.value.failure)
+
+            // Other failures are still reported, next to the copy.
+            failure = MailFailure.Authentication
+            viewModel.perform { viewModel.readMessage(mail("opened")) }
+            advanceUntilIdle()
+            assertEquals(MailFailure.Authentication, viewModel.uiState.value.failure)
+
+            failure = null
+            version = 2
+            viewModel.perform { viewModel.readMessage(mail("opened")) }
+            advanceUntilIdle()
+            assertEquals("Full 2", mail("opened").body)
+            assertEquals("Full 2", cache.load("a")!!.messages.first { it.id == "opened" }.body)
+            assertEquals(emptySet(), viewModel.uiState.value.outdated)
+        } finally { Dispatchers.resetMain() }
+    }
+
     private class AccountsProvider(override val kind: ProviderKind = ProviderKind.Outlook) : AccountMailProvider {
         var attachmentFailure: MailFailure? = null
         var saves = 0

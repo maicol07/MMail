@@ -113,6 +113,8 @@
     <string name="send_message">Invia</string>
     <string name="error_authentication">È necessario accedere all’account. Accedi di nuovo per continuare.</string>
     <string name="error_network">Impossibile raggiungere il server di posta. Controlla la connessione e riprova.</string>
+    <string name="error_not_downloaded">Questo messaggio non è ancora stato aperto su questo dispositivo. Connettiti a Internet per leggerlo.</string>
+    <string name="offline_copy">Copia salvata: non è stato possibile aggiornare il messaggio dal server.</string>
     <string name="error_throttled">Il server di posta sta limitando le richieste. Attendi prima di riprovare.</string>
     <string name="error_rejected">Il server di posta ha rifiutato l’operazione o non la supporta. Verifica le autorizzazioni dell’account e riprova.</string>
     <string name="error_response">Il server di posta ha restituito una risposta non supportata. Aggiorna la casella.</string>

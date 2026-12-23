@@ -46,6 +46,8 @@ CREATE TABLE message (
     html_body TEXT,
     received_at INTEGER,
     conversation_id TEXT,
+    -- The full content was loaded, not only a preview.
+    opened INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0,
     PRIMARY KEY (account_id, position)
 );
 

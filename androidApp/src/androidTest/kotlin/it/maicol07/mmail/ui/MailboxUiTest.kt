@@ -98,6 +98,26 @@ class MailboxUiTest(
     }
 
     @Test
+    fun onlyMessagesOpenedBeforeAreReadableOffline() {
+        val savedCopy = if (languageTag == "it") "Copia salvata" else "Saved copy"
+        val needsConnection = if (languageTag == "it") "Connettiti a Internet per leggerlo" else "Connect to the internet to read it"
+        showApp()
+        compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithText(provider.fullBody).assertExists()
+        compose.onNodeWithText(savedCopy, substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription(back).performClick()
+        provider.offline = true
+        compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithText(savedCopy, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(provider.fullBody).assertExists()
+        compose.onNodeWithText("file.pdf").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(back).performClick()
+        compose.onNodeWithText("Message 1").performClick()
+        compose.onNodeWithText(needsConnection, substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription(back).assertDoesNotExist()
+    }
+
+    @Test
     fun attachmentSaveWaitsForDocumentSelectionAndCancellationDoesNotDownload() {
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
@@ -563,6 +583,7 @@ internal class TestMailProvider : MailProvider {
     var htmlBody: String? = null
     var fullBody = message.body
     var messageLoads = 0
+    var offline = false
     var nextPageGate: CompletableDeferred<Unit>? = null
     override val configured = true
     override suspend fun restoreAccount(): String = "test@example.com"
@@ -583,6 +604,7 @@ internal class TestMailProvider : MailProvider {
     override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?): MailboxState =
         mailbox.withSearchResults(folder, query, emptyList(), null)
     override suspend fun loadMessage(mail: Mail): Mail {
+        if (offline) throw MailProviderException(MailFailure.Network)
         messageLoads++
         return mail.copy(body = fullBody, htmlBody = htmlBody)
     }

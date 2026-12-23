@@ -39,6 +39,8 @@ data class MailboxUiState(
     val selection: Set<String> = emptySet(),
     /** Messages that the last bulk action did not change, until dismissed. */
     val bulkFailures: List<BulkFailure> = emptyList(),
+    /** Keys of the messages shown from the offline copy because the server could not be reached or refused to load them. */
+    val outdated: Set<String> = emptySet(),
 ) {
     /** The selected account's mailbox. */
     val mailbox: MailboxState get() = mailboxes[accountId] ?: MailboxState()
@@ -319,17 +321,39 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         if (folder != Folder.Starred && folder in mailbox.folders.map { it.folder }) mailbox = provider.loadFolder(mailbox, folder)
     }
 
+    /** Loads [mail] from the server and stores it; fails when offline, even if there is a copy. */
     suspend fun openMessage(mail: Mail): Mail {
         val message = provider.loadMessage(mail)
-        val full = if (message.hasAttachments) message.copy(attachments = provider.loadAttachments(message)) else message
+        // Search hits of read-only providers are never cached, so they always need the server.
+        val full = (if (message.hasAttachments) message.copy(attachments = provider.loadAttachments(message)) else message).copy(opened = !mail.readOnly)
+        val key = messageKey(currentAccountId.orEmpty(), mail.id)
         mailbox = mailbox.copy(messages = mailbox.messages.map { if (it.id == full.id) full else it })
+        update { copy(outdated = outdated - key) }
         return full
     }
 
-    /** Opens a message of the current account by ID, syncing once if background sync found it first; null if it is gone. */
-    suspend fun openMessage(id: String): String? {
-        val mail = mailbox.messages.find { it.id == id } ?: run { syncChanges(); mailbox.messages.find { it.id == id } } ?: return null
-        return openMessage(mail).id
+    /** Refreshes [mail] for reading. When that fails, a message opened before stays readable and is marked as [MailboxUiState.outdated]. */
+    suspend fun readMessage(mail: Mail) {
+        try {
+            openMessage(mail)
+        } catch (exception: MailProviderException) {
+            val offline = exception.failure == MailFailure.Network
+            if (!mail.opened) throw if (offline) MailProviderException(MailFailure.NotDownloaded, exception) else exception
+            val key = messageKey(currentAccountId.orEmpty(), mail.id)
+            update { copy(outdated = outdated + key) }
+            if (!offline) throw exception
+        }
+    }
+
+    /**
+     * Reads a message of the current account by ID, syncing once if background sync found it first; does nothing if it is gone.
+     * [onReady] runs as soon as there is something to show, before refreshing an offline copy.
+     */
+    suspend fun readMessage(id: String, onReady: () -> Unit) {
+        val mail = mailbox.messages.find { it.id == id } ?: run { syncChanges(); mailbox.messages.find { it.id == id } } ?: return
+        if (mail.opened) onReady()
+        readMessage(mail)
+        if (!mail.opened) onReady()
     }
 
     suspend fun toggleStar(id: String) {

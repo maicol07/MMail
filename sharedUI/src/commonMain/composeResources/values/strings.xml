@@ -113,6 +113,8 @@
     <string name="send_message">Send</string>
     <string name="error_authentication">Account sign-in is required. Sign in again to continue.</string>
     <string name="error_network">Unable to reach the mail server. Check your connection and try again.</string>
+    <string name="error_not_downloaded">This message has not been opened on this device yet. Connect to the internet to read it.</string>
+    <string name="offline_copy">Saved copy: the message could not be updated from the server.</string>
     <string name="error_throttled">The mail server is limiting requests. Wait before trying again.</string>
     <string name="error_rejected">The mail server rejected this operation or does not support it. Check account permissions and try again.</string>
     <string name="error_response">The mail server returned an unsupported response. Refresh the mailbox.</string>

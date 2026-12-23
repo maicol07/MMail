@@ -124,7 +124,7 @@ internal class EasClient(private val credentials: EasCredentials, private val de
                 "0:Change" -> {
                     // Fetch complete properties rather than treating a partial delta as a full message.
                     val old = messages.find { it.id == id }
-                    if (old != null) messages = messages.filterNot { it.id == id } + loadMessage(old)
+                    if (old != null) messages = messages.filterNot { it.id == id } + loadMessage(old).copy(attachments = old.attachments, opened = old.opened)
                 }
                 else -> throw MailProviderException(MailFailure.InvalidResponse)
             }
