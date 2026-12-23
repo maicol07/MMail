@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -220,6 +221,33 @@ class AccountsUiTest {
         awaitIdle()
         button.performTouchInput { swipeUp(startY = centerY, endY = centerY - 60.dp.toPx()) }
         awaitMessage("Message a")
+    }
+
+    @Test
+    fun switchingFromTheSheetClosesItAndThenSlidesTheAvatar() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
+                Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                    App(MultipleAccountsProvider(), mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), RenderingPreferences(RenderingOptions()) {})
+                }
+            }
+        }
+        val button = compose.onNodeWithTag("toolbar-account-switcher")
+        button.performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Switch to b@example.com").performClick()
+        repeat(4) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNode(isDialog()).assertExists()
+        compose.onNodeWithText("Message b").assertDoesNotExist()
+        var waited = 0
+        while (compose.onAllNodesWithText("Message b").fetchSemanticsNodes().isEmpty() && waited++ < 60) compose.mainClock.advanceTimeByFrame()
+        val frames = List(40) {
+            compose.mainClock.advanceTimeByFrame()
+            button.captureToImage().toPixelMap().let { image -> List(image.height) { y -> image[image.width / 2, y] } }
+        }
+        // Without the slide only the picture that replaces the initial would change.
+        assertTrue(frames.distinct().size > 3)
     }
 
     @Test

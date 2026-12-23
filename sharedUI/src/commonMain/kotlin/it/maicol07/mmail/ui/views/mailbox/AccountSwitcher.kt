@@ -42,6 +42,12 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
+/** The views shown last. It outlives the screen of each view, so the next one can animate in from the previous. */
+class ShownViews {
+    var list: String? = null
+    var avatar: String? = null
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AccountSwitcherButton(
@@ -49,6 +55,7 @@ fun AccountSwitcherButton(
     accounts: List<MailAccount>,
     /** The shown account ID, or [ALL_ACCOUNTS]. */
     viewId: String?,
+    shownViews: ShownViews,
     busy: Boolean,
     onClick: () -> Unit,
     onQuickSwitch: (String) -> Unit,
@@ -64,18 +71,34 @@ fun AccountSwitcherButton(
     val travel = with(LocalDensity.current) { 48.dp.toPx() }
     val switchDistance = travel / 2
     val flingVelocity = with(LocalDensity.current) { 125.dp.toPx() }
-    val offset = remember(travel) { Animatable(0f).apply { updateBounds(-travel, travel) } }
+    // The previous view, while its avatar slides out after a switch that was not swiped here.
+    var leavingId by remember { mutableStateOf(shownViews.avatar?.takeIf { it != viewId && it in views }) }
+    val enterDirection = if (views.indexOf(viewId) > views.indexOf(leavingId)) 1 else -1
+    val offset = remember(travel) {
+        Animatable(if (leavingId == null) 0f else -enterDirection * travel).apply { updateBounds(-travel, travel) }
+    }
     val dragged by remember(offset) { derivedStateOf { offset.value != 0f } }
     val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(offset) {
+        shownViews.avatar = viewId
+        if (leavingId != null) offset.animateTo(0f, settleSpec)
+        leavingId = null
+    }
     val scope = rememberCoroutineScope()
     val currentBusy by rememberUpdatedState(busy)
     // The view just swiped to, shown until the queued switch completes or fails.
     var pendingId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(viewId, busy, pendingId) { if (!busy || pendingId == viewId) pendingId = null }
+    LaunchedEffect(viewId, busy, pendingId) {
+        if (pendingId != null && (!busy || pendingId == viewId)) {
+            pendingId = null
+            shownViews.avatar = viewId
+        }
+    }
     val shownId = pendingId ?: viewId
     val neighbor: (Int) -> String = { delta -> views[(views.indexOf(shownId).coerceAtLeast(0) + delta).mod(views.size)] }
     val swipeModifier = Modifier.draggable(
         state = rememberDraggableState { delta ->
+            leavingId = null
             // Applied at once: a queued snap would cancel the settling animation after the release.
             scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.snapTo(offset.value + delta) }
         },
@@ -90,6 +113,8 @@ fun AccountSwitcherButton(
             offset.animateTo(if (switches) direction * travel else 0f, settleSpec, velocity)
             if (switches) {
                 val target = neighbor(direction)
+                // Set first: the switch can replace this button before it recomposes.
+                shownViews.avatar = target
                 onQuickSwitch(target)
                 pendingId = target
                 offset.snapTo(0f)
@@ -112,8 +137,9 @@ fun AccountSwitcherButton(
                 .semantics { contentDescription = label },
         ) {
             Box(contentAlignment = Alignment.Center) {
-                for (slot in if (dragged) -1..1 else 0..0) {
-                    val id = if (slot == 0) shownId else neighbor(slot)
+                val leaving = leavingId
+                for (slot in if (leaving != null) listOf(-enterDirection, 0) else if (dragged) listOf(-1, 0, 1) else listOf(0)) {
+                    val id = if (slot == 0) shownId else leaving ?: neighbor(slot)
                     key(id) {
                         Box(Modifier.graphicsLayer { translationY = offset.value - slot * travel }) {
                             val address = if (id == viewId) account else accounts.find { it.id == id }?.address.orEmpty()
@@ -150,6 +176,9 @@ fun AccountSwitcherSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val scope = rememberCoroutineScope()
+    // Switching replaces the whole screen, sheet included, so it waits for the sheet to close.
+    val close: (() -> Unit) -> Unit = { then -> scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss(); then() } }
     // Null is the entry for every account together.
     val entries = (if (accounts.size > 1) listOf<MailAccount?>(null) else emptyList()) + accounts
 
@@ -173,7 +202,7 @@ fun AccountSwitcherSheet(
                     val switchLabel = stringResource(Res.string.switch_to_account, title)
                     ListItem(
                         selected = active,
-                        onClick = { if (active) onDismiss() else onSelectAccount(id) },
+                        onClick = { close { if (!active) onSelectAccount(id) } },
                         enabled = active || !busy,
                         modifier = if (active) Modifier else Modifier.semantics { contentDescription = switchLabel },
                         shapes = ListItemDefaults.expressiveSegmentedShapes(index, entries.size),

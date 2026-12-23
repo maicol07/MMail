@@ -1,6 +1,7 @@
 package it.maicol07.mmail.ui.views.mailbox
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -12,6 +13,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -74,6 +76,7 @@ private fun draftSaver(storage: ComposerStorage, accountId: () -> String) = list
 fun MailboxScreen(
     viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, composerStorage: ComposerStorage, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null,
     registry: ProviderRegistry? = null,
+    shownViews: ShownViews,
     openRequest: MessageTarget? = null, onOpenRequestHandled: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -183,6 +186,13 @@ fun MailboxScreen(
         if (resumedOnce && signedIn) viewModel.performOnEach(state.shownAccountIds) { viewModel.syncChanges() }
         resumedOnce = true
         onPauseOrDispose {}
+    }
+    // Each view has its own screen, so the list fades in here after a switch.
+    val listEntrance = remember { Animatable(if (shownViews.list.let { it == null || it == state.viewId }) 1f else 0f) }
+    val entranceSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    LaunchedEffect(Unit) {
+        shownViews.list = state.viewId
+        listEntrance.animateTo(1f, entranceSpec)
     }
     val listScrollState = rememberLazyListState()
     val searchBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
@@ -501,6 +511,7 @@ fun MailboxScreen(
                                         account = if (allAccounts) stringResource(Res.string.all_accounts) else account,
                                         accounts = state.accounts,
                                         viewId = state.viewId,
+                                        shownViews = shownViews,
                                         busy = busy,
                                         onClick = {
                                             focusManager.clearFocus()
@@ -532,7 +543,11 @@ fun MailboxScreen(
                                 errorCard(accountNames[id], error) { viewModel.dismissAccountFailure(id) }
                             }
                             // Read after the compose button and the snackbar, which the paged list would otherwise put out of reach.
-                            Box(Modifier.weight(1f).fillMaxWidth().semantics { isTraversalGroup = true; traversalIndex = 1f }) {
+                            Box(Modifier.weight(1f).fillMaxWidth().semantics { isTraversalGroup = true; traversalIndex = 1f }.graphicsLayer {
+                                alpha = listEntrance.value
+                                scaleX = 0.97f + 0.03f * listEntrance.value
+                                scaleY = scaleX
+                            }) {
                             SharedTransitionLayout(Modifier.fillMaxSize().padding(end = if (twoPanes) 16.dp else 0.dp)) {
                                 val motionScheme = MaterialTheme.motionScheme
                                 var zIndexCounter by remember { mutableFloatStateOf(0f) }

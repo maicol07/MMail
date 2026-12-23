@@ -110,10 +110,12 @@ fun App(
                     predictivePopTransitionSpec = { edge -> expressivePredictivePop(motionScheme, edge) },
                     entryProvider = entryProvider {
                         entry(Destination.Mailbox) {
+                            val shownViews = remember { ShownViews() }
                             savedScreens.SaveableStateProvider(state.viewId ?: "signed-out") {
                                 MailboxScreen(viewModel, renderingPreferences, composerStorage, onSettings = { backStack.add(Destination.Settings) },
                                     onAddAccount = if (registry.providers.isEmpty()) null else addAccount,
                                     registry = registry.takeIf { it.providers.isNotEmpty() },
+                                    shownViews = shownViews,
                                     openRequest = openRequest?.takeIf { it.accountId in state.shownAccountIds }, onOpenRequestHandled = onOpenRequestHandled)
                             }
                         }
