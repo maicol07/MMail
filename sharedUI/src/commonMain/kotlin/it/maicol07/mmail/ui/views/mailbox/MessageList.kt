@@ -3,7 +3,7 @@ package it.maicol07.mmail.ui.views.mailbox
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -52,6 +52,8 @@ fun SharedTransitionScope.MessageList(
     conversations: List<Conversation>, folder: Folder, filter: MailFilter, query: String,
     /** The [Conversation.key] of the open message. */
     selectedKey: String?,
+    /** The rows checked for a bulk action, by [Conversation.key]; while there are any, tapping a row checks it instead of opening it. */
+    checkedKeys: Set<String>, onCheck: (Conversation) -> Unit,
     /** Account names by ID, shown on each row while messages of several accounts are listed. */
     accountNames: Map<String, String>,
     onOpen: (AccountMail) -> Unit, onStar: (AccountMail) -> Unit, onAttachment: (AccountMail) -> Unit,
@@ -139,6 +141,7 @@ fun SharedTransitionScope.MessageList(
                 itemsIndexed(rows, key = { _, item -> item.key }) { index, item ->
                     MessageRow(
                         item, accountNames[item.shown.accountId], index, rows.lastIndex, selectedKey == item.key,
+                        if (checkedKeys.isEmpty()) null else item.key in checkedKeys, onCheck,
                         onOpen, onStar, onAttachment,
                         swipeLeft.takeIf { canSwipe(it, item) }, swipeRight.takeIf { canSwipe(it, item) }, onSwipe,
                         visibilityScope, Modifier.animateItem(fadeInSpec = fadeSpec, placementSpec = placementSpec, fadeOutSpec = fadeSpec),
@@ -221,6 +224,8 @@ private fun SwipeAction.icon(mail: Mail): ImageVector = when (this) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 private fun SharedTransitionScope.MessageRow(
     conversation: Conversation, accountName: String?, index: Int, lastIndex: Int, selected: Boolean,
+    /** Null outside selection mode. */
+    checked: Boolean?, onCheck: (Conversation) -> Unit,
     onOpen: (AccountMail) -> Unit, onStar: (AccountMail) -> Unit, onAttachment: (AccountMail) -> Unit,
     swipeLeft: SwipeAction?, swipeRight: SwipeAction?, onSwipe: (SwipeAction, Conversation) -> Unit,
     visibilityScope: AnimatedVisibilityScope?, modifier: Modifier,
@@ -236,7 +241,7 @@ private fun SharedTransitionScope.MessageRow(
     )
     val containerColor by animateColorAsState(
         targetValue = when {
-            selected -> MaterialTheme.colorScheme.secondaryContainer
+            checked ?: selected -> MaterialTheme.colorScheme.secondaryContainer
             mail.unread -> MaterialTheme.colorScheme.surfaceContainerLowest
             else -> MaterialTheme.colorScheme.surfaceContainerLow
         },
@@ -261,6 +266,8 @@ private fun SharedTransitionScope.MessageRow(
         }
     }
     val swipeActions = listOfNotNull(swipeLeft, swipeRight).distinct().map { it to stringResource(it.label(mail)) }
+    val checkable = !mail.readOnly
+    val checkLabel = stringResource(if (checked == true) Res.string.deselect_message else Res.string.select_message_action)
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = startToEnd != null,
@@ -294,15 +301,23 @@ private fun SharedTransitionScope.MessageRow(
             shape = shape,
             color = containerColor,
             modifier = Modifier.fillMaxWidth().semantics {
-                this.selected = selected
-                customActions = swipeActions.map { (action, label) -> CustomAccessibilityAction(label) { onSwipe(action, conversation); true } }
+                this.selected = checked ?: selected
+                customActions = swipeActions.map { (action, label) -> CustomAccessibilityAction(label) { onSwipe(action, conversation); true } } +
+                    listOfNotNull(CustomAccessibilityAction(checkLabel) { onCheck(conversation); true }.takeIf { checkable })
             },
         ) {
             Row(
-                Modifier.clickable(onClick = { onOpen(item) }).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
+                Modifier.combinedClickable(
+                    onClickLabel = checkLabel.takeIf { checked != null && checkable },
+                    onLongClickLabel = checkLabel.takeIf { checkable },
+                    onLongClick = if (checkable) ({ onCheck(conversation) }) else null,
+                    onClick = { if (checked == null) onOpen(item) else if (checkable) onCheck(conversation) },
+                ).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                WithAccountAvatars(item.accountId) { SenderAvatar(
+                if (checked == true) Surface(Modifier.size(44.dp), CircleShape, MaterialTheme.colorScheme.primary) {
+                    Icon(Icons.CheckW500Rounded, null, Modifier.padding(10.dp))
+                } else WithAccountAvatars(item.accountId) { SenderAvatar(
                     mail.sender, mail.id.hashCode(), mailSharedBounds(conversation.key to "avatar", visibilityScope), address = mail.address,
                     shape = if (mail.unread) RoundedCornerShape(16.dp) else CircleShape,
                 ) }

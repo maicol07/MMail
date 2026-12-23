@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
+import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -168,6 +169,7 @@ fun MailboxScreen(
         folderId = Folder.Inbox.id
         filter = MailFilter.All
         query = ""
+        viewModel.select(emptySet())
         perform {
             viewModel.onAccount(target.accountId) { viewModel.openMessage(target.messageId) }?.let { selectedKey = messageKey(target.accountId, it) }
         }
@@ -237,6 +239,7 @@ fun MailboxScreen(
             folderId = it.id
             filter = MailFilter.All
             selectedKey = null
+            viewModel.select(emptySet())
             scope.launch { delay(RailRippleDelay); railState.collapse() }
             val accounts = state.shownAccountIds.filter { id -> !allAccounts || it !in merged.mailbox(id).unavailableFolders }
             viewModel.performOnEach(accounts) { _ -> viewModel.loadFolder(it) }
@@ -289,6 +292,36 @@ fun MailboxScreen(
                     }
                 }
             }
+        }
+        val checked = remember(conversations, state.selection) { conversations.filter { it.key in state.selection } }
+        var choosingDestination by remember { mutableStateOf(false) }
+        // The selection ends at once so an action cannot be repeated by mistake; the rows that failed are selected again.
+        val performBulk: (List<AccountMail>, (List<AccountMail>) -> Unit, suspend (Mail) -> Unit) -> Unit = { items, onChanged, action ->
+            val actedFolder = folder
+            viewModel.select(emptySet())
+            viewModel.performBulk(items, { changed, failed ->
+                if (failed.isNotEmpty() && folderId == actedFolder.id) viewModel.select(viewModel.uiState.value.selection + failed.map { it.rowKey(threaded) })
+                if (changed.isNotEmpty()) onChanged(changed)
+            }, action)
+        }
+        val moveChecked: (Folder) -> Unit = { destination ->
+            val items = checked.flatMap { row -> row.messagesToMove(destination).map { AccountMail(row.shown.accountId, it) } }
+            performBulk(items, { moved ->
+                if (currentMerged.find(selectedKey)?.rowKey(threaded) in moved.map { it.rowKey(threaded) }) selectedKey = null
+                scope.launch {
+                    val message = getPluralString(Res.plurals.messages_moved, moved.size, moved.size)
+                    if (snackbar.showSnackbar(message, actionLabel = undo) == SnackbarResult.ActionPerformed) {
+                        viewModel.performBulk(moved, { _, _ -> }) { viewModel.move(it.id, it.folder) }
+                    }
+                }
+            }) { viewModel.move(it.id, destination) }
+        }
+        val setCheckedRead: (Boolean) -> Unit = { read ->
+            // As for a single row, only the newest message of a conversation becomes unread.
+            val items = checked.flatMap { row ->
+                if (read) row.messages.filter { it.unread && !it.readOnly }.map { AccountMail(row.shown.accountId, it) } else listOf(row.shown)
+            }
+            performBulk(items, { changed -> if (!read && changed.any { it.key == selectedKey }) selectedKey = null }) { viewModel.setRead(it.id, read) }
         }
         val reply: (AccountMail) -> Unit = { item ->
             val mail = item.mail
@@ -346,7 +379,10 @@ fun MailboxScreen(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val permanentNavigation = maxWidth >= 1200.dp
             val twoPanes = maxWidth >= 840.dp
+            // In a compact window an open message covers the list and its selection.
+            val selecting = checked.isNotEmpty() && (selected == null || twoPanes)
             PlatformBackHandler(!composing && selected != null && !twoPanes) { selectedKey = null }
+            PlatformBackHandler(!composing && selecting) { viewModel.select(emptySet()) }
             Row(Modifier.fillMaxSize()) {
                 FolderNavigationRail(
                     mailbox = if (allAccounts) remember(merged) { merged.folderSummary() } else state.mailbox,
@@ -364,7 +400,7 @@ fun MailboxScreen(
                     containerColor = MaterialTheme.colorScheme.surface,
                     snackbarHost = { SnackbarHost(snackbar) },
                     floatingActionButton = {
-                        if (selected == null || twoPanes) {
+                        if (!selecting && (selected == null || twoPanes)) {
                             MediumExtendedFloatingActionButton(
                                 onClick = { if (!composed) startDraft(state.accountId, Draft().withContent(state.accountId, null)); composing = true },
                                 icon = { Icon(Icons.EditW500Rounded, null) },
@@ -381,10 +417,29 @@ fun MailboxScreen(
                     )
                     Column(
                         Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding).let {
-                            if (selected == null) it.nestedScroll(searchBarScrollBehavior.nestedScrollConnection) else it
+                            if (selected == null && !selecting) it.nestedScroll(searchBarScrollBehavior.nestedScrollConnection) else it
                         },
                     ) {
-                        if (selected != null) {
+                        if (selecting) {
+                            val canMove: (Folder) -> Boolean = { destination ->
+                                checked.all { destination !in merged.mailbox(it.shown.accountId).unavailableFolders }
+                            }
+                            SelectionBar(
+                                checked,
+                                onClear = { viewModel.select(emptySet()) },
+                                onSelectAll = { viewModel.select(conversations.filterNot { it.shown.mail.readOnly }.mapTo(mutableSetOf()) { it.key }) },
+                                onArchive = { moveChecked(Folder.Archive) }.takeIf {
+                                    canMove(Folder.Archive) && checked.any { merged.mailbox(it.shown.accountId).canSwipe(SwipeAction.Archive, it.shown.mail) }
+                                },
+                                onTrash = { moveChecked(Folder.Trash) }.takeIf {
+                                    canMove(Folder.Trash) && checked.any { merged.mailbox(it.shown.accountId).canSwipe(SwipeAction.Delete, it.shown.mail) }
+                                },
+                                // Folders belong to one account.
+                                onMove = { choosingDestination = true }.takeIf { checked.distinctBy { it.shown.accountId }.size == 1 },
+                                onRead = setCheckedRead,
+                                onStar = { starred -> performBulk(checked.map { it.shown }.filter { it.mail.starred != starred }, {}) { viewModel.setStarred(it.id, starred) } },
+                            )
+                        } else if (selected != null) {
                             MessageToolbar(
                                 selected.mail,
                                 onBack = { selectedKey = null },
@@ -488,7 +543,10 @@ fun MailboxScreen(
                                 }
                                 val listContent: @Composable (AnimatedVisibilityScope?, Modifier) -> Unit = { visibilityScope, modifier ->
                                     MessageList(
-                                        conversations, folder, filter, query, if (twoPanes) selected?.rowKey(threaded) else null, accountNames,
+                                        conversations, folder, filter, query, if (twoPanes) selected?.rowKey(threaded) else null,
+                                        checkedKeys = checked.mapTo(mutableSetOf()) { it.key },
+                                        onCheck = { row -> viewModel.select(checked.mapTo(mutableSetOf()) { it.key }.apply { if (!add(row.key)) remove(row.key) }) },
+                                        accountNames = accountNames,
                                         onOpen = { item ->
                                             val openingFolder = folder
                                             if (folder == Folder.Drafts && viewModel.providerOf(item.accountId).savesDrafts && !item.mail.readOnly) {
@@ -509,9 +567,9 @@ fun MailboxScreen(
                                         },
                                         onStar = toggleStar,
                                         onAttachment = { item -> performOn(item) { viewModel.openAttachments(item.mail) } },
-                                        onFilter = { filter = it; selectedKey = null },
+                                        onFilter = { filter = it; selectedKey = null; viewModel.select(emptySet()) },
                                         swipeLeft = renderingPreferences.options.swipeLeft, swipeRight = renderingPreferences.options.swipeRight,
-                                        canSwipe = { action, row -> merged.mailbox(row.shown.accountId).canSwipe(action, row.shown.mail) }, onSwipe = swipeMail,
+                                        canSwipe = { action, row -> checked.isEmpty() && merged.mailbox(row.shown.accountId).canSwipe(action, row.shown.mail) }, onSwipe = swipeMail,
                                         hasMore = merged.withMore(folder, query).isNotEmpty(), loading = busy, loadFailed = loadFailed,
                                         onRefresh = {
                                             viewModel.performOnEach(state.shownAccountIds) { id ->
@@ -615,6 +673,13 @@ fun MailboxScreen(
                 onDismiss = { accountSwitcherOpen = false },
             )
         }
+        if (choosingDestination && checked.isNotEmpty()) {
+            val owner = merged.mailbox(checked.first().shown.accountId)
+            CompositionLocalProvider(LocalAccountFolders provides owner.folders) {
+                MoveSheet(owner.moveDestinations(folder), onMove = { choosingDestination = false; moveChecked(it) }, onDismiss = { choosingDestination = false })
+            }
+        }
+        if (state.bulkFailures.isNotEmpty()) BulkFailureSheet(state.bulkFailures, viewModel::dismissBulkFailures)
         state.attachments?.let { (mail, files) ->
             val message = mail.copy(attachments = files)
             val owner = state.attachmentsAccountId

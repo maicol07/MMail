@@ -255,4 +255,21 @@
     <string name="signature">Firma</string>
     <string name="signature_description">Aggiunta a nuovi messaggi, risposte e inoltri</string>
     <string name="signature_notice">Firma per %1$s. Puoi modificarla in ogni messaggio. Incolla contenuti formattati per conservarne tabelle e immagini; il composer mostra le immagini solo se sono consentite in Contenuto messaggi.</string>
+    <string name="select_message_action">Seleziona</string>
+    <string name="deselect_message">Deseleziona</string>
+    <string name="select_all">Seleziona tutto</string>
+    <string name="clear_selection">Annulla selezione</string>
+    <string name="more_actions">Altre azioni</string>
+    <string name="move_action">Sposta</string>
+    <string name="move_to">Sposta in</string>
+    <string name="bulk_failed">Alcuni messaggi non sono stati modificati</string>
+    <string name="bulk_not_attempted">Non eseguito, perché l'account non risponde più</string>
+    <plurals name="selected_count">
+        <item quantity="one">%1$d selezionato</item>
+        <item quantity="other">%1$d selezionati</item>
+    </plurals>
+    <plurals name="messages_moved">
+        <item quantity="one">%1$d messaggio spostato</item>
+        <item quantity="other">%1$d messaggi spostati</item>
+    </plurals>
 </resources>

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -371,6 +372,45 @@ class MailboxUiTest(
     }
 
     @Test
+    fun selectedMessagesMoveTogetherAndOnlyTheRejectedOneStaysSelected() {
+        val italian = languageTag == "it"
+        provider.rejectedMove = "page-1"
+        showApp()
+        compose.onNodeWithText(provider.message.subject).performTouchInput { longClick() }
+        compose.onNodeWithText("Message 1").performClick()
+        compose.onNodeWithText("Message 2").performClick()
+        compose.runOnIdle { assertEquals(0, provider.messageLoads) }
+        compose.onNodeWithContentDescription(if (italian) "3 selezionati" else "3 selected").assertIsDisplayed()
+        compose.onNodeWithContentDescription(if (italian) "Archivia" else "Archive").performClick()
+        compose.onNodeWithText(if (italian) "Alcuni messaggi non sono stati modificati" else "Some messages were not changed").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf("test-id" to Folder.Archive, "page-2" to Folder.Archive), provider.moves) }
+        compose.onNodeWithText(if (italian) "Chiudi" else "Close").performClick()
+        compose.onNodeWithContentDescription(if (italian) "1 selezionato" else "1 selected").assertIsDisplayed()
+        compose.onNodeWithText(if (italian) "Annulla" else "Undo").performClick()
+        compose.waitUntil { provider.moves.size == 4 }
+        compose.onNodeWithContentDescription(if (italian) "Annulla selezione" else "Clear selection").performClick()
+        compose.onNodeWithTag("message-filter").assertIsDisplayed()
+        compose.onNodeWithText("Message 2").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun accessibilityActionSelectsAndTheMenuMovesToAFolder() {
+        val italian = languageTag == "it"
+        showApp()
+        val select = if (italian) "Seleziona" else "Select"
+        val row = compose.onNode(SemanticsMatcher("has the select action") { node ->
+            node.config.getOrElse(SemanticsActions.CustomActions) { emptyList() }.any { it.label == select }
+        } and hasAnyDescendant(hasText(provider.message.subject)))
+        row.performCustomAccessibilityActionWithLabel(select)
+        compose.onNodeWithContentDescription(if (italian) "Altre azioni" else "More actions").performClick()
+        compose.onNodeWithText(if (italian) "Sposta" else "Move").performClick()
+        compose.onNodeWithText(if (italian) "Archivio" else "Archive").performClick()
+        compose.waitUntil { provider.moves.isNotEmpty() }
+        compose.runOnIdle { assertEquals(listOf("test-id" to Folder.Archive), provider.moves) }
+    }
+
+    @Test
     fun sharedTransitionRoundTripAndAttachmentChipRemainInteractive() {
         showApp()
         compose.onNodeWithText(provider.message.subject).performClick()
@@ -540,7 +580,12 @@ internal class TestMailProvider : MailProvider {
         val earlier = latest.copy(id = "earlier", sender = "Earlier sender", address = "earlier@example.com", unread = false, hasAttachments = false, receivedAt = 1)
         mailbox = mailbox.copy(messages = listOf(latest, earlier) + mailbox.messages.drop(1))
     }
-    override suspend fun move(id: String, destination: Folder) { moves += id to destination; mailbox = mailbox.move(id, destination) }
+    var rejectedMove: String? = null
+    override suspend fun move(id: String, destination: Folder) {
+        if (id == rejectedMove) throw MailProviderException(MailFailure.Rejected)
+        moves += id to destination
+        mailbox = mailbox.move(id, destination)
+    }
     var sends = 0
     var sent: Draft? = null
     var sendGate: CompletableDeferred<Unit>? = null

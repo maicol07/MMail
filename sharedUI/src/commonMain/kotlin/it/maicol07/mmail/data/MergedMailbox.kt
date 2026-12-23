@@ -14,6 +14,12 @@ data class AccountMail(val accountId: String, val mail: Mail) {
 /** A list row: the newest message matching the list, and every message of its conversation in the listed folder, newest first. */
 data class Conversation(val key: String, val shown: AccountMail, val messages: List<Mail>) {
     val unread: Boolean get() = messages.any { it.unread }
+
+    /** What a bulk move to [destination] changes; sent replies reach Inbox only when the row has nothing else. */
+    fun messagesToMove(destination: Folder): List<Mail> {
+        val movable = messages.filter { !it.readOnly && it.folder != destination }
+        return if (destination == Folder.Inbox) movable.filter { it.folder != Folder.Sent }.ifEmpty { movable } else movable
+    }
 }
 
 fun messageKey(accountId: String, messageId: String): String = "$accountId\n$messageId"

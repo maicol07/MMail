@@ -255,4 +255,21 @@
     <string name="signature">Signature</string>
     <string name="signature_description">Added to new messages, replies, and forwards</string>
     <string name="signature_notice">Signature for %1$s. You can edit it in each message. Paste formatted content to keep its tables and images; the composer shows images only if they are allowed in Message content.</string>
+    <string name="select_message_action">Select</string>
+    <string name="deselect_message">Deselect</string>
+    <string name="select_all">Select all</string>
+    <string name="clear_selection">Clear selection</string>
+    <string name="more_actions">More actions</string>
+    <string name="move_action">Move</string>
+    <string name="move_to">Move to</string>
+    <string name="bulk_failed">Some messages were not changed</string>
+    <string name="bulk_not_attempted">Not attempted, because the account stopped responding</string>
+    <plurals name="selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="messages_moved">
+        <item quantity="one">%1$d message moved</item>
+        <item quantity="other">%1$d messages moved</item>
+    </plurals>
 </resources>

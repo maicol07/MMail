@@ -35,6 +35,10 @@ data class MailboxUiState(
     val draftId: String? = null,
     /** Set until the composer of that view is cleared, even by a screen recreated while the message was being sent. */
     val endedComposition: EndedComposition? = null,
+    /** Keys of the selected list rows; kept here because a large selection does not fit the saved instance state. */
+    val selection: Set<String> = emptySet(),
+    /** Messages that the last bulk action did not change, until dismissed. */
+    val bulkFailures: List<BulkFailure> = emptyList(),
 ) {
     /** The selected account's mailbox. */
     val mailbox: MailboxState get() = mailboxes[accountId] ?: MailboxState()
@@ -42,6 +46,12 @@ data class MailboxUiState(
     val viewId: String? get() = if (allAccounts) ALL_ACCOUNTS else accountId
     val shownAccountIds: List<String> get() = if (allAccounts) accounts.map { it.id } else listOfNotNull(accountId)
 }
+
+/** A null [failure] means that the message was not attempted because its account stopped responding. */
+data class BulkFailure(val item: AccountMail, val failure: MailFailure?)
+
+/** Failures that would repeat for every other message of the account. */
+private val AccountWideFailures = setOf(MailFailure.Authentication, MailFailure.Network, MailFailure.Throttled)
 
 data class EndedComposition(val viewId: String?, val end: CompositionEnd)
 
@@ -150,6 +160,48 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         }
     }
 
+    /**
+     * Queues [action] for each of [items], one at a time as their owning account. A rejected message does not stop the others;
+     * failures go to [MailboxUiState.bulkFailures]. [onFinished] receives the changed messages and those left as they were.
+     * ponytail: one request per message, add batch calls to [MailProvider] if large selections are too slow.
+     */
+    fun performBulk(items: List<AccountMail>, onFinished: (changed: List<AccountMail>, failed: List<AccountMail>) -> Unit, action: suspend (Mail) -> Unit) {
+        if (items.isEmpty()) return
+        perform {
+            update { copy(bulkFailures = emptyList()) }
+            val changed = mutableListOf<AccountMail>()
+            val failures = mutableListOf<BulkFailure>()
+            for ((id, owned) in items.groupBy { it.accountId }) {
+                val remaining = ArrayDeque(owned)
+                var stopped = false
+                try {
+                    onAccount(id) {
+                        while (remaining.isNotEmpty() && !stopped) {
+                            val item = remaining.removeFirst()
+                            try {
+                                action(item.mail)
+                                changed += item
+                            } catch (exception: MailProviderException) {
+                                failures += BulkFailure(item, exception.failure)
+                                stopped = exception.failure in AccountWideFailures
+                            }
+                        }
+                    }
+                    failures += remaining.map { BulkFailure(it, null) }
+                } catch (exception: MailProviderException) {
+                    // The account itself could not be selected.
+                    failures += remaining.map { BulkFailure(it, exception.failure) }
+                }
+            }
+            update { copy(bulkFailures = failures) }
+            onFinished(changed, failures.map { it.item })
+        }
+    }
+
+    fun select(rowKeys: Set<String>) { update { copy(selection = rowKeys) } }
+
+    fun dismissBulkFailures() { update { copy(bulkFailures = emptyList()) } }
+
     /** Runs [operation] as account [id], then selects the previous account again. Call it only from a queued operation. */
     suspend fun <T> onAccount(id: String?, operation: suspend () -> T): T {
         val managed = provider as? AccountMailProvider
@@ -193,7 +245,7 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val id = managed?.activeAccount?.id ?: address
         val accounts = managed?.accounts.orEmpty()
         id?.let { ensureLoaded(it); shown += it }
-        update { copy(account = address, accountId = id, accounts = accounts, allAccounts = all && accounts.size > 1, attachments = null) }
+        update { copy(account = address, accountId = id, accounts = accounts, allAccounts = all && accounts.size > 1, attachments = null, selection = emptySet(), bulkFailures = emptyList()) }
         update { copy(draftId = drafts[viewId]?.id) }
         if (state.allAccounts) managed?.selectAllAccounts()
     }
@@ -202,6 +254,7 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
     private suspend fun showAllAccounts(): List<String> {
         val ids = state.accounts.map { it.id }
         ids.forEach { ensureLoaded(it) }
+        update { copy(selection = emptySet(), bulkFailures = emptyList()) }
         update { copy(allAccounts = true, attachments = null, accountFailures = emptyMap(), stalled = emptySet(), draftId = drafts[ALL_ACCOUNTS]?.id) }
         val outdated = ids.filter { it !in shown || state.mailboxes[it]?.loadedFolders.isNullOrEmpty() }
         shown += ids
@@ -283,6 +336,11 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         val mail = mailbox.messages.find { it.id == id } ?: return
         provider.setStarred(id, !mail.starred)
         mailbox = mailbox.toggleStar(id)
+    }
+
+    /** Does nothing when the message already is as asked, unlike [toggleStar]. */
+    suspend fun setStarred(id: String, starred: Boolean) {
+        if (mailbox.messages.find { it.id == id }?.starred != starred) toggleStar(id)
     }
 
     suspend fun setRead(id: String, read: Boolean) {

@@ -1,5 +1,6 @@
 package it.maicol07.mmail.data
 
+import it.maicol07.mmail.ui.views.mailbox.BulkFailure
 import it.maicol07.mmail.ui.views.mailbox.CompositionEnd
 import it.maicol07.mmail.ui.views.mailbox.EndedComposition
 import it.maicol07.mmail.ui.views.mailbox.MailboxViewModel
@@ -66,6 +67,58 @@ class AllAccountsTest {
         assertEquals("Outlook:a", viewModel.uiState.value.accountId)
         assertEquals("Outlook:a", (viewModel.provider as CombinedMailProvider).activeAccount?.id)
         assertEquals(ALL_ACCOUNTS, saved)
+    }
+
+    @Test fun bulkActionsReportEachFailureAndCanBeUndone() = mainTest {
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        fun items(account: String, vararg ids: String) = ids.map { AccountMail(account, Mail(it, "Sender", "sender@example.com", it, "Body")) }
+        for (id in listOf("Outlook:a", "Google:a")) viewModel.perform {
+            viewModel.onAccount(id) { viewModel.mailbox = viewModel.mailbox.copy(messages = items(id, "1", "2", "3").map { it.mail }) }
+        }
+        advanceUntilIdle()
+        fun folders(account: String) = viewModel.uiState.value.mailboxes.getValue(account).messages.map { it.folder }
+        val all = items("Outlook:a", "1", "2", "3") + items("Google:a", "1", "2", "3")
+        // A rejected message does not stop its account, an unreachable server does; the other account goes on either way.
+        outlook.moveFailures["2"] = MailFailure.Rejected
+        google.moveFailures["2"] = MailFailure.Network
+        var changed = emptyList<AccountMail>()
+        var failed = emptyList<AccountMail>()
+        viewModel.performBulk(all, { done, left -> changed = done; failed = left }) { viewModel.move(it.id, Folder.Archive) }
+        advanceUntilIdle()
+        assertEquals(listOf(all[0], all[2], all[3]), changed)
+        assertEquals(listOf(BulkFailure(all[1], MailFailure.Rejected), BulkFailure(all[4], MailFailure.Network), BulkFailure(all[5], null)), viewModel.uiState.value.bulkFailures)
+        assertEquals(listOf(all[1], all[4], all[5]), failed)
+        assertEquals(listOf(Folder.Archive, Folder.Inbox, Folder.Archive), folders("Outlook:a"))
+        assertEquals(listOf(Folder.Archive, Folder.Inbox, Folder.Inbox), folders("Google:a"))
+        assertNull(viewModel.uiState.value.failure)
+        viewModel.performBulk(changed, { _, _ -> }) { viewModel.move(it.id, it.folder) }
+        advanceUntilIdle()
+        assertEquals(List(6) { Folder.Inbox }, folders("Outlook:a") + folders("Google:a"))
+        assertTrue(viewModel.uiState.value.bulkFailures.isEmpty())
+        assertEquals("Outlook:a", viewModel.uiState.value.accountId)
+        // An account removed meanwhile fails as a whole.
+        viewModel.performBulk(items("Outlook:gone", "1") + all[3], { done, _ -> changed = done }) { viewModel.setStarred(it.id, true) }
+        advanceUntilIdle()
+        assertEquals(listOf(all[3]), changed)
+        assertEquals(listOf<MailFailure?>(MailFailure.Authentication), viewModel.uiState.value.bulkFailures.map { it.failure })
+        viewModel.select(setOf("row"))
+        viewModel.perform { viewModel.selectAccount("Google:a") }
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.selection.isEmpty())
+    }
+
+    @Test fun bulkMovesSkipMessagesThatMustStay() {
+        val mail = Mail("1", "Sender", "sender@example.com", "Subject", "Body", folder = Folder.Archive)
+        val sent = mail.copy(id = "2", folder = Folder.Sent)
+        val hit = mail.copy(id = "3", readOnly = true)
+        val row = Conversation("row", AccountMail("a", mail), listOf(mail, sent, hit))
+        assertEquals(listOf(mail), row.messagesToMove(Folder.Inbox))
+        assertEquals(listOf(sent), row.messagesToMove(Folder.Archive))
+        assertEquals(listOf(mail, sent), row.messagesToMove(Folder("custom")))
+        assertEquals(listOf(sent), row.copy(messages = listOf(sent)).messagesToMove(Folder.Inbox))
+        val mailbox = MailboxState(folders = listOf(AccountFolder(Folder.Sent, "Sent"), AccountFolder(Folder("custom"), "Custom")), unavailableFolders = setOf(Folder.Junk))
+        assertEquals(listOf(Folder.Archive, Folder.Trash, Folder("custom")), mailbox.moveDestinations(Folder.Inbox))
     }
 
     @Test fun anOfflineAccountReportsItsErrorWithoutBlockingTheOthers() = mainTest {
@@ -177,7 +230,12 @@ class AllAccountsTest {
         override suspend fun photo(address: String?): ByteArray? = null
         override suspend fun setRead(id: String, read: Boolean) { calls += "read" }
         override suspend fun setStarred(id: String, starred: Boolean) { calls += "star" }
-        override suspend fun move(id: String, destination: Folder) { calls += "move" }
+        /** Failures of the next move of each message, by ID. */
+        val moveFailures = mutableMapOf<String, MailFailure>()
+        override suspend fun move(id: String, destination: Folder) {
+            moveFailures.remove(id)?.let { throw MailProviderException(it) }
+            calls += "move"
+        }
         override suspend fun send(draft: Draft) { calls += "send" }
         override val savesDrafts = true
         override suspend fun saveDraft(id: String?, draft: Draft): String { calls += "save:$id"; return id ?: "draft" }

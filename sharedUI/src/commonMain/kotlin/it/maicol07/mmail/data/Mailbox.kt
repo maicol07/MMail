@@ -127,6 +127,10 @@ data class MailboxState(
 
     fun setRead(id: String, read: Boolean): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(unread = !read) else it })
     fun toggleStar(id: String): MailboxState = copy(messages = messages.map { if (it.id == id) it.copy(starred = !it.starred) else it })
+    /** Where messages listed in [current] can be moved; providers do not accept received mail in Sent or Drafts. */
+    fun moveDestinations(current: Folder): List<Folder> =
+        (listOf(Folder.Inbox, Folder.Archive, Folder.Junk, Folder.Trash) - unavailableFolders + folders.map { it.folder }).distinct() -
+            setOf(current, Folder.Starred, Folder.Sent, Folder.Drafts)
     fun canSwipe(action: SwipeAction, mail: Mail): Boolean = !mail.readOnly && when (action) {
         SwipeAction.None -> false
         SwipeAction.Archive -> Folder.Archive !in unavailableFolders && mail.folder != Folder.Archive && mail.folder != Folder.Trash
