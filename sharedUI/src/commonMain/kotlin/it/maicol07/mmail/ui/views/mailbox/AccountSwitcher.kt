@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,9 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -38,6 +35,7 @@ import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.WithAccountAvatars
 import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
+import it.maicol07.mmail.ui.components.layout.expressiveSegmentedColors
 import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineStart
@@ -142,7 +140,6 @@ fun AccountSwitcherButton(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AccountSwitcherSheet(
-    account: String,
     accounts: List<MailAccount>,
     /** The shown account ID, or [ALL_ACCOUNTS]. */
     viewId: String?,
@@ -153,10 +150,8 @@ fun AccountSwitcherSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val allAccounts = stringResource(Res.string.all_accounts)
-    val active = accounts.find { it.id == viewId }
     // Null is the entry for every account together.
-    val others = (if (accounts.size > 1 && viewId != ALL_ACCOUNTS) listOf<MailAccount?>(null) else emptyList()) + accounts.filter { it.id != viewId }
+    val entries = (if (accounts.size > 1) listOf<MailAccount?>(null) else emptyList()) + accounts
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -170,63 +165,28 @@ fun AccountSwitcherSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.semantics(mergeDescendants = true) { selected = true }.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    if (viewId == ALL_ACCOUNTS) AllAccountsAvatar(48.dp) else SenderAvatar(
-                        name = account,
-                        index = 0,
-                        address = account,
-                        owner = true,
-                        shape = CircleShape,
-                        size = 48.dp,
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            account,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        active?.let {
-                            Text(
-                                providerDisplayName(it.provider),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (others.isNotEmpty()) {
-                SegmentedListLayout {
-                    others.forEachIndexed { index, item ->
-                        val title = item?.address ?: allAccounts
-                        val switchLabel = stringResource(Res.string.switch_to_account, title)
-                        ListItem(
-                            onClick = { onSelectAccount(item?.id ?: ALL_ACCOUNTS) },
-                            enabled = !busy,
-                            modifier = Modifier.semantics { contentDescription = switchLabel },
-                            shapes = ListItemDefaults.expressiveSegmentedShapes(index, others.size),
-                            colors = ListItemDefaults.segmentedColors(),
-                            leadingContent = {
-                                if (item == null) AllAccountsAvatar(40.dp) else WithAccountAvatars(item.id) {
-                                    SenderAvatar(item.address, 2, address = item.address, owner = true, size = 40.dp)
-                                }
-                            },
-                            supportingContent = item?.let { { Text(providerDisplayName(it.provider)) } },
-                        ) {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+            SegmentedListLayout {
+                entries.forEachIndexed { index, item ->
+                    val id = item?.id ?: ALL_ACCOUNTS
+                    val active = id == viewId
+                    val title = item?.address ?: stringResource(Res.string.all_accounts)
+                    val switchLabel = stringResource(Res.string.switch_to_account, title)
+                    ListItem(
+                        selected = active,
+                        onClick = { if (active) onDismiss() else onSelectAccount(id) },
+                        enabled = active || !busy,
+                        modifier = if (active) Modifier else Modifier.semantics { contentDescription = switchLabel },
+                        shapes = ListItemDefaults.expressiveSegmentedShapes(index, entries.size),
+                        colors = ListItemDefaults.expressiveSegmentedColors(),
+                        leadingContent = {
+                            if (item == null) AllAccountsAvatar(40.dp) else WithAccountAvatars(item.id) {
+                                SenderAvatar(item.address, 2, address = item.address, owner = true, size = 40.dp)
+                            }
+                        },
+                        trailingContent = { RadioButton(active, onClick = null, enabled = active || !busy) },
+                        supportingContent = item?.let { { Text(providerDisplayName(it.provider)) } },
+                    ) {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

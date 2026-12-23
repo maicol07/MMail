@@ -162,6 +162,7 @@ class AccountsUiTest {
         compose.onNodeWithTag("toolbar-account-switcher").assertIsDisplayed().performClick()
         compose.onNodeWithText("Sign out").assertDoesNotExist()
         compose.onAllNodesWithText("a@example.com").assertCountEquals(1)
+        compose.onNodeWithText("a@example.com").assertIsSelected()
         compose.onNodeWithContentDescription("Switch to b@example.com").performClick()
         compose.onNodeWithText("Message b").assertIsDisplayed()
         compose.onNodeWithText("Message a").assertDoesNotExist()
@@ -169,6 +170,10 @@ class AccountsUiTest {
         compose.onNodeWithText("draft@example.com").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithTag("toolbar-account-switcher").performClick()
+        // The active account changes in place, without reordering the list.
+        val activeTop = compose.onNodeWithText("b@example.com").assertIsSelected().fetchSemanticsNode().boundsInRoot.top
+        val otherTop = compose.onNodeWithContentDescription("Switch to a@example.com").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(otherTop < activeTop)
         compose.onNodeWithContentDescription("Switch to a@example.com").performClick()
         compose.onNodeWithText("Compose", useUnmergedTree = true).performClick()
         compose.onNodeWithText("draft@example.com").assertExists()

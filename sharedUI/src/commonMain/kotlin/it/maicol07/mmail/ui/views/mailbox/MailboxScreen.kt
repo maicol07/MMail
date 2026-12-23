@@ -669,7 +669,6 @@ fun MailboxScreen(
         }
         if (accountSwitcherOpen) {
             AccountSwitcherSheet(
-                account = if (allAccounts) stringResource(Res.string.all_accounts) else account,
                 accounts = state.accounts,
                 viewId = state.viewId,
                 busy = busy,
