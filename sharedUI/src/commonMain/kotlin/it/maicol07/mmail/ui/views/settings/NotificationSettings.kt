@@ -26,6 +26,7 @@ import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.*
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.SenderAvatar
+import it.maicol07.mmail.ui.components.WithAccountAvatars
 import it.maicol07.mmail.ui.components.label
 import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
 import it.maicol07.mmail.ui.components.layout.expressiveSegmentedColors
@@ -40,7 +41,6 @@ fun NotificationSettingsContent(
     preferences: NotificationPreferences,
     platformActions: PlatformNotificationActions,
     accounts: List<MailAccount>,
-    activeAccountId: String?,
     onSettingsChanged: () -> Unit,
 ) {
     val options = preferences.options
@@ -241,7 +241,7 @@ fun NotificationSettingsContent(
                     onCheckedChange = { applyUpdate(options.withAccount(account.id, accountPrefs.copy(enabled = it))) },
                     modifier = Modifier.semantics { role = Role.Switch },
                     leadingContent = {
-                        SenderAvatar(account.address, index, address = account.address, owner = account.id == activeAccountId)
+                        WithAccountAvatars(account.id) { SenderAvatar(account.address, index, address = account.address, owner = true) }
                     },
                     supportingContent = {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

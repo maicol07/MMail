@@ -26,6 +26,7 @@ import it.maicol07.mmail.ui.components.HtmlEditorState
 import it.maicol07.mmail.ui.components.HtmlEditorToolbar
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
+import it.maicol07.mmail.ui.components.WithAccountAvatars
 import it.maicol07.mmail.ui.components.label
 import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
 import it.maicol07.mmail.ui.components.layout.expressiveSegmentedColors
@@ -103,7 +104,6 @@ fun SettingsScreen(
                         preferences = notificationPreferences,
                         platformActions = platformNotificationActions,
                         accounts = state.accounts,
-                        activeAccountId = state.accountId,
                         onSettingsChanged = onNotificationSettingsChanged,
                     )
                 }
@@ -163,7 +163,7 @@ fun SettingsScreen(
                                 selected = account.id == state.accountId,
                                 onClick = { onAccount(account.id) }, enabled = !state.busy,
                                 supportingContent = { Text(stringResource(account.provider.label)) },
-                                leadingContent = { SenderAvatar(account.address, 0, address = account.address, owner = account.id == state.accountId) },
+                                leadingContent = { WithAccountAvatars(account.id) { SenderAvatar(account.address, 0, address = account.address, owner = true) } },
                                 trailingContent = { RadioButton(account.id == state.accountId, onClick = null, enabled = !state.busy) },
                                 shapes = ListItemDefaults.expressiveSegmentedShapes(index, state.accounts.size),
                                 colors = ListItemDefaults.expressiveSegmentedColors(),

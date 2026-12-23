@@ -74,7 +74,8 @@ internal class ProviderAvatarLoader(private val provider: AccountMailProvider?, 
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS).build()
 
     override suspend fun load(address: String, owner: Boolean, options: RenderingOptions): ImageBitmap? {
-        if (provider == null || (!owner && (!options.senderPictures || !isValidRecipient(address)))) return null
+        val senderSources = options.senderPictures && isValidRecipient(address)
+        if (provider == null || (!owner && !senderSources)) return null
         val key = AvatarKey(address.trim().lowercase(), owner, options)
         synchronized(cache) { if (cache.containsKey(key)) return cache[key] }
         return requests.withPermit {
@@ -93,7 +94,7 @@ internal class ProviderAvatarLoader(private val provider: AccountMailProvider?, 
                     transient = exception.failure == MailFailure.Network || exception.failure == MailFailure.Throttled
                 }
             }
-            if (!owner && image == null && options.gravatar) {
+            if (senderSources && image == null && options.gravatar) {
                 try {
                     image = download(gravatarUrl(address))
                 } catch (exception: IOException) {
@@ -101,7 +102,7 @@ internal class ProviderAvatarLoader(private val provider: AccountMailProvider?, 
                     transient = true
                 }
             }
-            if (!owner && image == null && options.favicons) {
+            if (senderSources && image == null && options.favicons) {
                 for (url in faviconUrls(address)) {
                     try {
                         image = download(url)

@@ -12,7 +12,7 @@ interface AvatarLoader {
 }
 
 val LocalAvatarLoader = staticCompositionLocalOf<AvatarLoader?> { null }
-/** The loaders of every account by ID, while their messages are shown together. */
+/** The loaders of every account by ID. */
 val LocalAccountAvatarLoaders = staticCompositionLocalOf<Map<String, AvatarLoader>> { emptyMap() }
 val LocalAvatarOptions = staticCompositionLocalOf { RenderingOptions() }
 

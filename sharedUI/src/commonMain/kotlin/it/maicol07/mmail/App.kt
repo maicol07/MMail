@@ -65,10 +65,11 @@ fun App(
             viewModel.signInHandled()
         }
         val savedScreens = rememberSaveableStateHolder()
-        val avatarLoader = rememberAvatarLoader(provider, state.accountId)
-        val accountAvatarLoaders = if (!state.allAccounts) emptyMap() else state.accounts.associate { account ->
+        val accountAvatarLoaders = state.accounts.associate { account ->
             key(account.id) { account.id to rememberAvatarLoader(provider, account.id) }
         }
+        // Reuse the account's loader, or switching accounts drops the pictures already loaded.
+        val avatarLoader = accountAvatarLoaders[state.accountId] ?: rememberAvatarLoader(provider, state.accountId)
         var knownAccounts by remember { mutableStateOf(emptySet<String>()) }
         LaunchedEffect(state.accounts) {
             val current = state.accounts.map { it.id }.toSet()
