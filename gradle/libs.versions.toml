@@ -2,7 +2,7 @@
 agp = "9.5.3"
 kotlin = "2.5.0"
 compose = "1.13.0"
-activity = "1.13.0"
+activity = "1.13.1"
 symbolCraft = "0.5.0"
 androidx-compose = "1.13.1"
 msal = "8.7.1"
