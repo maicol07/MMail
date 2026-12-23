@@ -1,6 +1,8 @@
 package it.maicol07.mmail.ui.views.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.animateBounds
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
@@ -9,6 +11,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
@@ -152,6 +158,9 @@ fun NotificationSettingsContent(
                         } else null,
                     )
                 }
+            }
+            if (options.quickActions.size > 1) {
+                QuickActionOrder(options.quickActions) { applyUpdate(options.copy(quickActions = it)) }
             }
         }
     }
@@ -379,6 +388,42 @@ private val SyncInterval.labelRes: StringResource
         SyncInterval.Minutes60 -> Res.string.sync_interval_60m
         SyncInterval.Manual -> Res.string.sync_interval_manual
     }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
+@Composable
+private fun QuickActionOrder(actions: List<NotificationQuickAction>, onReorder: (List<NotificationQuickAction>) -> Unit) {
+    fun move(from: Int, to: Int) = onReorder(actions.toMutableList().apply { add(to, removeAt(from)) })
+
+    val motion = MaterialTheme.motionScheme.defaultSpatialSpec<Rect>()
+
+    LookaheadScope {
+        SegmentedListLayout {
+            actions.forEachIndexed { index, action ->
+                // The key moves the row with its action, so its bounds can animate.
+                key(action) {
+                    val label = stringResource(action.labelRes)
+                    ListItem(
+                        headlineContent = { Text(label) },
+                        trailingContent = {
+                            Row {
+                                IconButton(onClick = { move(index, index - 1) }, enabled = index > 0) {
+                                    Icon(Icons.ExpandMoreW500Rounded, stringResource(Res.string.move_action_up, label), Modifier.rotate(180f))
+                                }
+                                IconButton(onClick = { move(index, index + 1) }, enabled = index < actions.lastIndex) {
+                                    Icon(Icons.ExpandMoreW500Rounded, stringResource(Res.string.move_action_down, label))
+                                }
+                            }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier
+                            .animateBounds(this@LookaheadScope, boundsTransform = { _, _ -> motion })
+                            .clip(ListItemDefaults.expressiveSegmentedShapes(index, actions.size).shape),
+                    )
+                }
+            }
+        }
+    }
+}
 
 private val NotificationQuickAction.labelRes: StringResource
     get() = when (this) {

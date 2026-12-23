@@ -22,7 +22,9 @@ object NotificationPreferencesStore {
     private const val KEY_INTERVAL = "sync_interval"
     private const val KEY_WIFI_ONLY = "wifi_only"
     private const val KEY_SHOW_BODY = "show_body_preview"
-    private const val KEY_ACTIONS = "quick_actions"
+    /** Unordered set written by earlier versions. */
+    private const val KEY_LEGACY_ACTIONS = "quick_actions"
+    private const val KEY_ACTIONS = "quick_actions_order"
     private const val KEY_RELAY_URL = "relay_url"
     private const val KEY_RELAY_TOKEN = "relay_token"
     private const val KEY_GMAIL_TOPIC = "gmail_pubsub_topic"
@@ -36,10 +38,10 @@ object NotificationPreferencesStore {
         val interval = storage.getString(KEY_INTERVAL, null)
             ?.let { name -> SyncInterval.entries.find { it.name == name } }
             ?: SyncInterval.Minutes15
-        val actions = storage.getStringSet(KEY_ACTIONS, null)
-            ?.mapNotNull { name -> NotificationQuickAction.entries.find { it.name == name } }
-            ?.toSet()
-            ?: setOf(NotificationQuickAction.MarkRead, NotificationQuickAction.Archive)
+        val actions = storage.getString(KEY_ACTIONS, null)?.let(::decodeActions)
+            ?: storage.getStringSet(KEY_LEGACY_ACTIONS, null)
+                ?.let { names -> NotificationQuickAction.entries.filter { it.name in names } }
+            ?: NotificationOptions().quickActions
         val accounts = decodeAccounts(storage.getString(KEY_ACCOUNTS, null))
         return NotificationOptions(
             enabled = storage.getBoolean(KEY_ENABLED, true),
@@ -62,7 +64,8 @@ object NotificationPreferencesStore {
             .putString(KEY_INTERVAL, options.syncInterval.name)
             .putBoolean(KEY_WIFI_ONLY, options.wifiOnly)
             .putBoolean(KEY_SHOW_BODY, options.showBodyPreview)
-            .putStringSet(KEY_ACTIONS, options.quickActions.mapTo(mutableSetOf()) { it.name })
+            .putString(KEY_ACTIONS, encodeActions(options.quickActions))
+            .remove(KEY_LEGACY_ACTIONS)
             .putString(KEY_RELAY_URL, options.relayUrl.trim())
             .putString(KEY_RELAY_TOKEN, options.relayToken.trim())
             .putString(KEY_GMAIL_TOPIC, options.gmailPubSubTopic.trim())
@@ -76,6 +79,11 @@ object NotificationPreferencesStore {
             save(context, current.withoutAccount(accountId))
         }
     }
+
+    internal fun encodeActions(actions: List<NotificationQuickAction>): String = actions.joinToString(",") { it.name }
+
+    internal fun decodeActions(encoded: String): List<NotificationQuickAction> =
+        encoded.split(",").mapNotNull { name -> NotificationQuickAction.entries.find { it.name == name } }.distinct()
 
     internal fun encodeAccounts(accounts: Map<String, AccountNotificationOptions>): String {
         val root = JSONObject()

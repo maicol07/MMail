@@ -35,6 +35,14 @@ class PushNotificationsTest {
     }
 
     @Test
+    fun quickActionsKeepTheirOrder() {
+        val actions = listOf(NotificationQuickAction.Reply, NotificationQuickAction.MarkRead, NotificationQuickAction.Delete)
+        assertEquals(actions, NotificationPreferencesStore.decodeActions(NotificationPreferencesStore.encodeActions(actions)))
+        assertEquals(emptyList(), NotificationPreferencesStore.decodeActions(NotificationPreferencesStore.encodeActions(emptyList())))
+        assertEquals(listOf(NotificationQuickAction.Star), NotificationPreferencesStore.decodeActions("Unknown,Star,Star"))
+    }
+
+    @Test
     fun accountsJsonRoundTripsCleanly() {
         val original = mapOf(
             "Outlook:user-1" to AccountNotificationOptions(enabled = true, instantEnabled = false),

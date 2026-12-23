@@ -33,7 +33,7 @@ class MailNotificationsTest {
         notifications.remove(account.id)
         try {
             val mail = Mail("m1", "Alice", "alice@example.com", "Hello", "Body", receivedAt = System.currentTimeMillis())
-            runBlocking { notifications.notify(provider, account, listOf(mail), archive = true, NotificationOptions(quickActions = setOf(NotificationQuickAction.Reply, NotificationQuickAction.Star, NotificationQuickAction.Delete))) }
+            runBlocking { notifications.notify(provider, account, listOf(mail), archive = true, NotificationOptions(quickActions = listOf(NotificationQuickAction.Reply, NotificationQuickAction.Star, NotificationQuickAction.Delete))) }
             val conversation = "a\nalice@example.com"
             var posted = manager.activeNotifications.find { it.notification.shortcutId == conversation }
             repeat(20) {
@@ -43,7 +43,7 @@ class MailNotificationsTest {
             assertNotNull(posted)
             val actions = posted!!.notification.actions
             assertEquals(3, actions.size)
-            assertEquals(listOf(false, false, true), actions.map { !it.remoteInputs.isNullOrEmpty() })
+            assertEquals(listOf(true, false, false), actions.map { !it.remoteInputs.isNullOrEmpty() })
             assertTrue(shortcuts.dynamicShortcuts.any { it.id == conversation })
             val icon = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
             posted!!.notification.bubbleMetadata!!.icon!!.loadDrawable(context)!!.apply { setBounds(0, 0, 100, 100) }.draw(Canvas(icon))

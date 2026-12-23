@@ -210,7 +210,9 @@
     <string name="sync_wifi_only">Wi-Fi only</string>
     <string name="sync_wifi_only_description">Sync and keep realtime push active only on Wi-Fi networks.</string>
     <string name="notification_actions_section">Quick actions</string>
-    <string name="notification_actions_description">Choose up to %1$d buttons to show on new-mail notifications.</string>
+    <string name="notification_actions_description">Choose up to %1$d buttons to show on new-mail notifications, then arrange their order.</string>
+    <string name="move_action_up">Move %1$s up</string>
+    <string name="move_action_down">Move %1$s down</string>
     <string name="relay_section">Self-hosted push relay (Outlook &amp; Gmail)</string>
     <string name="relay_description">EAS and IMAP accounts connect directly to their server. Outlook and Gmail require your self-hosted relay server.</string>
     <string name="relay_url">Relay server URL (HTTPS)</string>

@@ -20,7 +20,7 @@ enum class SyncInterval(val minutes: Long?) {
 /** Android shows at most this many buttons on a notification. */
 const val MaxNotificationActions = 3
 
-/** Quick actions available directly on new-mail notifications, in display order. */
+/** Quick actions available directly on new-mail notifications. */
 enum class NotificationQuickAction {
     MarkRead,
     Archive,
@@ -48,7 +48,8 @@ data class NotificationOptions(
     val syncInterval: SyncInterval = SyncInterval.Minutes15,
     val wifiOnly: Boolean = false,
     val showBodyPreview: Boolean = true,
-    val quickActions: Set<NotificationQuickAction> = setOf(
+    /** Buttons in display order, without duplicates. */
+    val quickActions: List<NotificationQuickAction> = listOf(
         NotificationQuickAction.MarkRead,
         NotificationQuickAction.Archive,
     ),

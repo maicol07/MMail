@@ -104,23 +104,23 @@ class MailNotifications(
                     mail.receivedAt?.let { setWhen(it).setShowWhen(true) }
                 }
                 .setContentIntent(openIntent(target))
-            if (NotificationQuickAction.MarkRead in options.quickActions) {
-                builder.addAction(0, markRead, action(ACTION_MARK_READ, target))
-            }
-            if (NotificationQuickAction.Archive in options.quickActions && archive && mail.folder != Folder.Archive) {
-                builder.addAction(0, archiveLabel, action(ACTION_ARCHIVE, target))
-            }
-            if (NotificationQuickAction.Delete in options.quickActions && mail.folder != Folder.Trash) {
-                builder.addAction(0, deleteLabel, action(ACTION_DELETE, target))
-            }
-            if (NotificationQuickAction.Star in options.quickActions && !mail.starred) {
-                builder.addAction(0, starLabel, action(ACTION_STAR, target))
-            }
-            if (NotificationQuickAction.Reply in options.quickActions && mail.address.isNotBlank()) {
-                // Suggested replies would send mail with a single tap.
-                builder.addAction(NotificationCompat.Action.Builder(0, replyLabel, replyIntent(target))
-                    .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(replyLabel).build())
-                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setAllowGeneratedReplies(false).build())
+            for (quickAction in options.quickActions) when (quickAction) {
+                NotificationQuickAction.MarkRead -> builder.addAction(0, markRead, action(ACTION_MARK_READ, target))
+                NotificationQuickAction.Archive -> if (archive && mail.folder != Folder.Archive) {
+                    builder.addAction(0, archiveLabel, action(ACTION_ARCHIVE, target))
+                }
+                NotificationQuickAction.Delete -> if (mail.folder != Folder.Trash) {
+                    builder.addAction(0, deleteLabel, action(ACTION_DELETE, target))
+                }
+                NotificationQuickAction.Star -> if (!mail.starred) {
+                    builder.addAction(0, starLabel, action(ACTION_STAR, target))
+                }
+                NotificationQuickAction.Reply -> if (mail.address.isNotBlank()) {
+                    // Suggested replies would send mail with a single tap.
+                    builder.addAction(NotificationCompat.Action.Builder(0, replyLabel, replyIntent(target))
+                        .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(replyLabel).build())
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setAllowGeneratedReplies(false).build())
+                }
             }
             manager.notify(tag(target), MESSAGE_ID, builder.build())
         }

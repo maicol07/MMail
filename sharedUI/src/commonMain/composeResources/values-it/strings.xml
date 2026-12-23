@@ -210,7 +210,9 @@
     <string name="sync_wifi_only">Solo Wi-Fi</string>
     <string name="sync_wifi_only_description">Sincronizza e mantieni il push attivo solo su reti Wi-Fi.</string>
     <string name="notification_actions_section">Azioni rapide</string>
-    <string name="notification_actions_description">Scegli fino a %1$d pulsanti da mostrare nelle notifiche.</string>
+    <string name="notification_actions_description">Scegli fino a %1$d pulsanti da mostrare nelle notifiche, poi disponili nell’ordine che preferisci.</string>
+    <string name="move_action_up">Sposta %1$s in su</string>
+    <string name="move_action_down">Sposta %1$s in giù</string>
     <string name="relay_section">Relay push self-hosted (Outlook e Gmail)</string>
     <string name="relay_description">Gli account EAS e IMAP si collegano direttamente al proprio server. Outlook e Gmail richiedono il tuo server relay self-hosted.</string>
     <string name="relay_url">URL server relay (HTTPS)</string>
