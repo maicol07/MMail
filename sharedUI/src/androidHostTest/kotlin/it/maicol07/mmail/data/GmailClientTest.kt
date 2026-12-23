@@ -343,6 +343,30 @@ class GmailClientTest {
         }
     }
 
+    @Test fun largeHistoryReloadsTheInboxInsteadOfFetchingEveryChange() = runBlocking {
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setBody(when (val id = request.requestUrl!!.pathSegments.last()) {
+                    "history" -> JSONObject().put("historyId", "900").put("nextPageToken", "p2").put("history", JSONArray((0 until 500).map {
+                        JSONObject().put("labelsRemoved", JSONArray().put(JSONObject().put("message", JSONObject().put("id", "m$it")))) })).toString()
+                    "profile" -> """{"historyId":"1000"}"""
+                    "messages" -> """{"messages":[{"id":"mixed"},{"id":"plain"}],"nextPageToken":"older"}"""
+                    // The metadata format has headers but neither MIME parts nor a body.
+                    else -> """{"id":"$id","internalDate":"1700000000000","labelIds":["INBOX"],"snippet":"Preview","payload":{"headers":[
+                        {"name":"From","value":"Alice <alice@example.com>"},{"name":"Content-Type","value":"${if (id == "mixed") "multipart/mixed; boundary=x" else "text/plain"}"}]}}"""
+                })
+            }
+            server.start()
+            val client = GmailClient({ "token" }, { "me@example.com" }, server.url("/gmail/"))
+            val synced = client.sync(MailboxState(loadedFolders = setOf(Folder.Inbox), mailboxSyncCursor = "100"))
+            assertEquals("1000", synced.mailboxSyncCursor)
+            assertEquals(listOf("mixed" to true, "plain" to false), synced.messages.map { it.id to it.hasAttachments })
+            assertEquals("Preview", synced.messages.first().body)
+            // One history page, the profile, one list page and its two summaries.
+            assertEquals(5, server.requestCount)
+        }
+    }
+
     @Test fun boundsParallelMessageFetchesAndInitiallyLoadsOnlyInbox() = runBlocking {
         MockWebServer().use { server ->
             val active = AtomicInteger()

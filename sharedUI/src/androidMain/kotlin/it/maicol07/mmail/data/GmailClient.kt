@@ -27,6 +27,9 @@ data class GmailWatch(val historyId: String, val expirationEpochMs: Long)
 /** Maximum upload size of drafts.send in Gmail's API discovery document; it applies to the encoded message. */
 internal const val GMAIL_MESSAGE_LIMIT = 36_700_160L
 
+/** Beyond this many changes a sync reloads the Inbox: each summary costs 20 of the 6,000 quota units a user has per minute. */
+private const val SYNC_CHANGE_LIMIT = 200
+
 internal class GmailClient(
     private val token: suspend () -> String,
     private val address: () -> String,
@@ -94,7 +97,7 @@ internal class GmailClient(
         return page(MailboxState(mailboxSyncCursor = history), Folder.Inbox, null)
     }
 
-    /** Replays mailbox history and refetches every changed message; an expired history ID reloads the Inbox. */
+    /** Replays mailbox history and refetches every changed message; an expired history ID or too many changes reload the Inbox. */
     suspend fun sync(state: MailboxState): MailboxState = json {
         val start = state.mailboxSyncCursor ?: return@json loadMailbox()
         val changed = linkedSetOf<String>()
@@ -119,11 +122,12 @@ internal class GmailClient(
                 val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
                 if (next != null && next == cursor) throw MailProviderException(MailFailure.InvalidResponse)
                 cursor = next
-            } while (cursor != null)
+            } while (cursor != null && changed.size + deleted.size <= SYNC_CHANGE_LIMIT)
         } catch (exception: MailProviderException) {
             if ((exception.cause as? MailHttpException)?.statusCode != 404) throw exception
             return@json loadMailbox()
         }
+        if (changed.size + deleted.size > SYNC_CHANGE_LIMIT) return@json loadMailbox()
         val known = state.messages.associateBy { it.id }
         val updates = coroutineScope {
             changed.map { id -> async {
