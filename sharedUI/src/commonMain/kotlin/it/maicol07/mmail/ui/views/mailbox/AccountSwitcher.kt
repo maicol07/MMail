@@ -33,6 +33,7 @@ import it.maicol07.mmail.data.PushConnectionRegistry
 import it.maicol07.mmail.data.PushConnectionState
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.SenderAvatar
+import it.maicol07.mmail.ui.components.WithAccountAvatars
 import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
 import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
 import org.jetbrains.compose.resources.stringResource
@@ -199,20 +200,8 @@ fun AccountSwitcherSheet(
                             shapes = ListItemDefaults.expressiveSegmentedShapes(index, others.size),
                             colors = ListItemDefaults.segmentedColors(),
                             leadingContent = {
-                                // Initials only: the owner photo endpoint belongs to the active account, not to this one.
-                                if (item == null) AllAccountsAvatar(40.dp) else Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(40.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            item.address.take(1).uppercase(),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
+                                if (item == null) AllAccountsAvatar(40.dp) else WithAccountAvatars(item.id) {
+                                    SenderAvatar(item.address, 2, address = item.address, owner = true, size = 40.dp)
                                 }
                             },
                             supportingContent = item?.let { { Text(providerDisplayName(it.provider)) } },
