@@ -7,7 +7,7 @@ A lightweight, stateless **Rust (Axum + Tokio)** WebSocket push relay that deliv
 ## Highlights
 
 - **Rust 2024 + Axum 0.8 + Tokio**: tiny memory footprint, bounded per-client queues, graceful `SIGTERM`/`SIGINT` shutdown, constant-time token verification (`subtle`).
-- **Hardened container**: multi-stage static `musl` build into `gcr.io/distroless/static-debian12:nonroot` with a built-in `--healthcheck` flag (no shell, `curl`, or `wget` needed).
+- **Hardened container**: multi-stage static `musl` build into `gcr.io/distroless/static-debian13:nonroot` with a built-in `--healthcheck` flag (no shell, `curl`, or `wget` needed).
 - **Modern `compose.yaml`**: `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `init: true`, and localhost-only default binding for use behind a TLS reverse proxy (Caddy, Traefik, Nginx, Cloudflare Tunnel).
 
 ## Endpoints
