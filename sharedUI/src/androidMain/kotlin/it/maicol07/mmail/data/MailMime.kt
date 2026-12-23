@@ -55,7 +55,8 @@ private fun writeMime(
         throw MailProviderException(MailFailure.Rejected)
     }
     try {
-        val message = MimeMessage(Session.getInstance(Properties())).apply {
+        // JavaMail takes the domain of the Message-ID from mail.from.
+        val message = MimeMessage(Session.getInstance(Properties().apply { setProperty("mail.from", from) })).apply {
             setFrom(InternetAddress(from, true))
             recipients()
             setSubject(draft.subject, "UTF-8")
