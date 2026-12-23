@@ -341,8 +341,7 @@ private fun FolderRailItem(
     onSelect: (Folder) -> Unit,
     railExpanded: Boolean,
 ) {
-    val unread = mailbox.folders.find { it.folder == folder }?.unreadCount
-        ?: mailbox.messagesIn(folder, "", MailFilter.Unread).size
+    val unread = mailbox.unreadIn(folder)
     val isSelected = selected == folder
     val colors = MaterialTheme.colorScheme
     val iconVector = folderIcon(folder, isSelected)

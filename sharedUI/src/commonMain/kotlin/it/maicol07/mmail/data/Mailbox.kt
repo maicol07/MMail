@@ -19,7 +19,8 @@ data class AccountFolder(
     val folder: Folder,
     val name: String,
     val parent: Folder? = null,
-    val unreadCount: Int = 0,
+    /** Null when the server does not report it; [MailboxState.unreadIn] then counts loaded messages. */
+    val unreadCount: Int? = 0,
 )
 
 fun folderPath(folder: Folder, folders: List<AccountFolder>): String =
@@ -87,6 +88,10 @@ data class MailboxState(
             MailFilter.Attachments -> mail.hasAttachments
         }
     }.sortedByDescending { it.receivedAt ?: Long.MIN_VALUE }
+
+    /** The server's unread total, or the loaded unread messages where it has none; search hits are not synced, so they do not count. */
+    fun unreadIn(folder: Folder): Int = folders.find { it.folder == folder }?.unreadCount
+        ?: messagesIn(folder, "", MailFilter.Unread).count { !it.readOnly }
 
     /** Adds or replaces [upserts] after dropping messages matching [removed]; replaced summaries keep content already opened. */
     fun withChanges(upserts: List<Mail>, removed: (Mail) -> Boolean): MailboxState {

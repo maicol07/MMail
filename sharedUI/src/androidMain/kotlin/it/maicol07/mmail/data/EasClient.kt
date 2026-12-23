@@ -63,7 +63,7 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         val decoded = values.filter { it.value("7:Type") in setOf("1", "2", "3", "4", "5", "6", "12") }.map { value ->
             val folder = aliases.getValue(value.value("7:ServerId"))
             val parentId = value.value("7:ParentId")
-            AccountFolder(folder, value.value("7:DisplayName"), if (parentId == "0") null else aliases[parentId])
+            AccountFolder(folder, value.value("7:DisplayName"), if (parentId == "0") null else aliases[parentId], unreadCount = null)
         }
         // Folder paths must never contain a server-provided parent cycle.
         for (folder in decoded) {

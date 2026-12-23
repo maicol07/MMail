@@ -20,7 +20,7 @@ class MailboxCacheTest {
             Mail("abc", "Other", "o@example.com", "Preview", "Preview"),
         ),
         nextPages = mapOf(Folder.Inbox to "cursor", Folder("Custom/ID") to "cursor-2"),
-        folders = listOf(AccountFolder(Folder.Inbox, "Inbox", unreadCount = 3), AccountFolder(Folder("Custom/ID"), "Custom", Folder.Inbox)),
+        folders = listOf(AccountFolder(Folder.Inbox, "Inbox", unreadCount = 3), AccountFolder(Folder("Custom/ID"), "Custom", Folder.Inbox, unreadCount = null)),
         loadedFolders = setOf(Folder.Inbox, Folder("Custom/ID")),
         unavailableFolders = setOf(Folder.Archive),
         syncCursors = mapOf(Folder.Inbox to "delta", Folder.Sent to "sent-delta"),

@@ -10,6 +10,9 @@ import it.maicol07.mmail.db.Message_label
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 
+/** Stored for folders without a server total, so the NOT NULL column needs no migration. */
+private const val UNKNOWN_UNREAD = -1
+
 /** Offline copy of each account's [MailboxState]; rows are isolated by provider-qualified account ID. */
 class MailboxCache(
     private val database: MailDatabase,
@@ -42,7 +45,7 @@ class MailboxCache(
                 },
                 nextPages = states.mapNotNull { state -> state.next_page?.let { Folder(state.folder_id) to it } }.toMap(),
                 folders = queries.folders(accountId).executeAsList().map {
-                    AccountFolder(Folder(it.folder_id), it.name, it.parent_id?.let(::Folder), it.unread_count.toInt())
+                    AccountFolder(Folder(it.folder_id), it.name, it.parent_id?.let(::Folder), it.unread_count.toInt().takeIf { count -> count != UNKNOWN_UNREAD })
                 },
                 loadedFolders = states.filter { it.loaded }.mapTo(mutableSetOf()) { Folder(it.folder_id) },
                 unavailableFolders = states.filter { it.unavailable }.mapTo(mutableSetOf()) { Folder(it.folder_id) },
@@ -57,7 +60,7 @@ class MailboxCache(
         database.transaction {
             deleteRows(accountId)
             mailbox.folders.forEachIndexed { index, folder ->
-                queries.insertFolder(Account_folder(accountId, index.toLong(), folder.folder.id, folder.name, folder.parent?.id, folder.unreadCount.toLong()))
+                queries.insertFolder(Account_folder(accountId, index.toLong(), folder.folder.id, folder.name, folder.parent?.id, (folder.unreadCount ?: UNKNOWN_UNREAD).toLong()))
             }
             (mailbox.nextPages.keys + mailbox.loadedFolders + mailbox.unavailableFolders + mailbox.syncCursors.keys).forEach { folder ->
                 queries.insertFolderState(Folder_state(accountId, folder.id, mailbox.nextPages[folder],
