@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -12,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import it.maicol07.mmail.App
 import it.maicol07.mmail.data.*
-import it.maicol07.mmail.ui.views.settings.AddAccountDialog
+import it.maicol07.mmail.ui.views.onboarding.*
 import it.maicol07.mmail.ui.views.mailbox.MailboxUiState
 import it.maicol07.mmail.ui.theme.AppTheme
 import java.io.ByteArrayOutputStream
@@ -39,7 +40,9 @@ class AccountsUiTest {
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
                 AppTheme(false) {
-                    AddAccountDialog(registry, MailboxUiState(), {}, {}) { kind, value -> selected = kind; credentials = value as? EasCredentials }
+                    var details by remember { mutableStateOf(false) }
+                    if (details) EasAccountScreen(registry.provider(ProviderKind.ExchangeActiveSync), MailboxUiState(), {}, {}) { credentials = it as? EasCredentials }
+                    else ChooseProviderScreen(registry, MailboxUiState(), {}, {}) { selected = it; details = it == ProviderKind.ExchangeActiveSync }
                 }
             }
         }
@@ -47,12 +50,12 @@ class AccountsUiTest {
         compose.runOnIdle { assertTrue(selected == ProviderKind.Google && credentials == null) }
         compose.onNodeWithText("Exchange ActiveSync", substring = false).performClick()
         compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
-        compose.onNodeWithText("Server URL (HTTPS)").performTextInput("http://exchange.example.com")
-        compose.onNodeWithText("Email address", substring = false).performTextInput("user@example.com")
-        compose.onNodeWithText("Username", substring = false).performTextInput("DOMAIN\\user")
-        compose.onNodeWithText("Password", substring = false).performTextInput("test-password")
+        compose.onNodeWithText("Server URL (HTTPS)").performScrollTo().performTextInput("http://exchange.example.com")
+        compose.onNodeWithText("Email address", substring = false).performScrollTo().performTextInput("user@example.com")
+        compose.onNodeWithText("Username", substring = false).performScrollTo().performTextInput("DOMAIN\\user")
+        compose.onNodeWithText("Password", substring = false).performScrollTo().performTextInput("test-password")
         compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
-        compose.onNodeWithText("Server URL (HTTPS)").performTextReplacement("https://exchange.example.com")
+        compose.onNodeWithText("Server URL (HTTPS)").performScrollTo().performTextReplacement("https://exchange.example.com")
         compose.onNodeWithText("Connect", substring = false).assertIsEnabled().performClick()
         compose.runOnIdle {
             assertTrue(selected == ProviderKind.ExchangeActiveSync)
@@ -66,14 +69,13 @@ class AccountsUiTest {
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
                 AppTheme(false) {
-                    AddAccountDialog(ProviderRegistry(listOf(MultipleAccountsProvider(kind = ProviderKind.Imap))), MailboxUiState(), {}, {}) { _, value -> credentials = value as? ImapCredentials }
+                    ImapAccountScreen(MailboxUiState(), {}, {}) { credentials = it as? ImapCredentials }
                 }
             }
         }
-        compose.onNodeWithText("IMAP / SMTP", substring = false).performClick()
-        compose.onNodeWithText("Email address", substring = false).performTextInput("user@example.com")
-        compose.onNodeWithText("Username", substring = false).performTextInput("user")
-        compose.onNodeWithText("Password", substring = false).performTextInput("test-password")
+        compose.onNodeWithText("Email address", substring = false).performScrollTo().performTextInput("user@example.com")
+        compose.onNodeWithText("Username", substring = false).performScrollTo().performTextInput("user")
+        compose.onNodeWithText("Password", substring = false).performScrollTo().performTextInput("test-password")
         compose.onNodeWithText("IMAP server", substring = false).performScrollTo().performTextInput("imap.example.com")
         compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
         compose.onNodeWithText("SMTP server", substring = false).performScrollTo().performTextInput("smtp.example.com")
@@ -95,20 +97,52 @@ class AccountsUiTest {
         }
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
-                AppTheme(false) { AddAccountDialog(ProviderRegistry(listOf(provider)), MailboxUiState(), {}, {}) { _, _ -> } }
+                AppTheme(false) { EasAccountScreen(provider, MailboxUiState(), {}, {}) {} }
             }
         }
-        compose.onNodeWithText("Exchange ActiveSync", substring = false).performClick()
         compose.onNodeWithText("Find server automatically").assertIsNotEnabled()
-        compose.onNodeWithText("Email address", substring = false).performTextInput("user@example.com")
-        compose.onNodeWithText("Username", substring = false).performTextInput("DOMAIN\\user")
-        compose.onNodeWithText("Password", substring = false).performTextInput("test-password")
+        compose.onNodeWithText("Email address", substring = false).performScrollTo().performTextInput("user@example.com")
+        compose.onNodeWithText("Username", substring = false).performScrollTo().performTextInput("DOMAIN\\user")
+        compose.onNodeWithText("Password", substring = false).performScrollTo().performTextInput("test-password")
         compose.onNodeWithText("Find server automatically").performScrollTo().performClick()
         compose.onNodeWithText("hosting.example.net", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
         compose.onNodeWithText("Continue", substring = false).performClick()
         compose.onNodeWithText("https://mail.example.com/eas").assertExists()
         compose.onNodeWithText("Connect", substring = false).assertIsEnabled()
+    }
+
+    @Test
+    fun addsAnAccountThroughFullScreensAndReturnsToTheMailbox() {
+        var attempts = 0
+        val base = MultipleAccountsProvider(kind = ProviderKind.Imap)
+        base.accounts = emptyList()
+        base.activeAccount = null
+        val provider = object : AccountMailProvider by base {
+            override suspend fun signIn(kind: ProviderKind, credentials: AccountCredentials?): String {
+                if (attempts++ == 0) throw MailProviderException(MailFailure.Authentication)
+                base.accounts = listOf(MailAccount("a", "a@example.com", kind))
+                base.activeAccount = base.accounts.single()
+                return "a@example.com"
+            }
+        }
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
+                Box(Modifier.requiredSize(400.dp, 800.dp)) { App(provider, mailboxCache(InstrumentationRegistry.getInstrumentation().targetContext, null), RenderingPreferences(RenderingOptions()) {}) }
+            }
+        }
+        compose.onNodeWithText("Get started").performScrollTo().performClick()
+        compose.onNodeWithText("IMAP / SMTP").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("IMAP / SMTP").performScrollTo().performClick()
+        for ((label, value) in listOf("Email address" to "a@example.com", "Username" to "a", "Password" to "test-password",
+            "IMAP server" to "imap.example.com", "SMTP server" to "smtp.example.com")) compose.onNodeWithText(label).performScrollTo().performTextInput(value)
+        // A failed sign-in keeps the form and stays in the flow while signed out.
+        compose.onNodeWithText("Connect").performClick()
+        compose.onNodeWithText("smtp.example.com").assertExists()
+        compose.onNodeWithText("Connect").assertIsEnabled().performClick()
+        compose.onNodeWithText("Message a").assertIsDisplayed()
+        compose.onNodeWithText("Connect").assertDoesNotExist()
     }
 
     @Test

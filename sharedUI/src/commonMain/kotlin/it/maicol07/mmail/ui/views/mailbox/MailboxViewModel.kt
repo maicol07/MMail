@@ -35,6 +35,8 @@ data class MailboxUiState(
     val draftId: String? = null,
     /** Set until the composer of that view is cleared, even by a screen recreated while the message was being sent. */
     val endedComposition: EndedComposition? = null,
+    /** Set when an account was connected until the add-account screens are closed, even by an activity recreated during the sign-in. */
+    val signedIn: Boolean = false,
     /** Keys of the selected list rows; kept here because a large selection does not fit the saved instance state. */
     val selection: Set<String> = emptySet(),
     /** Messages that the last bulk action did not change, until dismissed. */
@@ -278,8 +280,11 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
     suspend fun signIn(kind: ProviderKind, credentials: AccountCredentials?) {
         val managed = provider as? AccountMailProvider ?: throw MailProviderException(MailFailure.Authentication)
         activate(managed.signIn(kind, credentials), state.allAccounts)
+        update { copy(signedIn = true) }
         refresh()
     }
+
+    fun signInHandled() { update { copy(signedIn = false) } }
 
     /** Shows only account [id]. */
     suspend fun selectAccount(id: String) = selectAccount(id, all = false)

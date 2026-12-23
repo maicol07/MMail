@@ -4,15 +4,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.retain.retain
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
-import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.ShieldW500Rounded
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -34,7 +33,7 @@ class MailServerFormState(private val ports: Map<MailSecurity, Int>) {
     fun server() = MailServer(host.trim(), port.trim().toIntOrNull() ?: 0, security)
 }
 
-/** Hoisted so the connect action can live in a dialog button slot or in a wizard step. */
+/** Hoisted for the connect action outside the fields. Survives rotation but is never saved, because it holds the password. */
 class ImapFormState {
     var address by mutableStateOf("")
     var username by mutableStateOf("")
@@ -46,29 +45,22 @@ class ImapFormState {
 }
 
 @Composable
-fun rememberImapFormState(): ImapFormState = remember { ImapFormState() }
+fun rememberImapFormState(): ImapFormState = retain { ImapFormState() }
 
 @Composable
 fun ImapCredentialsFields(form: ImapFormState, enabled: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.ShieldW500Rounded, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                Text(
-                    stringResource(Res.string.imap_connection_notice), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        FormSection(Res.string.account_details) {
+            OutlinedTextField(form.address, { form.address = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.email_address)) },
+                singleLine = true, enabled = enabled, shape = MaterialTheme.shapes.large, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            OutlinedTextField(form.username, { form.username = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.eas_username)) },
+                singleLine = true, enabled = enabled, shape = MaterialTheme.shapes.large)
+            OutlinedTextField(form.password, { form.password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.account_password)) },
+                singleLine = true, enabled = enabled, shape = MaterialTheme.shapes.large, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         }
-        OutlinedTextField(form.address, { form.address = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.email_address)) },
-            singleLine = true, enabled = enabled, shape = MaterialTheme.shapes.large, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-        OutlinedTextField(form.username, { form.username = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.eas_username)) },
-            singleLine = true, enabled = enabled, shape = MaterialTheme.shapes.large)
-        OutlinedTextField(form.password, { form.password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.account_password)) },
-            singleLine = true, enabled = enabled, shape = MaterialTheme.shapes.large, visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        MailServerFields(form.imap, Res.string.imap_server, Res.string.imap_port, Res.string.imap_security, enabled)
-        MailServerFields(form.smtp, Res.string.smtp_server, Res.string.smtp_port, Res.string.smtp_security, enabled)
+        FormSection(Res.string.incoming_mail) { MailServerFields(form.imap, Res.string.imap_server, Res.string.imap_port, Res.string.imap_security, enabled) }
+        FormSection(Res.string.outgoing_mail) { MailServerFields(form.smtp, Res.string.smtp_server, Res.string.smtp_port, Res.string.smtp_security, enabled) }
     }
 }
 
@@ -87,4 +79,18 @@ private fun MailServerFields(form: MailServerFormState, host: StringResource, po
     }
     OutlinedTextField(form.port, { form.port = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(port)) },
         singleLine = true, enabled = enabled, shape = MaterialTheme.shapes.large, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+}
+
+/** A titled group of fields on its own container. */
+@Composable
+internal fun FormSection(title: StringResource, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { heading() }.padding(start = 8.dp),
+        )
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        }
+    }
 }

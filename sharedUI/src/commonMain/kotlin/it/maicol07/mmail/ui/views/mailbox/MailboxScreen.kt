@@ -73,8 +73,7 @@ private fun draftSaver(storage: ComposerStorage, accountId: () -> String) = list
 @Composable
 fun MailboxScreen(
     viewModel: MailboxViewModel, renderingPreferences: RenderingPreferences, composerStorage: ComposerStorage, onSettings: () -> Unit, onAddAccount: (() -> Unit)? = null,
-    /** Signs in through a chosen provider; null when no provider registry is available. */
-    registry: ProviderRegistry? = null, onSignIn: ((ProviderKind, AccountCredentials?) -> Unit)? = null,
+    registry: ProviderRegistry? = null,
     openRequest: MessageTarget? = null, onOpenRequestHandled: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -207,9 +206,9 @@ fun MailboxScreen(
         }
         if (account == null) {
             OnboardingScreen(
-                registry = registry, busy = busy, failure = failure, onDismissFailure = viewModel::dismissFailure,
+                busy = busy, failure = failure, onDismissFailure = viewModel::dismissFailure,
                 configured = registry?.providers?.any { it.configured } ?: viewModel.provider.configured,
-                onSignIn = onSignIn, onLegacySignIn = { viewModel.performExclusive { viewModel.signIn() } },
+                onAddAccount = onAddAccount, onLegacySignIn = { viewModel.performExclusive { viewModel.signIn() } },
             )
             return@run
         }

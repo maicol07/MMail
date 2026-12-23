@@ -189,7 +189,7 @@ fun SettingsScreen(
                     state.failure?.let { ErrorCard(stringResource(it.title), onDismissFailure) }
                 }
                 Destination.Signature -> state.accountId?.let { SignatureSettings(it, state.account.orEmpty(), composerStorage) }
-                Destination.Mailbox -> Unit
+                Destination.Mailbox, Destination.AddAccount, Destination.AddEasAccount, Destination.AddImapAccount -> Unit
             }
         }
     }

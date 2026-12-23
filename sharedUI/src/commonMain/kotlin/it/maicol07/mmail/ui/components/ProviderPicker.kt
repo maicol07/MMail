@@ -16,6 +16,7 @@ import it.maicol07.mmail.data.ProviderKind
 import it.maicol07.mmail.data.ProviderRegistry
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.layout.SegmentedListLayout
+import it.maicol07.mmail.ui.components.layout.expressiveSegmentedColors
 import it.maicol07.mmail.ui.components.layout.expressiveSegmentedShapes
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
@@ -29,7 +30,7 @@ val ProviderKind.label: StringResource
         ProviderKind.Imap -> Res.string.provider_imap
     }
 
-private val ProviderKind.description: StringResource
+val ProviderKind.description: StringResource
     get() = when (this) {
         ProviderKind.Outlook -> Res.string.provider_outlook_description
         ProviderKind.Google -> Res.string.provider_google_description
@@ -52,7 +53,7 @@ fun ProviderIcon(kind: ProviderKind, modifier: Modifier = Modifier) {
     }
 }
 
-/** Segmented provider list shared by onboarding and the add-account dialog. */
+/** Segmented provider list of the add-account flow. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProviderPicker(registry: ProviderRegistry, enabled: Boolean, modifier: Modifier = Modifier, onPick: (ProviderKind) -> Unit) {
@@ -67,7 +68,7 @@ fun ProviderPicker(registry: ProviderRegistry, enabled: Boolean, modifier: Modif
                 },
                 trailingContent = { Icon(Icons.ChevronRightW500Rounded, null) },
                 shapes = ListItemDefaults.expressiveSegmentedShapes(index, registry.providers.size),
-                colors = ListItemDefaults.segmentedColors(),
+                colors = ListItemDefaults.expressiveSegmentedColors(),
             ) { Text(stringResource(provider.kind.label)) }
         }
     }

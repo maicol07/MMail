@@ -12,11 +12,12 @@ import androidx.navigation3.ui.NavDisplay
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.di.appModule
 import it.maicol07.mmail.ui.components.*
+import it.maicol07.mmail.ui.navigation.AddAccountDestinations
 import it.maicol07.mmail.ui.navigation.Destination
 import it.maicol07.mmail.ui.theme.AppTheme
 import it.maicol07.mmail.ui.views.mailbox.*
+import it.maicol07.mmail.ui.views.onboarding.*
 import it.maicol07.mmail.ui.views.settings.SettingsScreen
-import it.maicol07.mmail.ui.views.settings.AddAccountDialog
 import org.koin.compose.KoinIsolatedContext
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -44,16 +45,25 @@ fun App(
     KoinIsolatedContext(container) {
         val viewModel = koinViewModel<MailboxViewModel>(key = "mailbox:${provider.hashCode()}")
         val registry = koinInject<ProviderRegistry>()
-        var addingAccount by remember { mutableStateOf(false) }
         val signIn: (ProviderKind, AccountCredentials?) -> Unit = { kind, credentials ->
-            viewModel.performExclusive {
-                viewModel.signIn(kind, credentials)
-                addingAccount = false
-            }
+            viewModel.performExclusive { viewModel.signIn(kind, credentials) }
         }
         val state by viewModel.uiState.collectAsState()
-        LaunchedEffect(state.accountId) { if (state.accountId != null) addingAccount = false }
         val backStack = rememberNavBackStack(Destination.Mailbox)
+        // The add-account screens share the failure with the screen below, where it would look like a mailbox problem.
+        val goBack: () -> Unit = {
+            if (backStack.lastOrNull() in AddAccountDestinations) viewModel.dismissFailure()
+            if (backStack.size > 1) backStack.removeLast()
+        }
+        val addAccount: () -> Unit = {
+            viewModel.dismissFailure()
+            if (backStack.lastOrNull() !in AddAccountDestinations) backStack.add(Destination.AddAccount)
+        }
+        LaunchedEffect(state.signedIn) {
+            if (!state.signedIn) return@LaunchedEffect
+            backStack.removeAll { it in AddAccountDestinations }
+            viewModel.signInHandled()
+        }
         val savedScreens = rememberSaveableStateHolder()
         val avatarLoader = rememberAvatarLoader(provider, state.accountId)
         val accountAvatarLoaders = if (!state.allAccounts) emptyMap() else state.accounts.associate { account ->
@@ -79,12 +89,10 @@ fun App(
         }
         LaunchedEffect(state.accountId, state.busy) {
             if (state.accountId == null && !state.busy) {
-                while (backStack.size > 1) backStack.removeLast()
+                backStack.removeAll { it != Destination.Mailbox && it !in AddAccountDestinations }
             }
         }
         AppTheme(isSystemInDarkTheme()) {
-            if (addingAccount) AddAccountDialog(registry, state, onDismiss = { addingAccount = false },
-                onDismissFailure = viewModel::dismissFailure, onSignIn = signIn)
             CompositionLocalProvider(
                 LocalAvatarLoader provides avatarLoader,
                 LocalAccountAvatarLoaders provides accountAvatarLoaders,
@@ -95,7 +103,7 @@ fun App(
                 val layoutDirection = LocalLayoutDirection.current
                 NavDisplay(
                     backStack = backStack,
-                    onBack = { if (backStack.size > 1) backStack.removeLast() },
+                    onBack = goBack,
                     transitionSpec = { expressiveSharedAxisX(motionScheme, layoutDirection, forward = true) },
                     popTransitionSpec = { expressiveSharedAxisX(motionScheme, layoutDirection, forward = false) },
                     predictivePopTransitionSpec = { edge -> expressivePredictivePop(motionScheme, edge) },
@@ -103,13 +111,32 @@ fun App(
                         entry(Destination.Mailbox) {
                             savedScreens.SaveableStateProvider(state.viewId ?: "signed-out") {
                                 MailboxScreen(viewModel, renderingPreferences, composerStorage, onSettings = { backStack.add(Destination.Settings) },
-                                    onAddAccount = if (registry.providers.isEmpty()) null else { { addingAccount = true } },
+                                    onAddAccount = if (registry.providers.isEmpty()) null else addAccount,
                                     registry = registry.takeIf { it.providers.isNotEmpty() },
-                                    onSignIn = if (registry.providers.isEmpty()) null else signIn,
                                     openRequest = openRequest?.takeIf { it.accountId in state.shownAccountIds }, onOpenRequestHandled = onOpenRequestHandled)
                             }
                         }
-                        for (destination in Destination.entries.filter { it != Destination.Mailbox }) {
+                        entry(Destination.AddAccount) {
+                            ChooseProviderScreen(registry, state, onBack = { if (backStack.lastOrNull() == Destination.AddAccount) goBack() }, viewModel::dismissFailure) { kind ->
+                                val details = when (kind) {
+                                    ProviderKind.ExchangeActiveSync -> Destination.AddEasAccount
+                                    ProviderKind.Imap -> Destination.AddImapAccount
+                                    ProviderKind.Outlook, ProviderKind.Google -> null
+                                }
+                                if (details == null) signIn(kind, null) else if (backStack.lastOrNull() == Destination.AddAccount) {
+                                    viewModel.dismissFailure()
+                                    backStack.add(details)
+                                }
+                            }
+                        }
+                        entry(Destination.AddEasAccount) {
+                            EasAccountScreen(registry.provider(ProviderKind.ExchangeActiveSync), state,
+                                onBack = { if (backStack.lastOrNull() == Destination.AddEasAccount) goBack() }, viewModel::dismissFailure) { signIn(ProviderKind.ExchangeActiveSync, it) }
+                        }
+                        entry(Destination.AddImapAccount) {
+                            ImapAccountScreen(state, onBack = { if (backStack.lastOrNull() == Destination.AddImapAccount) goBack() }, viewModel::dismissFailure) { signIn(ProviderKind.Imap, it) }
+                        }
+                        for (destination in Destination.entries.filter { it != Destination.Mailbox && it !in AddAccountDestinations }) {
                             entry(destination) {
                                 SettingsScreen(
                                     destination = destination,
@@ -122,7 +149,7 @@ fun App(
                                     onNavigate = { if (backStack.lastOrNull() == destination) backStack.add(it) },
                                     onBack = { if (backStack.lastOrNull() == destination && backStack.size > 1) backStack.removeLast() },
                                     onAccount = { id -> viewModel.perform { viewModel.manageAccount(id) } },
-                                    onAddAccount = { addingAccount = true },
+                                    onAddAccount = addAccount,
                                     onSignOut = {
                                         viewModel.performExclusive {
                                             val removed = viewModel.uiState.value.accountId

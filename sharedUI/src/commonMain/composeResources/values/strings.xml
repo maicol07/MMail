@@ -123,6 +123,10 @@
     <string name="send_notice">This message will be sent from the selected account.</string>
     <string name="cancel">Cancel</string>
     <string name="connect_account">Connect</string>
+    <string name="account_details">Account</string>
+    <string name="mail_server">Server</string>
+    <string name="incoming_mail">Incoming mail</string>
+    <string name="outgoing_mail">Outgoing mail</string>
     <string name="eas_server">Server URL (HTTPS)</string>
     <string name="email_address">Email address</string>
     <string name="eas_username">Username</string>

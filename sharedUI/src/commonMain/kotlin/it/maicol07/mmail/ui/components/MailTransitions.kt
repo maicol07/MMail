@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -20,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.roundToInt
 
@@ -89,15 +87,6 @@ fun expressiveFadeThrough(
     initialContentExit = fadeOut(motionScheme.fastEffectsSpec()),
     targetContentZIndex = targetContentZIndex,
 )
-
-/** Material 3 Expressive step transition for inline wizards and dialogs with spring size animation. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun AnimatedContentTransitionScope<*>.expressiveStepTransition(
-    motionScheme: MotionScheme,
-    layoutDirection: LayoutDirection,
-    forward: Boolean,
-): ContentTransform = expressiveSharedAxisX(motionScheme, layoutDirection, forward, slideFraction = 0.25f)
-    .using(SizeTransform(clip = false) { _, _ -> motionScheme.fastSpatialSpec<IntSize>() })
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

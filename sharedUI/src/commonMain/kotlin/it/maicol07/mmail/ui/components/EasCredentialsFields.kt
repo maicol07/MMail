@@ -1,21 +1,21 @@
 package it.maicol07.mmail.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.retain.retain
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
-import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.icons.ShieldW500Rounded
 import it.maicol07.mmail.data.*
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.views.mailbox.title
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** Hoisted so the connect action can live in a dialog button slot or in a wizard step. */
+/** Hoisted for the connect action outside the fields. Survives rotation but is never saved, because it holds the password. */
 class EasFormState {
     var server by mutableStateOf("")
     var address by mutableStateOf("")
@@ -49,7 +49,7 @@ class EasFormState {
 }
 
 @Composable
-fun rememberEasFormState(): EasFormState = remember { EasFormState() }
+fun rememberEasFormState(): EasFormState = retain { EasFormState() }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -66,29 +66,27 @@ fun EasCredentialsFields(form: EasFormState, provider: AccountMailProvider?, ena
         },
         dismissButton = { TextButton({ form.redirect = null }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.cancel)) } },
     )
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.ShieldW500Rounded, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                Text(
-                    stringResource(Res.string.eas_connection_notice), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        FormSection(Res.string.account_details) {
+            OutlinedTextField(form.address, { form.address = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.email_address)) },
+                singleLine = true, enabled = editable, shape = MaterialTheme.shapes.large, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            OutlinedTextField(form.username, { form.username = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.eas_username)) },
+                singleLine = true, enabled = editable, shape = MaterialTheme.shapes.large)
+            OutlinedTextField(form.password, { form.password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.account_password)) },
+                singleLine = true, enabled = editable, shape = MaterialTheme.shapes.large, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         }
-        OutlinedTextField(form.address, { form.address = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.email_address)) },
-            singleLine = true, enabled = editable, shape = MaterialTheme.shapes.large)
-        OutlinedTextField(form.username, { form.username = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.eas_username)) },
-            singleLine = true, enabled = editable, shape = MaterialTheme.shapes.large)
-        OutlinedTextField(form.password, { form.password = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.account_password)) },
-            singleLine = true, enabled = editable, shape = MaterialTheme.shapes.large, visualTransformation = PasswordVisualTransformation())
-        if (provider != null) FilledTonalButton(
-            onClick = { scope.launch { form.discover(provider, null) } },
-            enabled = editable && form.identified, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes(),
-        ) { Text(stringResource(Res.string.eas_discover)) }
-        if (form.discovering) LinearProgressIndicator(Modifier.fillMaxWidth())
-        form.failure?.let { ErrorCard(stringResource(it.title), { form.failure = null }) }
-        OutlinedTextField(form.server, { form.server = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.eas_server)) },
-            singleLine = true, enabled = editable, shape = MaterialTheme.shapes.large)
+        FormSection(Res.string.mail_server) {
+            if (provider != null) FilledTonalButton(
+                onClick = { scope.launch { form.discover(provider, null) } },
+                enabled = editable && form.identified, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shapes = ButtonDefaults.shapes(),
+            ) {
+                if (form.discovering) LoadingIndicator(Modifier.padding(end = 8.dp).size(24.dp))
+                Text(stringResource(Res.string.eas_discover))
+            }
+            form.failure?.let { ErrorCard(stringResource(it.title), { form.failure = null }) }
+            OutlinedTextField(form.server, { form.server = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.eas_server)) },
+                singleLine = true, enabled = editable, shape = MaterialTheme.shapes.large, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        }
     }
 }
