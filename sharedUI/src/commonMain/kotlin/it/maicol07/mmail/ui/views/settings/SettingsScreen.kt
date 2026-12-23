@@ -80,10 +80,13 @@ fun SettingsScreen(
                 Destination.Settings -> {
                     SettingsSectionHeader(Res.string.settings_app)
                     SegmentedListLayout {
-                        SettingsLink(Res.string.notifications, Res.string.notifications_description, Icons.NotificationsW500Rounded, 0, 4) { onNavigate(Destination.Notifications) }
-                        SettingsLink(Res.string.content_options, Res.string.content_options_description, Icons.SecurityW500Rounded, 1, 4) { onNavigate(Destination.Content) }
-                        SettingsLink(Res.string.swipe_actions, Res.string.swipe_actions_description, Icons.SwipeW500Rounded, 2, 4) { onNavigate(Destination.SwipeActions) }
-                        SettingsLink(Res.string.sender_pictures, Res.string.sender_pictures_description, Icons.ImageW500Rounded, 3, 4) { onNavigate(Destination.SenderPictures) }
+                        SettingsLink(Res.string.notifications, Res.string.notifications_description, Icons.NotificationsW500Rounded, 0, 5) { onNavigate(Destination.Notifications) }
+                        SettingsLink(Res.string.content_options, Res.string.content_options_description, Icons.SecurityW500Rounded, 1, 5) { onNavigate(Destination.Content) }
+                        SettingsLink(Res.string.swipe_actions, Res.string.swipe_actions_description, Icons.SwipeW500Rounded, 2, 5) { onNavigate(Destination.SwipeActions) }
+                        SettingsLink(Res.string.sender_pictures, Res.string.sender_pictures_description, Icons.ImageW500Rounded, 3, 5) { onNavigate(Destination.SenderPictures) }
+                        RenderingSwitch(Res.string.conversations, Res.string.conversations_description, preferences.options.conversations, 4, 5) {
+                            preferences.update(preferences.options.copy(conversations = it))
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     SettingsSectionHeader(Res.string.accounts)

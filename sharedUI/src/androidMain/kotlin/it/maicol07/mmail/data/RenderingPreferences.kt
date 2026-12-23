@@ -20,6 +20,7 @@ internal fun loadRenderingPreferences(context: Context): RenderingPreferences {
             swipeLeft = swipe("swipe_left", SwipeAction.Archive),
             swipeRight = swipe("swipe_right", SwipeAction.None),
             htmlComposer = storage.getBoolean("html_composer", true),
+            conversations = storage.getBoolean("conversations", true),
         ),
         save = { value ->
             storage.edit().putBoolean("images", value.images).putBoolean("javascript", value.javaScript)
@@ -27,7 +28,8 @@ internal fun loadRenderingPreferences(context: Context): RenderingPreferences {
                 .putBoolean("sender_pictures", value.senderPictures).putBoolean("directory_pictures", value.directoryPictures)
                 .putBoolean("gravatar", value.gravatar).putBoolean("favicons", value.favicons)
                 .putString("swipe_left", value.swipeLeft.name).putString("swipe_right", value.swipeRight.name)
-                .putBoolean("html_composer", value.htmlComposer).apply()
+                .putBoolean("html_composer", value.htmlComposer)
+                .putBoolean("conversations", value.conversations).apply()
         },
     )
 }

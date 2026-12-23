@@ -229,6 +229,8 @@
     <string name="realtime_service_channel">Realtime mail sync</string>
     <string name="realtime_service_title">MMail realtime push</string>
     <string name="realtime_service_text">Listening for new mail in the background</string>
+    <string name="conversations">Group by conversation</string>
+    <string name="conversations_description">Show one row per conversation, with its messages stacked in the reader</string>
     <string name="swipe_actions">Swipe actions</string>
     <string name="swipe_actions_description">What swiping a message left or right does</string>
     <string name="swipe_right">Swipe right</string>

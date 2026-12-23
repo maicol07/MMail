@@ -81,6 +81,8 @@ fun MailboxScreen(
             state.shownAccountIds.mapNotNull { id -> state.mailboxes[id]?.let { id to it } }.toMap(), if (allAccounts) state.stalled else emptySet(),
         )
     }
+    val currentMerged by rememberUpdatedState(merged)
+    val threaded = renderingPreferences.options.conversations
     val accountNames = if (allAccounts) state.accounts.associate { it.id to it.address } else emptyMap()
     val busy = state.busy
     val failure = state.failure
@@ -224,7 +226,7 @@ fun MailboxScreen(
                 })
             }
         }
-        val messages = remember(merged, folder, query, filter) { merged.messagesIn(folder, query, filter) }
+        val conversations = remember(merged, folder, query, filter, threaded) { merged.conversationsIn(folder, query, filter, threaded) }
         val selected = merged.find(selectedKey)
         // Message actions run on the account that owns the message, not on the selected one.
         val performOn: (AccountMail, suspend () -> Unit) -> Unit = { item, operation -> perform { viewModel.onAccount(item.accountId, operation) } }
@@ -246,37 +248,45 @@ fun MailboxScreen(
             accountSwitcherOpen = false
             perform { if (id == ALL_ACCOUNTS) viewModel.selectAllAccounts() else viewModel.selectAccount(id) }
         }
-        val moveMail: (AccountMail, Folder) -> Unit = { item, destination ->
-            val mail = item.mail
-            val previousFolder = mail.folder
+        val moveMail: (AccountMail, List<Mail>, Folder) -> Unit = { item, mails, destination ->
             performOn(item) {
-                viewModel.move(mail.id, destination)
-                if (selectedKey == item.key) selectedKey = null
-                scope.launch {
-                    val result = snackbar.showSnackbar(
-                        when (destination) {
-                            Folder.Archive -> archived
-                            Folder.Trash -> trashed
-                            else -> restored
-                        }, actionLabel = undo,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) performOn(item) {
-                        viewModel.move(mail.id, previousFolder)
+                val moved = mutableListOf<Mail>()
+                try {
+                    mails.movableTo(destination).forEach { viewModel.move(it.id, destination); moved += it }
+                } finally {
+                    // After a failure, the messages already moved can still be restored.
+                    if (moved.isNotEmpty()) {
+                        if (currentMerged.find(selectedKey)?.rowKey(threaded) == item.rowKey(threaded)) selectedKey = null
+                        scope.launch {
+                            val result = snackbar.showSnackbar(
+                                when (destination) {
+                                    Folder.Archive -> archived
+                                    Folder.Trash -> trashed
+                                    else -> restored
+                                }, actionLabel = undo,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) performOn(item) {
+                                moved.forEach { viewModel.move(it.id, it.folder) }
+                            }
+                        }
                     }
                 }
             }
         }
-        val swipeMail: (SwipeAction, AccountMail) -> Unit = { action, item ->
-            val mail = item.mail
+        val swipeMail: (SwipeAction, Conversation) -> Unit = { action, conversation ->
+            val item = conversation.shown
             when (action) {
                 SwipeAction.None -> Unit
-                SwipeAction.Archive -> moveMail(item, Folder.Archive)
-                SwipeAction.Delete -> moveMail(item, Folder.Trash)
+                SwipeAction.Archive -> moveMail(item, conversation.messages, Folder.Archive)
+                SwipeAction.Delete -> moveMail(item, conversation.messages, Folder.Trash)
                 SwipeAction.ToggleStar -> toggleStar(item)
                 SwipeAction.ToggleRead -> performOn(item) {
-                    viewModel.setRead(mail.id, mail.unread)
-                    // An open message is marked as read again, so marking it unread closes it.
-                    if (!mail.unread && selectedKey == item.key) selectedKey = null
+                    if (conversation.unread) conversation.messages.filter { it.unread && !it.readOnly }.forEach { viewModel.setRead(it.id, true) }
+                    else {
+                        // Only the newest message becomes unread. An open one is marked as read again, so this closes it.
+                        viewModel.setRead(item.mail.id, false)
+                        if (selectedKey == item.key) selectedKey = null
+                    }
                 }
             }
         }
@@ -478,7 +488,7 @@ fun MailboxScreen(
                                 }
                                 val listContent: @Composable (AnimatedVisibilityScope?, Modifier) -> Unit = { visibilityScope, modifier ->
                                     MessageList(
-                                        messages, folder, filter, query, if (twoPanes) selectedKey else null, accountNames,
+                                        conversations, folder, filter, query, if (twoPanes) selected?.rowKey(threaded) else null, accountNames,
                                         onOpen = { item ->
                                             val openingFolder = folder
                                             if (folder == Folder.Drafts && viewModel.providerOf(item.accountId).savesDrafts && !item.mail.readOnly) {
@@ -501,7 +511,7 @@ fun MailboxScreen(
                                         onAttachment = { item -> performOn(item) { viewModel.openAttachments(item.mail) } },
                                         onFilter = { filter = it; selectedKey = null },
                                         swipeLeft = renderingPreferences.options.swipeLeft, swipeRight = renderingPreferences.options.swipeRight,
-                                        canSwipe = { action, item -> merged.mailbox(item.accountId).canSwipe(action, item.mail) }, onSwipe = swipeMail,
+                                        canSwipe = { action, row -> merged.mailbox(row.shown.accountId).canSwipe(action, row.shown.mail) }, onSwipe = swipeMail,
                                         hasMore = merged.withMore(folder, query).isNotEmpty(), loading = busy, loadFailed = loadFailed,
                                         onRefresh = {
                                             viewModel.performOnEach(state.shownAccountIds) { id ->
@@ -521,7 +531,8 @@ fun MailboxScreen(
                                     if (twoPanes) listContent(null, Modifier.width(380.dp).fillMaxHeight())
                                     transition.AnimatedContent(
                                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                                        contentKey = { it },
+                                        // Another message of the same conversation opens in place.
+                                        contentKey = { key -> merged.find(key)?.rowKey(threaded) ?: key },
                                         transitionSpec = {
                                             (if (twoPanes) {
                                                 expressiveFadeThrough(motionScheme, targetContentZIndex = targetZIndex)
@@ -540,9 +551,17 @@ fun MailboxScreen(
                                         } else if (item != null) {
                                             val mail = item.mail
                                             val owner = merged.mailbox(item.accountId)
+                                            val movable = merged.conversationIn(folder, item, threaded)
                                             CompositionLocalProvider(LocalAccountFolders provides owner.folders) { WithAccountAvatars(item.accountId) {
                                                 MessageDetail(
-                                                    item, accountNames[item.accountId],
+                                                    item, merged.thread(item, threaded), movable, item.rowKey(threaded),
+                                                    onSelect = { other ->
+                                                        performOn(item) {
+                                                            viewModel.openMessage(other)
+                                                            if (selectedKey == item.key) selectedKey = messageKey(item.accountId, other.id)
+                                                        }
+                                                    },
+                                                    accountName = accountNames[item.accountId],
                                                     onAttachment = { performOn(item) { viewModel.openAttachments(mail) } },
                                                     visibilityScope = if (twoPanes) null else this,
                                                     busy = busy,
@@ -555,7 +574,7 @@ fun MailboxScreen(
                                                     unavailableFolders = owner.unavailableFolders,
                                                     contentOptionsOpen = contentOptionsOpen,
                                                     onContentOptionsOpenChange = { contentOptionsOpen = it },
-                                                    onMove = { destination -> moveMail(item, destination) },
+                                                    onMove = { destination -> moveMail(item, movable, destination) },
                                                     onReply = { reply(item) }, onReplyAll = { replyAll(item) }, onForward = { forward(item) },
                                                     toolbarAlignment = if (twoPanes) Alignment.BottomStart else Alignment.BottomCenter,
                                                     modifier = Modifier.fillMaxSize(),

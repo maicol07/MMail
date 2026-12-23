@@ -446,6 +446,28 @@ class MailboxUiTest(
     }
 
     @Test
+    fun conversationsStackInTheReaderAndMoveTogether() {
+        provider.addEarlierMessage()
+        showApp()
+        val italian = languageTag == "it"
+        compose.onNodeWithText("Earlier sender").assertDoesNotExist()
+        compose.onNodeWithText(provider.message.subject).performClick()
+        compose.onNodeWithText("Earlier sender").performScrollTo().performClick()
+        // The earlier message expands in place and the newest one collapses.
+        compose.onNodeWithText("earlier@example.com").assertExists()
+        compose.onNodeWithText(provider.message.address).assertDoesNotExist()
+        compose.onNodeWithText(provider.message.sender).assertExists()
+        compose.onNodeWithContentDescription(if (italian) "Archivia" else "Archive").performClick()
+        compose.onNodeWithText(if (italian) "Annulla" else "Undo").performClick()
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val ids = listOf(provider.message.id, "earlier")
+            assertEquals(ids.map { it to Folder.Archive } + ids.map { it to Folder.Inbox }, provider.moves)
+        }
+        compose.onNodeWithText(provider.message.subject).assertIsDisplayed()
+    }
+
+    @Test
     fun settingsDefaultsApplyWhenOpeningAnHtmlMessage() {
         provider.htmlBody = "<p>Formatted content</p>"
         val menu = if (languageTag == "it") "Apri cartelle" else "Open folders"
@@ -511,7 +533,14 @@ internal class TestMailProvider : MailProvider {
     }
     override suspend fun setRead(id: String, read: Boolean) { changes += "read=$read"; mailbox = mailbox.setRead(id, read) }
     override suspend fun setStarred(id: String, starred: Boolean) { changes += "starred=$starred"; mailbox = mailbox.toggleStar(id) }
-    override suspend fun move(id: String, destination: Folder) { mailbox = mailbox.move(id, destination) }
+    val moves = mutableListOf<Pair<String, Folder>>()
+    /** Turns [message] into the latest of a conversation. */
+    fun addEarlierMessage() {
+        val latest = message.copy(receivedAt = 2, conversationId = "conversation")
+        val earlier = latest.copy(id = "earlier", sender = "Earlier sender", address = "earlier@example.com", unread = false, hasAttachments = false, receivedAt = 1)
+        mailbox = mailbox.copy(messages = listOf(latest, earlier) + mailbox.messages.drop(1))
+    }
+    override suspend fun move(id: String, destination: Folder) { moves += id to destination; mailbox = mailbox.move(id, destination) }
     var sends = 0
     var sent: Draft? = null
     var sendGate: CompletableDeferred<Unit>? = null

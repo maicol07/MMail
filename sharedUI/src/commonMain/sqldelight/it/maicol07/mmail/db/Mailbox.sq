@@ -45,6 +45,7 @@ CREATE TABLE message (
     web_link TEXT NOT NULL,
     html_body TEXT,
     received_at INTEGER,
+    conversation_id TEXT,
     PRIMARY KEY (account_id, position)
 );
 

@@ -31,6 +31,7 @@ internal object EasWbxml {
         17 to mapOf(5 to "BodyPreference", 6 to "Type", 7 to "TruncationSize", 8 to "AllOrNone", 10 to "Body", 11 to "Data", 12 to "EstimatedDataSize", 13 to "Truncated", 14 to "Attachments", 15 to "Attachment", 16 to "DisplayName", 17 to "FileReference", 18 to "Method", 19 to "ContentId", 20 to "ContentLocation", 21 to "IsInline", 23 to "ContentType", 24 to "Preview"),
         20 to mapOf(5 to "ItemOperations", 6 to "Fetch", 7 to "Store", 8 to "Options", 11 to "Properties", 12 to "Data", 13 to "Status", 14 to "Response"),
         21 to mapOf(5 to "SendMail", 6 to "SmartForward", 7 to "SmartReply", 8 to "SaveInSentItems", 9 to "ReplaceMime", 11 to "Source", 12 to "FolderId", 13 to "ItemId", 15 to "Mime", 16 to "ClientId", 17 to "Status"),
+        22 to mapOf(9 to "ConversationId"),
     )
     private fun table(page: Int): Array<String> = Array(59) { index -> "$page:${tags[page]?.get(index + 5) ?: "Unknown${index + 5}"}" }
 
@@ -143,7 +144,7 @@ internal object EasWbxml {
                         XmlPullParser.TEXT -> text.append(parser.text)
                         WbxmlParser.WAP_EXTENSION -> {
                             val data = parser.wapExtensionData as ByteArray
-                            if (tag == "20:Data") { binary.write(data); hasBinary = true }
+                            if (tag == "20:Data" || tag == "22:ConversationId") { binary.write(data); hasBinary = true }
                             else text.append(data.toString(Charsets.UTF_8))
                         }
                         XmlPullParser.END_TAG -> return EasElement(tag, text.toString(), children, if (hasBinary) binary.toByteArray() else null)

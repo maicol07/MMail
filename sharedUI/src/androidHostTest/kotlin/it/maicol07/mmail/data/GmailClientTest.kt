@@ -252,6 +252,8 @@ class GmailClientTest {
             val detail = server.takeRequest().requestUrl!!
             assertEquals("/gmail/messages/Opaque%2FID=", detail.encodedPath)
             assertEquals("metadata", detail.queryParameter("format"))
+            assertTrue("threadId" in detail.queryParameter("fields")!!.split(","))
+            assertEquals("thread", state.messages.single().conversationId)
             assertTrue("Content-Type" in detail.queryParameterValues("metadataHeaders"))
             assertFalse(state.hasMore(Folder.Inbox))
             assertEquals(1, state.messages.size)

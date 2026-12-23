@@ -40,7 +40,7 @@ class MailboxCache(
                         folder = Folder(it.folder_id), unread = it.unread, starred = it.starred,
                         hasAttachments = it.has_attachments, recipient = it.recipient, webLink = it.web_link,
                         htmlBody = it.html_body, labels = labels[it.position].orEmpty().toSet(),
-                        attachments = attachments[it.position].orEmpty(), receivedAt = it.received_at,
+                        attachments = attachments[it.position].orEmpty(), receivedAt = it.received_at, conversationId = it.conversation_id,
                     )
                 },
                 nextPages = states.mapNotNull { state -> state.next_page?.let { Folder(state.folder_id) to it } }.toMap(),
@@ -70,7 +70,7 @@ class MailboxCache(
             mailbox.messages.filterNot { it.readOnly }.forEachIndexed { index, mail ->
                 val position = index.toLong()
                 queries.insertMessage(Message(accountId, position, mail.id, mail.sender, mail.address, mail.subject, mail.body,
-                    mail.folder.id, mail.unread, mail.starred, mail.hasAttachments, mail.recipient, mail.webLink, mail.htmlBody, mail.receivedAt))
+                    mail.folder.id, mail.unread, mail.starred, mail.hasAttachments, mail.recipient, mail.webLink, mail.htmlBody, mail.receivedAt, mail.conversationId))
                 mail.labels.forEach { queries.insertLabel(Message_label(accountId, position, it.id)) }
                 mail.attachments.forEachIndexed { attachmentIndex, file ->
                     queries.insertAttachment(Message_attachment(accountId, position, attachmentIndex.toLong(),

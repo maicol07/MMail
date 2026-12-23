@@ -192,6 +192,23 @@ class ImapClientTest {
         assertEquals(listOf(id to Folder.Inbox), client.sync(state.move(id, Folder.Inbox)).messages.map { it.id to it.folder })
     }
 
+    @Test fun repliesStayInTheConversationOfTheFirstMessage() = runBlocking {
+        deliver("First", id = "root")
+        deliver("Second", "References: <root@example.com>\r\n <middle@example.com>\r\nIn-Reply-To: <middle@example.com>\r\nContent-Type: text/plain\r\n\r\nHello")
+        deliver("Other")
+        val messages = client.loadMailbox().messages.associateBy { it.subject }
+        assertEquals("<root@example.com>", messages.getValue("First").conversationId)
+        assertEquals("<root@example.com>", messages.getValue("Second").conversationId)
+        assertEquals("<Other@example.com>", messages.getValue("Other").conversationId)
+        val reply = Draft("to@example.com", "Re: Second", "Answer", DraftSource(messages.getValue("Second").id, DraftKind.Reply))
+        // A draft reopened without its source keeps the thread too.
+        val draft = client.saveDraft(null, reply)
+        assertTrue(client.send(draft, reply.copy(source = null), staged()))
+        val sent = client.loadFolder(client.loadMailbox(), Folder.Sent).messages.single { it.folder == Folder.Sent }
+        assertEquals("<root@example.com>", sent.conversationId)
+        assertEquals("<Second@example.com>", server.receivedMessages.first { it.subject == "Re: Second" }.getHeader("In-Reply-To").single())
+    }
+
     @Test fun draftsAreReplacedAndSentOnceWithACopyInSent() = runBlocking {
         deliver("Question", id = "original")
         val source = client.loadMailbox().messages.single()

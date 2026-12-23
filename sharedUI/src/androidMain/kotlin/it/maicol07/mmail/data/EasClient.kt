@@ -157,7 +157,8 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         }
         return result
     }
-    suspend fun loadMessage(mail: Mail): Mail = decode(mail.id, mail.folder, messageProperties(mail)).copy(readOnly = mail.readOnly)
+    suspend fun loadMessage(mail: Mail): Mail = decode(mail.id, mail.folder, messageProperties(mail))
+        .let { it.copy(readOnly = mail.readOnly, conversationId = it.conversationId ?: mail.conversationId) }
 
     private suspend fun messageProperties(mail: Mail): EasElement {
         val longId = mail.id.takeIf { mail.readOnly }?.removePrefix(SEARCH_ID_PREFIX)
@@ -335,7 +336,8 @@ internal class EasClient(private val credentials: EasCredentials, private val de
         return Mail(id, sender, address, value.child("2:Subject")?.text.orEmpty(), html?.let { Jsoup.parse(it).wholeText() } ?: content,
             folder, value.value("2:Read") == "0", value.child("2:Flag")?.child("2:Status")?.text == "2",
             value.child("17:Attachments")?.children?.isNotEmpty() == true, value.child("2:To")?.text.orEmpty(), htmlBody = html,
-            receivedAt = received.toInstant().toEpochMilli(), cc = value.child("2:Cc")?.text.orEmpty())
+            receivedAt = received.toInstant().toEpochMilli(), cc = value.child("2:Cc")?.text.orEmpty(),
+            conversationId = value.child("22:ConversationId")?.opaque?.takeIf { it.isNotEmpty() }?.toHexString())
     }
 }
 

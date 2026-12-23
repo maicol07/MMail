@@ -229,6 +229,8 @@
     <string name="realtime_service_channel">Sincronizzazione email in tempo reale</string>
     <string name="realtime_service_title">MMail push in tempo reale</string>
     <string name="realtime_service_text">In ascolto per nuove email in background</string>
+    <string name="conversations">Raggruppa per conversazione</string>
+    <string name="conversations_description">Mostra una riga per conversazione, con i messaggi impilati nella lettura</string>
     <string name="swipe_actions">Azioni di scorrimento</string>
     <string name="swipe_actions_description">Cosa succede scorrendo un messaggio a sinistra o a destra</string>
     <string name="swipe_right">Scorri a destra</string>

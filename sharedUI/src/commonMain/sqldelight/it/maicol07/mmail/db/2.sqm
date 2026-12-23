@@ -1,0 +1,9 @@
+ALTER TABLE message ADD COLUMN conversation_id TEXT;
+
+-- Sync never fills in the conversation of messages already stored, so the offline copies are loaded again.
+DELETE FROM account_folder;
+DELETE FROM folder_state;
+DELETE FROM account_state;
+DELETE FROM message;
+DELETE FROM message_label;
+DELETE FROM message_attachment;

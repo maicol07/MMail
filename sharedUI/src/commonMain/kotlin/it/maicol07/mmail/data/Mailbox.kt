@@ -53,6 +53,8 @@ data class Mail(
     /** Known only after opening the message and never persisted; reload it before relying on the copies. */
     val cc: String = "",
     val bcc: String = "",
+    /** The server's thread ID, or the Message-ID that started the thread on IMAP; opaque and only unique within an account. */
+    val conversationId: String? = null,
 )
 
 /** Server-side search results merged into the mailbox for [folder] and the trimmed [query]; [next] continues paging. */
@@ -134,6 +136,11 @@ data class MailboxState(
     fun move(id: String, folder: Folder): MailboxState = copy(messages = messages.map {
         if (it.id == id) it.copy(folder = folder, labels = if (it.labels.isEmpty()) emptySet() else (it.labels - setOf(Folder.Inbox, Folder.Archive, Folder.Trash, Folder.Junk)) + folder) else it
     })
+}
+
+/** The messages that a conversation action moves to [destination]; restoring to Inbox leaves sent messages where they are. */
+fun List<Mail>.movableTo(destination: Folder): List<Mail> = filter {
+    !it.readOnly && it.folder != destination && (destination != Folder.Inbox || it.folder == Folder.Archive || it.folder == Folder.Trash)
 }
 
 fun Mail.replySubject(): String = if (subject.startsWith("Re:", ignoreCase = true)) subject else "Re: $subject"

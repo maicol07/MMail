@@ -129,6 +129,16 @@ class EasClientTest {
         }
     }
 
+    @Test fun keepsBinaryConversationIdsApart() {
+        val client = EasClient(credentials, "device")
+        // Neither is valid UTF-8, so decoding them as text would make them equal.
+        val ids = listOf(byteArrayOf(-1, 1), byteArrayOf(-2, 1)).map { bytes ->
+            val data = message().let { it.copy(children = it.children + EasElement("22:ConversationId", opaque = bytes)) }
+            client.decode("id", Folder.Inbox, EasWbxml.decode(EasWbxml.encode(data))).conversationId
+        }
+        assertEquals(listOf<String?>("ff01", "fe01"), ids)
+    }
+
     private val credentials = EasCredentials("https://exchange.example.com", "DOMAIN\\user", "test-password", "user@example.com")
     private fun response(root: EasElement): MockResponse = MockResponse().setBody(Buffer().write(EasWbxml.encode(root)))
     private fun folders() = eas("7:FolderSync", eas("7:Status", "1"), eas("7:SyncKey", "folders-key"), eas("7:Changes",

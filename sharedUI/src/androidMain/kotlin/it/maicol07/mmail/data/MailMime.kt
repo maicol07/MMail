@@ -47,11 +47,12 @@ internal fun draftMime(from: String, draft: Draft, replyMessageId: String?): Byt
     }
 }.toByteArray()
 
+/** [references] are the space-separated Message-IDs of the thread, ending with the one being answered. */
 private fun writeMime(
-    from: String, draft: Draft, replyMessageId: String?,
+    from: String, draft: Draft, references: String?,
     files: List<OutgoingFile>, output: OutputStream, recipients: MimeMessage.() -> Unit,
 ) {
-    if (listOf(from, draft.recipient, draft.cc, draft.bcc, draft.subject, replyMessageId.orEmpty()).any { '\r' in it || '\n' in it }) {
+    if (listOf(from, draft.recipient, draft.cc, draft.bcc, draft.subject, references.orEmpty()).any { '\r' in it || '\n' in it }) {
         throw MailProviderException(MailFailure.Rejected)
     }
     try {
@@ -73,7 +74,7 @@ private fun writeMime(
                 files.forEach { addBodyPart(attachmentPart(it)) }
             })
             sentDate = Date()
-            replyMessageId?.let { setHeader("In-Reply-To", it); setHeader("References", it) }
+            references?.let { setHeader("In-Reply-To", it.substringAfterLast(' ')); setHeader("References", MimeUtility.fold("References: ".length, it)) }
             saveChanges()
         }
         message.writeTo(output)

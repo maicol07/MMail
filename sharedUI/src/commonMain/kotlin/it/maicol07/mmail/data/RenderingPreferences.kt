@@ -17,6 +17,8 @@ data class RenderingOptions(
     val swipeRight: SwipeAction = SwipeAction.None,
     /** Format of new messages; existing drafts keep theirs. */
     val htmlComposer: Boolean = true,
+    /** Lists one row per conversation instead of one per message. */
+    val conversations: Boolean = true,
 )
 
 class RenderingPreferences(initial: RenderingOptions, private val save: (RenderingOptions) -> Unit) {

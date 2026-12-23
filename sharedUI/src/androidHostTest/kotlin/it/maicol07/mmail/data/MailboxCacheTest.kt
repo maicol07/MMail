@@ -15,7 +15,7 @@ class MailboxCacheTest {
         messages = listOf(
             Mail("ABC", "Sender", "s@example.com", "Subject", "Full body", Folder("Custom/ID"), unread = true, starred = true,
                 hasAttachments = true, recipient = "me@example.com", webLink = "https://example.com/m", htmlBody = "<p>Full body</p>",
-                labels = setOf(Folder.Inbox, Folder("Label_1")), receivedAt = 1_700_000_000_000,
+                labels = setOf(Folder.Inbox, Folder("Label_1")), receivedAt = 1_700_000_000_000, conversationId = "Conversation/ID",
                 attachments = listOf(MailAttachment("a1", "file.pdf", "application/pdf", size = 42), MailAttachment("a2", "link", "text/uri-list", downloadable = false))),
             Mail("abc", "Other", "o@example.com", "Preview", "Preview"),
         ),
@@ -43,7 +43,7 @@ class MailboxCacheTest {
         assertEquals(mailbox, cache.load("Google:B"))
     }
 
-    /** Opens the committed version 1 schema, migrates it to the current version and reads the old rows. */
+    /** Opens the committed version 1 schema and migrates it; copies without conversations are dropped, so the account loads again. */
     @Test fun migratesTheFirstSchemaToTheCurrentOne() = runTest {
         val file = File.createTempFile("mailbox-v1", ".db").apply { deleteOnExit() }
         File("src/commonMain/sqldelight/databases/1.db").copyTo(file, overwrite = true)
@@ -55,9 +55,10 @@ class MailboxCacheTest {
         """.trimIndent(), 0)
         driver.execute(null, "INSERT INTO folder_state (account_id, folder_id, next_page, loaded, unavailable) VALUES ('Outlook:A', 'inbox', 'next', 1, 0)", 0)
         MailDatabase.Schema.migrate(driver, 1, MailDatabase.Schema.version)
-        val restored = MailboxCache(MailDatabase(driver), Dispatchers.Unconfined).load("Outlook:A")
-        assertEquals(listOf(Mail("m1", "Sender", "s@example.com", "Subject", "Body", unread = true, receivedAt = 5)), restored?.messages)
-        assertEquals(mapOf(Folder.Inbox to "next"), restored?.nextPages)
+        val cache = MailboxCache(MailDatabase(driver), Dispatchers.Unconfined)
+        assertNull(cache.load("Outlook:A"))
+        cache.save("Outlook:A", mailbox)
+        assertEquals(mailbox, cache.load("Outlook:A"))
         driver.close()
     }
 }

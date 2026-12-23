@@ -28,7 +28,7 @@ import org.jsoup.nodes.TextNode
  */
 private val mailboxPermits = Semaphore(4)
 
-private val summaryFields = listOf("id", "from", "toRecipients", "subject", "bodyPreview", "receivedDateTime", "isRead", "flag", "hasAttachments", "webLink")
+private val summaryFields = listOf("id", "from", "toRecipients", "subject", "bodyPreview", "receivedDateTime", "isRead", "flag", "hasAttachments", "webLink", "conversationId")
 
 internal const val GRAPH_ATTACHMENT_LIMIT = 150L * 1024 * 1024
 /** Graph accepts smaller files in one request and requires an upload session from this size. */
@@ -527,6 +527,7 @@ internal fun decodeMail(value: JSONObject, folder: Folder, body: String): Mail {
             recipient = addresses(value.getJSONArray("toRecipients")),
             webLink = value.getString("webLink"),
             cc = addresses(value.optJSONArray("ccRecipients")), bcc = addresses(value.optJSONArray("bccRecipients")),
+            conversationId = value.optString("conversationId").takeUnless { it.isBlank() || value.isNull("conversationId") },
         )
     } catch (exception: JSONException) {
         throw MailProviderException(MailFailure.InvalidResponse, exception)

@@ -6,6 +6,14 @@ const val ALL_ACCOUNTS = "all"
 /** A message with its owner; message IDs are only unique within an account. */
 data class AccountMail(val accountId: String, val mail: Mail) {
     val key: String get() = messageKey(accountId, mail.id)
+
+    /** Identifies the list row of this message: its conversation when [threaded], otherwise the message itself. */
+    fun rowKey(threaded: Boolean): String = mail.conversationId?.takeIf { threaded }?.let { messageKey(accountId, "conversation:$it") } ?: key
+}
+
+/** A list row: the newest message matching the list, and every message of its conversation in the listed folder, newest first. */
+data class Conversation(val key: String, val shown: AccountMail, val messages: List<Mail>) {
+    val unread: Boolean get() = messages.any { it.unread }
 }
 
 fun messageKey(accountId: String, messageId: String): String = "$accountId\n$messageId"
@@ -52,6 +60,28 @@ class MergedMailbox(
             mailbox.messagesIn(folder, query, filter).filter { (it.receivedAt ?: Long.MIN_VALUE) >= limit }.map { AccountMail(id, it) }
         }.sortedByDescending { it.mail.receivedAt ?: Long.MIN_VALUE }
     }
+
+    /** Groups [messagesIn] by conversation when [threaded], otherwise returns one row per message. */
+    fun conversationsIn(folder: Folder, query: String, filter: MailFilter, threaded: Boolean): List<Conversation> {
+        val members = if (!threaded) emptyMap() else mailboxes.flatMap { (id, mailbox) ->
+            mailbox.messagesIn(folder, "", MailFilter.All).map { AccountMail(id, it) }
+        }.groupBy({ it.rowKey(true) }, { it.mail })
+        return messagesIn(folder, query, filter).distinctBy { it.rowKey(threaded) }.map { item ->
+            val key = item.rowKey(threaded)
+            Conversation(key, item, members[key] ?: listOf(item.mail))
+        }
+    }
+
+    /** The messages that actions on the open [item] affect: its conversation in [folder]. */
+    fun conversationIn(folder: Folder, item: AccountMail, threaded: Boolean): List<Mail> =
+        mailbox(item.accountId).messagesIn(folder, "", MailFilter.All)
+            .filter { AccountMail(item.accountId, it).rowKey(threaded) == item.rowKey(threaded) }.ifEmpty { listOf(item.mail) }
+
+    /** The loaded conversation of [item] across folders, newest first; trash and drafts appear only when opened from there. */
+    fun thread(item: AccountMail, threaded: Boolean): List<Mail> = mailbox(item.accountId).messages.filter {
+        it.id == item.mail.id || AccountMail(item.accountId, it).rowKey(threaded) == item.rowKey(threaded) &&
+            (it.folder == item.mail.folder || it.folder != Folder.Trash && it.folder != Folder.Drafts)
+    }.sortedByDescending { it.receivedAt ?: Long.MIN_VALUE }
 
     /** Unread totals and availability of the standard folders for the navigation; custom folders belong to one account. */
     fun folderSummary(): MailboxState = MailboxState(

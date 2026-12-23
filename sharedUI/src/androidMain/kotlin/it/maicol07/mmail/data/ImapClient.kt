@@ -323,6 +323,7 @@ internal class ImapClient(
         if (messages.isEmpty()) return emptyList()
         remote.fetch(messages.toTypedArray(), FetchProfile().apply {
             add(FetchProfile.Item.ENVELOPE); add(FetchProfile.Item.FLAGS); add(FetchProfile.Item.CONTENT_INFO); add(UIDFolder.FetchProfileItem.UID)
+            threadHeaders.forEach(::add)
         })
         return messages.filterNot { it.isSet(Flags.Flag.DELETED) }.map { summary(remote, folder, it) }
     }
@@ -343,8 +344,15 @@ internal class ImapClient(
             recipient = addresses(message.getRecipients(Message.RecipientType.TO)),
             receivedAt = (message.receivedDate ?: message.sentDate)?.time,
             cc = addresses(message.getRecipients(Message.RecipientType.CC)), bcc = addresses(message.getRecipients(Message.RecipientType.BCC)),
+            conversationId = threadHeaders.firstNotNullOfOrNull { messageIds(message, it).firstOrNull() },
         )
     }
+
+    /** In order of preference for finding the message that started the thread. */
+    private val threadHeaders = listOf("References", "In-Reply-To", "Message-ID")
+
+    private fun messageIds(message: Message, header: String): List<String> =
+        Regex("<[^<>\\s]+>").findAll(message.getHeader(header)?.joinToString(" ").orEmpty()).map { it.value }.toList()
 
     private fun addresses(values: Array<Address>?): String = values.orEmpty().joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() }
 
@@ -493,11 +501,12 @@ internal class ImapClient(
         }
     }
 
-    /** The Message-ID being answered, or the reference already in the stored draft [draftId]. */
+    /** The thread's Message-IDs up to the message being answered, or those already in the stored draft [draftId]. */
     private fun reference(store: IMAPStore, draftId: String?, draft: Draft): String? {
-        val (id, name) = draft.source?.let { it.id to "Message-ID" } ?: draftId?.let { it to "In-Reply-To" } ?: return null
-        return withMessage(store, id, ServerFolder.READ_ONLY) { _, message ->
-            message.getHeader(name)?.firstOrNull()?.let { MimeUtility.unfold(it).trim() }?.ifBlank { null }
+        val source = draft.source
+        return withMessage(store, source?.id ?: draftId ?: return null, ServerFolder.READ_ONLY) { _, message ->
+            val thread = messageIds(message, "References").ifEmpty { messageIds(message, "In-Reply-To") }
+            (if (source == null) thread else thread + messageIds(message, "Message-ID").take(1)).joinToString(" ").ifEmpty { null }
         }
     }
 

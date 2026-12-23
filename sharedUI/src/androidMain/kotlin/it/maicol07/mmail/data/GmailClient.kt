@@ -51,7 +51,7 @@ internal class GmailClient(
      * It has no MIME parts, so attachments are inferred from the content type until the message is opened.
      */
     private suspend fun summary(id: String): Mail {
-        val value = request("GET", listOf("messages", id), mapOf("format" to "metadata", "fields" to "id,internalDate,labelIds,snippet,payload/headers"),
+        val value = request("GET", listOf("messages", id), mapOf("format" to "metadata", "fields" to "id,threadId,internalDate,labelIds,snippet,payload/headers"),
             metadataHeaders = listOf("From", "To", "Cc", "Bcc", "Subject", "Content-Type"))
         if (value.getString("id") != id) throw MailProviderException(MailFailure.InvalidResponse)
         return decode(value).copy(hasAttachments = header(value.getJSONObject("payload"), "Content-Type").trim().startsWith("multipart/mixed", ignoreCase = true))
@@ -390,7 +390,8 @@ internal class GmailClient(
             "https://mail.google.com/mail/".toHttpUrl().newBuilder().addQueryParameter("authuser", address())
                 .fragment("all/${value.getString("id")}").build().toString(), html, memberships,
             receivedAt = value.getString("internalDate").toLong(),
-            cc = decodedHeader(header(payload, "Cc")), bcc = decodedHeader(header(payload, "Bcc")))
+            cc = decodedHeader(header(payload, "Cc")), bcc = decodedHeader(header(payload, "Bcc")),
+            conversationId = value.optString("threadId").ifBlank { null })
     }
     suspend fun watchInbox(topicName: String): GmailWatch = json {
         val response = request(

@@ -165,8 +165,13 @@ class GraphClientTest {
         "toRecipients":[{"emailAddress":{"address":"recipient@example.com"}}],
         "subject":"Subject","bodyPreview":"Preview","body":{"contentType":"text","content":"Full body"},
         "receivedDateTime":"2026-10-24T10:00:00Z","isRead":false,
-        "flag":{"flagStatus":"flagged"},"hasAttachments":true,"webLink":"https://outlook.office.com/mail/test"
+        "flag":{"flagStatus":"flagged"},"hasAttachments":true,"webLink":"https://outlook.office.com/mail/test","conversationId":"Conversation/ID="
     }""")
+
+    @Test fun readsTheConversation() {
+        assertEquals("Conversation/ID=", decodeMail(message(), Folder.Inbox, "").conversationId)
+        assertNull(decodeMail(message().put("conversationId", JSONObject.NULL), Folder.Inbox, "").conversationId)
+    }
 
     /** Standard folders load in parallel, so responses are routed by path instead of arrival order. */
     private fun MockWebServer.serveFolders(inbox: MockResponse, extra: Map<String, MockResponse> = emptyMap()) {

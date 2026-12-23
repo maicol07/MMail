@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import it.maicol07.mmail.data.InlineImage
 import it.maicol07.mmail.data.Mail
 import it.maicol07.mmail.data.MailAttachment
 import it.maicol07.mmail.data.RenderingOptions
+import it.maicol07.mmail.data.movableTo
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.SenderAvatar
@@ -39,6 +42,13 @@ import org.jetbrains.compose.resources.stringResource
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 fun SharedTransitionScope.MessageDetail(
     item: AccountMail,
+    /** The loaded conversation, newest first, including [item]; the others are collapsed. */
+    thread: List<Mail>,
+    /** The messages that archiving, deleting and restoring affect. */
+    movable: List<Mail>,
+    /** Matches the shared elements of the list row that contains [item]. */
+    transitionKey: String,
+    onSelect: (Mail) -> Unit,
     /** Shown while messages of several accounts are listed. */
     accountName: String?,
     onAttachment: () -> Unit,
@@ -68,10 +78,21 @@ fun SharedTransitionScope.MessageDetail(
     val options = RenderingOptions(images, javaScript, externalStyles)
     val horizontalPadding = Modifier.padding(horizontal = 24.dp)
     val html = mail.htmlBody
+    val position = thread.indexOfFirst { it.id == mail.id }
+    val scrollState = rememberScrollState()
+    var messageTop by remember { mutableIntStateOf(0) }
+    var scrolledTo by remember { mutableStateOf(item.key) }
+    LaunchedEffect(item.key) {
+        if (scrolledTo == item.key) return@LaunchedEffect
+        scrolledTo = item.key
+        // The previous message collapses first.
+        withFrameNanos {}
+        scrollState.animateScrollTo(messageTop)
+    }
     Box(modifier) {
         Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                Modifier.fillMaxSize().verticalScroll(scrollState)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
@@ -81,14 +102,15 @@ fun SharedTransitionScope.MessageDetail(
                 }
                 Text(
                     mail.subject, style = MaterialTheme.typography.headlineMediumEmphasized, fontWeight = FontWeight.Bold,
-                    modifier = horizontalPadding.then(mailSharedBounds(item.key to "subject", visibilityScope)),
+                    modifier = horizontalPadding.then(mailSharedBounds(transitionKey to "subject", visibilityScope)),
                 )
+                thread.take(position).forEach { key(it.id) { CollapsedMessage(it, busy, { onSelect(it) }, horizontalPadding) } }
                 Surface(
-                    modifier = horizontalPadding.fillMaxWidth(),
+                    modifier = horizontalPadding.fillMaxWidth().onPlaced { messageTop = it.positionInParent().y.toInt() },
                     shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SenderAvatar(mail.sender, mail.id.hashCode(), mailSharedBounds(item.key to "avatar", visibilityScope), address = mail.address)
+                        SenderAvatar(mail.sender, mail.id.hashCode(), mailSharedBounds(transitionKey to "avatar", visibilityScope), address = mail.address)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
@@ -128,28 +150,31 @@ fun SharedTransitionScope.MessageDetail(
                         }
                     }
                 }
-                MessageBody(
-                    mail.body, html, plainText, options, loadInlineImage,
-                    Modifier.fillMaxWidth().let { if (html == null || plainText) it.then(horizontalPadding) else it },
-                )
+                key(item.key) {
+                    MessageBody(
+                        mail.body, html, plainText, options, loadInlineImage,
+                        Modifier.fillMaxWidth().let { if (html == null || plainText) it.then(horizontalPadding) else it },
+                    )
+                }
                 if (mail.attachments.isNotEmpty()) {
                     Column(horizontalPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         mail.attachments.forEachIndexed { index, file ->
                             AttachmentFileChip(file, busy, downloadedBytes(file), { onOpenAttachment(file) }, { onSaveAttachment(file) }, { onShareAttachment(file) },
-                                if (index == 0) mailSharedBounds(item.key to "attachment", visibilityScope) else Modifier)
+                                if (index == 0) mailSharedBounds(transitionKey to "attachment", visibilityScope) else Modifier)
                         }
                     }
                 } else if (mail.hasAttachments) {
                     Box(horizontalPadding) {
-                        AttachmentChip(stringResource(Res.string.open_attachments), onAttachment, mailSharedBounds(item.key to "attachment", visibilityScope))
+                        AttachmentChip(stringResource(Res.string.open_attachments), onAttachment, mailSharedBounds(transitionKey to "attachment", visibilityScope))
                     }
                 }
+                thread.drop(position + 1).forEach { key(it.id) { CollapsedMessage(it, busy, { onSelect(it) }, horizontalPadding) } }
                 // Keeps the end of the message clear of the floating toolbar.
                 Spacer(Modifier.height(88.dp))
             }
         }
         if (!mail.readOnly) MessageActions(
-            mail, unavailableFolders, onMove, onReply, onReplyAll, onForward,
+            mail, movable, unavailableFolders, onMove, onReply, onReplyAll, onForward,
             Modifier.align(toolbarAlignment).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(16.dp),
         )
     }
@@ -189,6 +214,33 @@ private fun ContentOptionsSheet(
     }
 }
 
+/** Another message of the conversation; opening it collapses the current one. */
+@Composable
+private fun CollapsedMessage(mail: Mail, busy: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    Surface(onClick, modifier.fillMaxWidth(), enabled = !busy, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SenderAvatar(mail.sender, mail.id.hashCode(), address = mail.address)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        mail.sender, style = MaterialTheme.typography.titleSmall, fontWeight = if (mail.unread) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        receivedLabel(mail.receivedAt), style = MaterialTheme.typography.labelSmall,
+                        color = if (mail.unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // IMAP summaries have no preview.
+                Text(
+                    mail.body.replace("\n", " ").ifBlank { mail.subject }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun MessageLabel(text: String) {
     Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -199,17 +251,17 @@ private fun MessageLabel(text: String) {
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun MessageActions(
-    mail: Mail, unavailableFolders: Set<Folder>, onMove: (Folder) -> Unit,
+    mail: Mail, movable: List<Mail>, unavailableFolders: Set<Folder>, onMove: (Folder) -> Unit,
     onReply: () -> Unit, onReplyAll: () -> Unit, onForward: () -> Unit, modifier: Modifier,
 ) {
     val canReply = mail.folder != Folder.Sent && mail.folder != Folder.Trash
     val actions: @Composable RowScope.() -> Unit = {
-        if (mail.folder == Folder.Archive || mail.folder == Folder.Trash) {
+        if (movable.movableTo(Folder.Inbox).isNotEmpty()) {
             MailAction(Icons.InboxW500Rounded, stringResource(Res.string.restore), { onMove(Folder.Inbox) })
-        } else if (Folder.Archive !in unavailableFolders) {
+        } else if (Folder.Archive !in unavailableFolders && movable.movableTo(Folder.Archive).isNotEmpty()) {
             MailAction(Icons.ArchiveW500Rounded, stringResource(Res.string.archive_action), { onMove(Folder.Archive) })
         }
-        if (mail.folder != Folder.Trash && Folder.Trash !in unavailableFolders) {
+        if (movable.movableTo(Folder.Trash).isNotEmpty() && Folder.Trash !in unavailableFolders) {
             MailAction(Icons.DeleteW500Rounded, stringResource(Res.string.delete_action), { onMove(Folder.Trash) })
         }
         if (canReply) MailAction(Icons.ReplyAllW500Rounded, stringResource(Res.string.reply_all), onReplyAll)
