@@ -15,8 +15,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import java.time.Instant
@@ -164,6 +162,7 @@ val MailFilter.title: StringResource
     }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun FilterMenu(filter: MailFilter, onFilter: (MailFilter) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val title = stringResource(filter.title)
@@ -176,14 +175,21 @@ private fun FilterMenu(filter: MailFilter, onFilter: (MailFilter) -> Unit) {
             Text(title, maxLines = 1)
             Icon(Icons.ExpandMoreW500Rounded, null, Modifier.padding(start = 4.dp).size(18.dp))
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            MailFilter.entries.forEach { item ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(item.title)) },
-                    onClick = { expanded = false; onFilter(item) },
-                    trailingIcon = if (item == filter) ({ Icon(Icons.CheckW500Rounded, null) }) else null,
-                    modifier = Modifier.semantics { role = Role.RadioButton; selected = item == filter },
-                )
+        DropdownMenuPopup(expanded, onDismissRequest = { expanded = false }) {
+            val groups = MailFilter.entries.partition { it == MailFilter.All }.toList()
+            groups.forEachIndexed { groupIndex, items ->
+                if (groupIndex > 0) Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+                DropdownMenuGroup(shapes = MenuDefaults.groupShape(groupIndex, groups.size)) {
+                    items.forEachIndexed { index, item ->
+                        SelectableDropdownMenuItem(
+                            selected = item == filter,
+                            onClick = { expanded = false; onFilter(item) },
+                            text = { Text(stringResource(item.title)) },
+                            shapes = MenuDefaults.itemShape(index, items.size),
+                            selectedLeadingIcon = { Icon(Icons.CheckW500Rounded, null) },
+                        )
+                    }
+                }
             }
         }
     }
