@@ -42,8 +42,24 @@ internal class GmailClient(
         "id,threadId,internalDate,labelIds,snippet,payload($fields)"
     }
     private suspend fun metadata(id: String): JSONObject = request("GET", listOf("messages", id), mapOf("format" to "full", "fields" to metadataFields))
-    private suspend fun request(method: String, path: List<String>, query: Map<String, String> = emptyMap(), body: JSONObject? = null): JSONObject {
-        val url = baseUrl.newBuilder().apply { path.forEach { addPathSegment(it) }; query.forEach { (key, value) -> addQueryParameter(key, value) } }.build()
+
+    /**
+     * Fetches a list summary for a third of the quota of the full format, which would spend a whole minute's quota on one page.
+     * It has no MIME parts, so attachments are inferred from the content type until the message is opened.
+     */
+    private suspend fun summary(id: String): Mail {
+        val value = request("GET", listOf("messages", id), mapOf("format" to "metadata", "fields" to "id,internalDate,labelIds,snippet,payload/headers"),
+            metadataHeaders = listOf("From", "To", "Cc", "Bcc", "Subject", "Content-Type"))
+        if (value.getString("id") != id) throw MailProviderException(MailFailure.InvalidResponse)
+        return decode(value).copy(hasAttachments = header(value.getJSONObject("payload"), "Content-Type").trim().startsWith("multipart/mixed", ignoreCase = true))
+    }
+    private suspend fun request(method: String, path: List<String>, query: Map<String, String> = emptyMap(), body: JSONObject? = null,
+        metadataHeaders: List<String> = emptyList()): JSONObject {
+        val url = baseUrl.newBuilder().apply {
+            path.forEach { addPathSegment(it) }
+            query.forEach { (key, value) -> addQueryParameter(key, value) }
+            metadataHeaders.forEach { addQueryParameter("metadataHeaders", it) }
+        }.build()
         val bearer = token()
         val bytes = requests.withPermit {
             http.execute(Request.Builder().url(url).header("Authorization", "Bearer $bearer")
@@ -108,15 +124,17 @@ internal class GmailClient(
             if ((exception.cause as? MailHttpException)?.statusCode != 404) throw exception
             return@json loadMailbox()
         }
+        val known = state.messages.associateBy { it.id }
         val updates = coroutineScope {
             changed.map { id -> async {
-                try { metadata(id).also { if (it.getString("id") != id) throw MailProviderException(MailFailure.InvalidResponse) } }
+                // Gmail messages are immutable, so an attachment flag corrected by opening the message stays valid.
+                try { summary(id).let { mail -> known[id]?.let { mail.copy(hasAttachments = it.hasAttachments) } ?: mail } }
                 // Deleted after the change was recorded.
                 catch (exception: MailProviderException) { if ((exception.cause as? MailHttpException)?.statusCode == 404) null else throw exception }
             } }.awaitAll()
         }
         val gone = deleted + changed.filterIndexed { index, _ -> updates[index] == null }
-        state.withChanges(updates.filterNotNull().map(::decode)) { it.id in gone }.copy(mailboxSyncCursor = latest)
+        state.withChanges(updates.filterNotNull()) { it.id in gone }.copy(mailboxSyncCursor = latest)
     }
     suspend fun loadFolder(state: MailboxState, folder: Folder): MailboxState =
         if (folder == Folder.Starred || folder in state.loadedFolders) state else page(state, folder, null)
@@ -146,10 +164,7 @@ internal class GmailClient(
         val values = page.optJSONArray("messages") ?: JSONArray()
         val messages = coroutineScope {
             (0 until values.length()).map { i -> async {
-                val id = values.getJSONObject(i).getString("id")
-                val value = metadata(id)
-                if (value.getString("id") != id) throw MailProviderException(MailFailure.InvalidResponse)
-                decode(value)
+                summary(values.getJSONObject(i).getString("id"))
             } }.awaitAll()
         }
         val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
@@ -353,8 +368,8 @@ internal class GmailClient(
         fun body(part: JSONObject, depth: Int) {
             if (depth > 64) throw MailProviderException(MailFailure.InvalidResponse)
             if (part.optString("filename").isNotEmpty()) { attachment = true; return }
-            val type = part.getString("mimeType")
-            val data = part.getJSONObject("body").optString("data")
+            val type = part.optString("mimeType")
+            val data = part.optJSONObject("body")?.optString("data").orEmpty()
             if (data.isNotEmpty() && type in setOf("text/plain", "text/html")) {
                 val charsetName = Regex("charset=[\"']?([^;\"'\\s]+)", RegexOption.IGNORE_CASE).find(header(part, "Content-Type"))?.groupValues?.get(1) ?: "UTF-8"
                 val text = Base64.getUrlDecoder().decode(data).toString(charset(charsetName))
