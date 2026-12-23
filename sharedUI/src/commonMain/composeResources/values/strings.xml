@@ -124,6 +124,11 @@
     <string name="eas_username">Username</string>
     <string name="account_password">Password</string>
     <string name="eas_connection_notice">Connect to an on-premises server using HTTPS and Basic authentication. Device management policies are not supported.</string>
+    <string name="eas_discover">Find server automatically</string>
+    <string name="eas_redirect_title">Contact another server?</string>
+    <string name="eas_redirect_message">Your email domain refers to %1$s. If you continue, your username and password can be sent to that server.</string>
+    <string name="eas_redirect_confirm">Continue</string>
+    <string name="error_server_not_found">The server could not be found automatically. Check the email address and your connection, or enter the server URL.</string>
     <string name="error_device_policy">This server requires device management policies that MMail cannot apply.</string>
     <string name="error_google_configuration">Enable Gmail API in the Google Cloud project containing this app’s Android OAuth client, then try again.</string>
     <string name="settings">Settings</string>

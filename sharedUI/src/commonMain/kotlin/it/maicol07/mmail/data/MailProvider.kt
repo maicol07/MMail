@@ -102,6 +102,12 @@ data class MessageTarget(val accountId: String, val messageId: String)
 
 class EasCredentials(val server: String, val username: String, val password: String, val address: String)
 
+sealed interface EasDiscovery {
+    data class Found(val server: String) : EasDiscovery
+    /** Another [host] answers for the account; it must not receive the credentials until the user confirms. */
+    data class Redirect(val url: String, val host: String, val address: String) : EasDiscovery
+}
+
 /** Account discovery and authentication belong to the provider, never to the mailbox UI. */
 interface AccountMailProvider : MailProvider {
     val kind: ProviderKind
@@ -113,6 +119,9 @@ interface AccountMailProvider : MailProvider {
         if (kind != this.kind || credentials != null) throw MailProviderException(MailFailure.Authentication)
         return signIn()
     }
+    /** Looks up the server of [credentials], whose own server is ignored; [confirmed] continues from a redirect the user accepted. */
+    suspend fun discoverServer(credentials: EasCredentials, confirmed: EasDiscovery.Redirect?): EasDiscovery =
+        throw MailProviderException(MailFailure.ServerNotFound)
 }
 
 class ProviderRegistry(val providers: List<AccountMailProvider>) {
@@ -120,6 +129,6 @@ class ProviderRegistry(val providers: List<AccountMailProvider>) {
     fun provider(kind: ProviderKind): AccountMailProvider? = providers.find { it.kind == kind }
 }
 
-enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp, AttachmentTooLarge, AttachmentUnreadable }
+enum class MailFailure { Authentication, Network, Throttled, Rejected, InvalidResponse, SendUncertain, DevicePolicy, GoogleConfiguration, NoAttachmentApp, AttachmentTooLarge, AttachmentUnreadable, ServerNotFound }
 
 class MailProviderException(val failure: MailFailure, cause: Throwable? = null) : Exception(failure.name, cause)

@@ -85,7 +85,7 @@ fun OnboardingScreen(
                                 if (kind == ProviderKind.ExchangeActiveSync) step = OnboardingStep.Eas else onSignIn(kind, null)
                             }
                         }
-                        OnboardingStep.Eas -> EasCredentialsFields(form, enabled = !busy)
+                        OnboardingStep.Eas -> EasCredentialsFields(form, registry?.provider(ProviderKind.ExchangeActiveSync), enabled = !busy)
                     }
                 }
             }

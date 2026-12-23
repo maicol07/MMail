@@ -598,4 +598,5 @@ val MailFailure.title: org.jetbrains.compose.resources.StringResource
         MailFailure.NoAttachmentApp -> Res.string.error_attachment_app
         MailFailure.AttachmentTooLarge -> Res.string.error_attachment_too_large
         MailFailure.AttachmentUnreadable -> Res.string.error_attachment_unreadable
+        MailFailure.ServerNotFound -> Res.string.error_server_not_found
     }

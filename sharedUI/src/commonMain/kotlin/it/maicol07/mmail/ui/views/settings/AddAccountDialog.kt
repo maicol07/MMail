@@ -35,7 +35,7 @@ fun AddAccountDialog(registry: ProviderRegistry, state: MailboxUiState, onDismis
                     eas,
                     transitionSpec = { expressiveStepTransition(motionScheme, layoutDirection, forward = targetState) },
                 ) { showEas ->
-                    if (showEas) EasCredentialsFields(form, enabled = !state.busy)
+                    if (showEas) EasCredentialsFields(form, registry.provider(ProviderKind.ExchangeActiveSync), enabled = !state.busy)
                     else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(stringResource(Res.string.choose_provider_description), style = MaterialTheme.typography.bodyMedium)
                         ProviderPicker(registry, enabled = !state.busy) { kind ->

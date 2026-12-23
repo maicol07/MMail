@@ -124,6 +124,11 @@
     <string name="eas_username">Nome utente</string>
     <string name="account_password">Password</string>
     <string name="eas_connection_notice">Collegati a un server locale tramite HTTPS e autenticazione Basic. Le policy di gestione del dispositivo non sono supportate.</string>
+    <string name="eas_discover">Trova il server automaticamente</string>
+    <string name="eas_redirect_title">Contattare un altro server?</string>
+    <string name="eas_redirect_message">Il dominio della tua email rimanda a %1$s. Se continui, nome utente e password potranno essere inviati a quel server.</string>
+    <string name="eas_redirect_confirm">Continua</string>
+    <string name="error_server_not_found">Impossibile trovare automaticamente il server. Controlla l’indirizzo email e la connessione, oppure inserisci l’URL del server.</string>
     <string name="error_device_policy">Il server richiede policy di gestione del dispositivo che MMail non può applicare.</string>
     <string name="error_google_configuration">Abilita Gmail API nel progetto Google Cloud che contiene il client OAuth Android di questa app, poi riprova.</string>
     <string name="settings">Impostazioni</string>

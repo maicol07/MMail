@@ -92,7 +92,7 @@ The UI follows the device language, with English as the default and Italian tran
 
 **Sending.** Sending is never retried automatically. A successful response means the server [accepted the message](https://learn.microsoft.com/en-us/graph/api/user-sendmail), not that it was delivered. If sending cannot be confirmed, the draft remains available and an error asks you to check Sent mail before trying again.
 
-**EAS limits.** Archive and other actions appear only when the server's folders support them. Unread counts cover loaded messages only. Autodiscover and OAuth sign-in are not implemented.
+**EAS limits.** Archive and other actions appear only when the server's folders support them. Unread counts cover loaded messages only. Autodiscover does not use DNS SRV records, so the server URL can also be entered manually. OAuth sign-in is not implemented.
 
 Theme and motion reference: [Material 3 Expressive in Compose](https://android-developers.googleblog.com/2025/05/androidify-building-delightful-ui-with-compose.html).
 

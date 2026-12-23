@@ -44,6 +44,8 @@ class EasProvider(context: Context) : NativeAttachmentProvider(context) {
         selected = account.id
         return credentials.address
     }
+    override suspend fun discoverServer(credentials: EasCredentials, confirmed: EasDiscovery.Redirect?): EasDiscovery =
+        EasAutodiscover().discover(credentials, confirmed)
     override suspend fun selectAccount(id: String) {
         if (stored.none { it.id == id }) throw MailProviderException(MailFailure.Authentication)
         selected = id

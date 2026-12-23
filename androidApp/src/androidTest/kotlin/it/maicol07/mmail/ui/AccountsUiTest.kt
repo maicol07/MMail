@@ -61,6 +61,32 @@ class AccountsUiTest {
     }
 
     @Test
+    fun findsTheEasServerOnlyAfterConfirmingAnotherHost() {
+        val redirect = EasDiscovery.Redirect("https://hosting.example.net/autodiscover.xml", "hosting.example.net", "user@example.com")
+        val base = MultipleAccountsProvider(kind = ProviderKind.ExchangeActiveSync)
+        val provider = object : AccountMailProvider by base {
+            override suspend fun discoverServer(credentials: EasCredentials, confirmed: EasDiscovery.Redirect?): EasDiscovery =
+                if (confirmed == redirect) EasDiscovery.Found("https://mail.example.com/eas") else redirect
+        }
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en"))) {
+                AppTheme(false) { AddAccountDialog(ProviderRegistry(listOf(provider)), MailboxUiState(), {}, {}) { _, _ -> } }
+            }
+        }
+        compose.onNodeWithText("Exchange ActiveSync", substring = false).performClick()
+        compose.onNodeWithText("Find server automatically").assertIsNotEnabled()
+        compose.onNodeWithText("Email address", substring = false).performTextInput("user@example.com")
+        compose.onNodeWithText("Username", substring = false).performTextInput("DOMAIN\\user")
+        compose.onNodeWithText("Password", substring = false).performTextInput("test-password")
+        compose.onNodeWithText("Find server automatically").performScrollTo().performClick()
+        compose.onNodeWithText("hosting.example.net", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Connect", substring = false).assertIsNotEnabled()
+        compose.onNodeWithText("Continue", substring = false).performClick()
+        compose.onNodeWithText("https://mail.example.com/eas").assertExists()
+        compose.onNodeWithText("Connect", substring = false).assertIsEnabled()
+    }
+
+    @Test
     fun switchesMailboxesAndKeepsDraftsWithTheirAccount() {
         val provider = MultipleAccountsProvider()
         compose.setContent {
