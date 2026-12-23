@@ -82,7 +82,7 @@ internal object MailHttp {
                                 response.code == 403 && cause.reason in setOf("SERVICE_DISABLED", "accessNotConfigured") -> MailFailure.GoogleConfiguration
                                 response.code == 401 -> MailFailure.Authentication
                                 response.code == 413 -> MailFailure.AttachmentTooLarge
-                                response.code == 429 -> MailFailure.Throttled
+                                response.code == 429 || response.code == 403 && cause.reason in setOf("rateLimitExceeded", "userRateLimitExceeded") -> MailFailure.Throttled
                                 response.code == 449 -> MailFailure.DevicePolicy
                                 sending && (response.code >= 500 || response.code == 408) -> MailFailure.SendUncertain
                                 else -> MailFailure.Rejected

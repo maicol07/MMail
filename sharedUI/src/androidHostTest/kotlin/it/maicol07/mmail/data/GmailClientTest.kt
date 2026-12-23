@@ -309,7 +309,11 @@ class GmailClientTest {
             }
             server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":{"errors":[{"reason":"insufficientPermissions"}]}}"""))
             assertEquals("insufficientPermissions", (assertFailsWith<MailProviderException> { client.profile() }.cause as MailHttpException).reason)
-            assertEquals(6, server.requestCount)
+            for (reason in listOf("rateLimitExceeded", "userRateLimitExceeded")) {
+                server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":{"errors":[{"reason":"$reason"}]}}"""))
+                assertEquals(MailFailure.Throttled, assertFailsWith<MailProviderException> { client.profile() }.failure)
+            }
+            assertEquals(8, server.requestCount)
         }
     }
 
