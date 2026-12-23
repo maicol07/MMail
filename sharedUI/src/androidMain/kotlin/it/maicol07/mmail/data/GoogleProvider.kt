@@ -112,7 +112,8 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
                 if (pending === continuation && continuation.isActive) {
                     Log.w("MMail", "operation=googleAuthorization state=failed code=${(exception as? ApiException)?.statusCode} cause=${exception.javaClass.simpleName}")
                     pending = null
-                    continuation.resumeWithException(MailProviderException(MailFailure.Authentication, exception))
+                    val offline = (exception as? ApiException)?.statusCode == CommonStatusCodes.NETWORK_ERROR
+                    continuation.resumeWithException(MailProviderException(if (offline) MailFailure.Network else MailFailure.Authentication, exception))
                 }
             }
         }

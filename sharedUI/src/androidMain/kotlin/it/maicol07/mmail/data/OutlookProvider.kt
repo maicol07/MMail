@@ -14,6 +14,7 @@ import com.microsoft.identity.client.IMultipleAccountPublicClientApplication
 import com.microsoft.identity.client.Prompt
 import com.microsoft.identity.client.PublicClientApplication
 import com.microsoft.identity.client.SilentAuthenticationCallback
+import com.microsoft.identity.client.exception.MsalClientException
 import com.microsoft.identity.client.exception.MsalException
 import java.io.File
 import java.io.IOException
@@ -176,7 +177,9 @@ class OutlookProvider(
                 }
                 override fun onError(exception: MsalException) {
                     Log.w("MMail", "operation=accessToken error=${exception.errorCode}")
-                    if (continuation.isActive) continuation.resumeWithException(MailProviderException(MailFailure.Authentication, exception))
+                    // An expired token cannot be renewed offline, which does not mean that the account must sign in again.
+                    val offline = exception.errorCode == MsalClientException.DEVICE_NETWORK_NOT_AVAILABLE || exception.errorCode == MsalClientException.IO_ERROR
+                    if (continuation.isActive) continuation.resumeWithException(MailProviderException(if (offline) MailFailure.Network else MailFailure.Authentication, exception))
                 }
                 }).build()
             app.acquireTokenSilentAsync(parameters)
