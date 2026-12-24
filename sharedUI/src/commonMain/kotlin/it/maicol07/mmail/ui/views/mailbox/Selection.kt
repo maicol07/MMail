@@ -25,7 +25,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Replaces the list or message bar while [rows] are selected; null actions do not apply to them. */
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 internal fun SelectionBar(
     rows: List<Conversation>, onClear: () -> Unit, onSelectAll: () -> Unit,
     onArchive: (() -> Unit)?, onTrash: (() -> Unit)?, onMove: (() -> Unit)?,
@@ -46,14 +46,27 @@ internal fun SelectionBar(
             else MailAction(Icons.MarkEmailUnreadW500Rounded, stringResource(Res.string.mark_unread_action), { onRead(false) })
             Box {
                 MailAction(Icons.MoreVertW500Rounded, stringResource(Res.string.more_actions), { expanded = true })
-                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuPopup(expanded, onDismissRequest = { expanded = false }) {
                     val starred = rows.all { it.shown.mail.starred }
-                    DropdownMenuItem({ Text(stringResource(Res.string.select_all)) }, onClick = { expanded = false; onSelectAll() })
-                    if (onMove != null) DropdownMenuItem({ Text(stringResource(Res.string.move_action)) }, onClick = { expanded = false; onMove() })
-                    DropdownMenuItem(
-                        { Text(stringResource(if (starred) Res.string.remove_star else Res.string.add_star)) },
-                        onClick = { expanded = false; onStar(!starred) },
+                    val groups = listOf(
+                        listOf(Res.string.select_all to onSelectAll),
+                        listOfNotNull(
+                            onMove?.let { Res.string.move_action to it },
+                            (if (starred) Res.string.remove_star else Res.string.add_star) to { onStar(!starred) },
+                        ),
                     )
+                    groups.forEachIndexed { groupIndex, items ->
+                        if (groupIndex > 0) Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+                        DropdownMenuGroup(shapes = MenuDefaults.groupShape(groupIndex, groups.size)) {
+                            items.forEachIndexed { index, (label, action) ->
+                                DropdownMenuItem(
+                                    onClick = { expanded = false; action() },
+                                    text = { Text(stringResource(label)) },
+                                    shape = MenuDefaults.itemShape(index, items.size).shape,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },
