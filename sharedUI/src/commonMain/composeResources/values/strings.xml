@@ -216,7 +216,7 @@
     <string name="relay_section">Self-hosted push relay (Outlook &amp; Gmail)</string>
     <string name="relay_description">EAS and IMAP accounts connect directly to their server. Outlook and Gmail require your self-hosted relay server.</string>
     <string name="relay_url">Relay server URL (HTTPS)</string>
-    <string name="relay_token">Relay access token (optional)</string>
+    <string name="relay_token">Relay access token</string>
     <string name="gmail_pubsub_topic">Gmail Pub/Sub topic</string>
     <string name="relay_save">Save relay settings</string>
     <string name="notifications_accounts_section">Per-account notifications</string>

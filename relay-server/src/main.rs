@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tokio::{net::TcpListener, sync::mpsc};
 use tower_http::trace::TraceLayer;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 use tracing_subscriber::{EnvFilter, fmt};
 use uuid::Uuid;
 
@@ -33,7 +33,7 @@ const CLIENT_QUEUE_CAPACITY: usize = 64;
 
 #[derive(Clone)]
 struct AppState {
-    relay_token: Option<String>,
+    relay_token: String,
     gmail_webhook_token: Option<String>,
     clients: Arc<RwLock<HashMap<Uuid, ClientEntry>>>,
 }
@@ -130,8 +130,14 @@ async fn main() -> ExitCode {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
 
+    // Without a token anyone could register for the change alerts of other users.
+    let Some(relay_token) = non_empty_env("RELAY_TOKEN") else {
+        error!("RELAY_TOKEN is not set");
+        return ExitCode::FAILURE;
+    };
+
     let state = AppState {
-        relay_token: non_empty_env("RELAY_TOKEN"),
+        relay_token,
         gmail_webhook_token: non_empty_env("GMAIL_WEBHOOK_TOKEN"),
         clients: Arc::new(RwLock::new(HashMap::new())),
     };
@@ -181,16 +187,14 @@ async fn ws_handler(
     headers: HeaderMap,
     State(state): State<AppState>,
 ) -> Response {
-    if let Some(expected) = state.relay_token.as_deref() {
-        let provided = headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.strip_prefix("Bearer "))
-            .map(str::trim)
-            .unwrap_or("");
-        if !constant_time_eq(provided, expected) {
-            return StatusCode::UNAUTHORIZED.into_response();
-        }
+    let provided = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .map(str::trim)
+        .unwrap_or("");
+    if !constant_time_eq(provided, &state.relay_token) {
+        return StatusCode::UNAUTHORIZED.into_response();
     }
     ws.on_upgrade(move |socket| handle_socket(socket, state))
 }

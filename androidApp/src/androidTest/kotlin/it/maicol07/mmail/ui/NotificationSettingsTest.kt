@@ -82,7 +82,7 @@ class NotificationSettingsTest {
         val save = compose.onNodeWithText("Save relay settings")
         save.performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Relay server URL (HTTPS)").performScrollTo().performTextInput(" https://relay.example.com ")
-        compose.onNodeWithText("Relay access token (optional)").performScrollTo().performTextInput("test-token")
+        compose.onNodeWithText("Relay access token").performScrollTo().performTextInput("test-token")
         compose.onNodeWithText("Gmail Pub/Sub topic").performScrollTo().performTextInput("projects/demo/topics/mmail")
         compose.runOnIdle { assertEquals(0, changes) }
         save.performScrollTo().assertIsEnabled().performClick()

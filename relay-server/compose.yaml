@@ -16,7 +16,7 @@ services:
     environment:
       PORT: "8080"
       RUST_LOG: "${RUST_LOG:-info}"
-      RELAY_TOKEN: "${RELAY_TOKEN:-}"
+      RELAY_TOKEN: "${RELAY_TOKEN:?Set RELAY_TOKEN in .env}"
       GMAIL_WEBHOOK_TOKEN: "${GMAIL_WEBHOOK_TOKEN:-}"
     healthcheck:
       test: ["CMD", "/usr/local/bin/mmail-push-relay", "--healthcheck"]

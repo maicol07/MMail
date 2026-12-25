@@ -6,13 +6,13 @@ WORKDIR /app
 RUN apk add --no-cache musl-dev
 
 # Cache dependencies separately from application sources
-COPY Cargo.toml ./
+COPY Cargo.toml Cargo.lock ./
 RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
-    && cargo build --release \
+    && cargo build --release --locked \
     && rm -rf src
 
 COPY src ./src
-RUN touch src/main.rs && cargo build --release
+RUN touch src/main.rs && cargo build --release --locked
 
 FROM gcr.io/distroless/static-debian13:nonroot AS prod
 COPY --from=builder /app/target/release/mmail-push-relay /usr/local/bin/mmail-push-relay

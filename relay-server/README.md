@@ -13,13 +13,13 @@ A lightweight, stateless **Rust (Axum + Tokio)** WebSocket push relay that deliv
 ## Endpoints
 
 - `GET /health` — Health check (`{ "ok": true, "clients": N }`).
-- `GET /ws` — WebSocket endpoint for MMail clients (validates `Authorization: Bearer <RELAY_TOKEN>` when `RELAY_TOKEN` is set).
+- `GET /ws` — WebSocket endpoint for MMail clients (requires `Authorization: Bearer <RELAY_TOKEN>`).
 - `POST /webhooks/graph` — Microsoft Graph webhook target (supports `?validationToken=...` handshake and forwards `subscriptionId` alerts).
 - `POST /webhooks/gmail` — Google Cloud Pub/Sub HTTP push target (optionally guarded by `?token=<GMAIL_WEBHOOK_TOKEN>`).
 
 ## Quick Start (Docker Compose)
 
-1. Copy `.env.example` to `.env` and set strong random tokens:
+1. Copy `.env.example` to `.env` and set `RELAY_TOKEN` to a strong random value (`openssl rand -hex 32`); the relay does not start without it. Set `GMAIL_WEBHOOK_TOKEN` too if you use Gmail:
 
 ```bash
 cp .env.example .env
