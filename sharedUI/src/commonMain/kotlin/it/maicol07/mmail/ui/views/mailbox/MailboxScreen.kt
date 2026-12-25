@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.kingsword09.symbolcraft.symbols.icons.materialsymbols.Icons
@@ -30,7 +29,6 @@ import it.maicol07.mmail.PlatformBackHandler
 import it.maicol07.mmail.rememberAttachmentSavePicker
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.ErrorCard
-import it.maicol07.mmail.ui.components.MailAction
 import it.maicol07.mmail.ui.components.WithAccountAvatars
 import it.maicol07.mmail.ui.components.expressiveFadeThrough
 import it.maicol07.mmail.ui.components.expressiveSharedAxisX
@@ -363,13 +361,7 @@ fun MailboxScreen(
         }
         val forward: (AccountMail) -> Unit = { item ->
             composeFrom(item) { full ->
-                val quote = if (viewModel.providerOf(item.accountId).forwardedContent == ForwardedContent.ByServer) null else {
-                    val header = getString(
-                        Res.string.forwarded_message, "${full.sender} <${full.address}>", receivedLabel(full.receivedAt), full.subject, full.recipient,
-                    ) + "\n\n"
-                    val html = withContext(Dispatchers.Default) { full.htmlBody?.let(::quotableHtml) ?: textToHtml(full.body) }
-                    Quote(header + full.body, textToHtml(header) + html)
-                }
+                val quote = if (viewModel.providerOf(item.accountId).forwardedContent == ForwardedContent.ByServer) null else forwardQuote(full)
                 Draft(subject = full.forwardSubject(), source = DraftSource(full.id, DraftKind.Forward)).withContent(item.accountId, quote)
             }
         }
@@ -459,87 +451,27 @@ fun MailboxScreen(
                                 onContentOptions = { contentOptionsOpen = true }.takeIf { selected.mail.htmlBody != null },
                             )
                         } else {
-                            // AppBarWithSearch disables the soft keyboard unless paired with an expanded search view;
-                            // TopAppBar keeps enterAlways scroll behavior while letting the in-place field open the keyboard.
-                            TopAppBar(
-                                expandedHeight = 72.dp,
+                            MailboxTopBar(
+                                folder = folder,
+                                query = query, onQueryChange = { query = it },
+                                onSearch = {
+                                    val accounts = state.shownAccountIds.filter { id -> !allAccounts || folder !in merged.mailbox(id).unavailableFolders }
+                                    viewModel.performOnEach(accounts) { _ -> viewModel.search(folder, it) }
+                                },
+                                onMenu = if (twoPanes) null else ({ scope.launch { railState.expand() } }),
+                                account = if (allAccounts) stringResource(Res.string.all_accounts) else account,
+                                accounts = state.accounts,
+                                viewId = state.viewId,
+                                shownViews = shownViews,
+                                busy = busy,
+                                onAccounts = { accountSwitcherOpen = true },
+                                onQuickSwitch = selectAccount,
                                 scrollBehavior = searchBarScrollBehavior,
-                                windowInsets = WindowInsets(0),
-                                navigationIcon = {
-                                    if (!twoPanes) {
-                                        MailAction(Icons.MenuW500Rounded, stringResource(Res.string.menu), {
-                                            focusManager.clearFocus()
-                                            keyboardController?.hide()
-                                            scope.launch { railState.expand() }
-                                        })
-                                    }
-                                },
-                                title = {
-                                    ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
-                                        Surface(
-                                            shape = SearchBarDefaults.inputFieldShape,
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
-                                        ) {
-                                            SearchBarDefaults.InputField(
-                                                query = query, onQueryChange = { query = it },
-                                                onSearch = {
-                                                    focusManager.clearFocus()
-                                                    keyboardController?.hide()
-                                                    val accounts = state.shownAccountIds.filter { id -> !allAccounts || folder !in merged.mailbox(id).unavailableFolders }
-                                                    viewModel.performOnEach(accounts) { _ -> viewModel.search(folder, it) }
-                                                },
-                                                // The list filters in place, so the field never expands into a search view.
-                                                expanded = false, onExpandedChange = {},
-                                                placeholder = {
-                                                    Text(
-                                                        stringResource(Res.string.search_in_folder, folderTitle(folder)),
-                                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                },
-                                                leadingIcon = { Icon(Icons.SearchW500Rounded, null) },
-                                                trailingIcon = if (query.isNotEmpty()) ({
-                                                    MailAction(Icons.CloseW500Rounded, stringResource(Res.string.clear_search), { query = "" })
-                                                }) else null,
-                                            )
-                                        }
-                                    }
-                                },
-                                actions = {
-                                    AccountSwitcherButton(
-                                        account = if (allAccounts) stringResource(Res.string.all_accounts) else account,
-                                        accounts = state.accounts,
-                                        viewId = state.viewId,
-                                        shownViews = shownViews,
-                                        busy = busy,
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            keyboardController?.hide()
-                                            accountSwitcherOpen = true
-                                        },
-                                        onQuickSwitch = selectAccount,
-                                        modifier = Modifier.padding(end = 4.dp),
-                                    )
-                                },
                             )
                         }
-                            val errorCard: @Composable (String?, MailFailure, () -> Unit) -> Unit = { address, error, onDismiss ->
-                                ErrorCard(
-                                    listOfNotNull(address, stringResource(error.title)).joinToString(": "), onDismiss, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    action = if (error == MailFailure.Authentication) {
-                                        {
-                                            TextButton(onClick = {
-                                                if (onAddAccount != null) onAddAccount() else viewModel.performExclusive { viewModel.signIn() }
-                                            }, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
-                                                Text(stringResource(Res.string.connect_account))
-                                            }
-                                        }
-                                    } else null,
-                                )
-                            }
-                            failure?.let { errorCard(null, it, viewModel::dismissFailure) }
+                            failure?.let { MailFailureCard(null, it, addAccount, viewModel::dismissFailure) }
                             if (allAccounts) state.accountFailures.forEach { (id, error) ->
-                                errorCard(accountNames[id], error) { viewModel.dismissAccountFailure(id) }
+                                MailFailureCard(accountNames[id], error, addAccount) { viewModel.dismissAccountFailure(id) }
                             }
                             // Read after the compose button and the snackbar, which the paged list would otherwise put out of reach.
                             Box(Modifier.weight(1f).fillMaxWidth().semantics { isTraversalGroup = true; traversalIndex = 1f }.graphicsLayer {
@@ -749,6 +681,30 @@ fun MailboxScreen(
             onSend = { viewModel.performExclusive { viewModel.onAccount(fromId) { viewModel.send(draft, attachments) } } },
         ) }
     }
+}
+
+private suspend fun forwardQuote(mail: Mail): Quote {
+    val header = getString(
+        Res.string.forwarded_message, "${mail.sender} <${mail.address}>", receivedLabel(mail.receivedAt), mail.subject, mail.recipient,
+    ) + "\n\n"
+    val html = withContext(Dispatchers.Default) { mail.htmlBody?.let(::quotableHtml) ?: textToHtml(mail.body) }
+    return Quote(header + mail.body, textToHtml(header) + html)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MailFailureCard(address: String?, failure: MailFailure, onConnect: () -> Unit, onDismiss: () -> Unit) {
+    ErrorCard(
+        listOfNotNull(address, stringResource(failure.title)).joinToString(": "), onDismiss, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        action = if (failure == MailFailure.Authentication) {
+            {
+                TextButton(
+                    onClick = onConnect, shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+                ) { Text(stringResource(Res.string.connect_account)) }
+            }
+        } else null,
+    )
 }
 
 val MailFailure.title: org.jetbrains.compose.resources.StringResource
