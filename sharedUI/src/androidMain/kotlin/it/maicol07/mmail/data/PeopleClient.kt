@@ -31,12 +31,11 @@ internal class PeopleClient(
         try {
             val response = JSONObject(bytes.toString(Charsets.UTF_8))
             val results = response.optJSONArray("results") ?: response.optJSONArray("people") ?: return emptyList()
-            return (0 until results.length()).flatMap { index ->
-                val person = results.getJSONObject(index).let { if (response.has("results")) it.getJSONObject("person") else it }
+            return results.objects().flatMap { result ->
+                val person = if (response.has("results")) result.getJSONObject("person") else result
                 val name = person.optJSONArray("names")?.optJSONObject(0)?.optString("displayName").orEmpty()
-                val addresses = person.optJSONArray("emailAddresses")
-                (0 until (addresses?.length() ?: 0)).map { Contact(name, addresses!!.getJSONObject(it).optString("value").trim()) }
-            }.filter { isValidRecipient(it.address) }
+                person.optJSONArray("emailAddresses")?.objects().orEmpty().map { Contact(name, it.optString("value").trim()) }
+            }.filter { isValidRecipient(it.address) }.toList()
         } catch (exception: JSONException) {
             throw MailProviderException(MailFailure.InvalidResponse, exception)
         }

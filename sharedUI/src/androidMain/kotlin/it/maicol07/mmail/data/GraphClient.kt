@@ -2,6 +2,7 @@ package it.maicol07.mmail.data
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.util.Base64
@@ -35,6 +36,7 @@ internal const val GRAPH_ATTACHMENT_LIMIT = 150L * 1024 * 1024
 private const val UPLOAD_SESSION_MINIMUM = 3L * 1024 * 1024
 /** Each uploaded range must stay below 4 MB. */
 private const val UPLOAD_CHUNK = 3L * 1024 * 1024
+private const val SUBSCRIPTION_SECONDS = 4200 * 60L
 
 internal class GraphClient(
     private val token: suspend () -> String,
@@ -70,7 +72,7 @@ internal class GraphClient(
         // ponytail: the delta covers messages received since the oldest one loaded at its start; later "load more" pages are not tracked until a resync.
         val since = mailbox.messages.filter { it.folder == folder }.mapNotNull { it.receivedAt }.minOrNull()
         val start = messages(folder, "messages/delta").apply {
-            since?.let { addQueryParameter("\$filter", "receivedDateTime ge ${java.time.Instant.ofEpochMilli(it)}") }
+            since?.let { addQueryParameter("\$filter", "receivedDateTime ge ${Instant.ofEpochMilli(it)}") }
         }.build()
         val upserts = mutableListOf<Mail>()
         val removed = mutableSetOf<String>()
@@ -80,9 +82,7 @@ internal class GraphClient(
             while (true) {
                 if (!visited.add(url.toString())) throw MailProviderException(MailFailure.InvalidResponse)
                 val page = request("GET", url)
-                val values = page.getJSONArray("value")
-                for (index in 0 until values.length()) {
-                    val value = values.getJSONObject(index)
+                for (value in page.getJSONArray("value").objects()) {
                     val id = value.getString("id")
                     when {
                         value.has("@removed") -> removed.add(id)
@@ -107,7 +107,7 @@ internal class GraphClient(
         } catch (exception: JSONException) {
             throw MailProviderException(MailFailure.InvalidResponse, exception)
         } catch (exception: MailProviderException) {
-            if ((exception.cause as? MailHttpException)?.statusCode != 410) throw exception
+            if (exception.httpStatus != 410) throw exception
             // An expired delta token resynchronizes this folder from its first page.
             val (page, next) = fetchPage(folder, messagePage(folder))
             return { state ->
@@ -129,7 +129,7 @@ internal class GraphClient(
         val value = request("GET", messageUrl(id).newBuilder().addQueryParameter("\$select", summaryFields.joinToString(",")).build())
         decodeMail(value, folder, value.getString("bodyPreview"))
     } catch (exception: MailProviderException) {
-        if ((exception.cause as? MailHttpException)?.statusCode == 404) null else throw exception
+        if (exception.httpStatus == 404) null else throw exception
     }
 
     private fun messagePage(folder: Folder): HttpUrl = messages(folder)
@@ -167,9 +167,7 @@ internal class GraphClient(
                 val (url, parent) = pending.removeFirst()
                 if (!pages.add(url.toString())) throw MailProviderException(MailFailure.InvalidResponse)
                 val page = request("GET", url)
-                val values = page.getJSONArray("value")
-                for (index in 0 until values.length()) {
-                    val value = values.getJSONObject(index)
+                for (value in page.getJSONArray("value").objects()) {
                     val id = value.getString("id")
                     if (id.isBlank() || !visited.add(id)) throw MailProviderException(MailFailure.InvalidResponse)
                     val folder = aliases[id] ?: Folder(id)
@@ -201,7 +199,7 @@ internal class GraphClient(
             }
         } catch (exception: MailProviderException) {
             // Missing photos and directory permissions are expected; initials remain visible.
-            if ((exception.cause as? MailHttpException)?.statusCode in setOf(403, 404)) null else throw exception
+            if (exception.httpStatus in setOf(403, 404)) null else throw exception
         }
     }
 
@@ -224,11 +222,7 @@ internal class GraphClient(
     private suspend fun fetchPage(folder: Folder, url: HttpUrl): Pair<List<Mail>, String?> {
         val page = request("GET", url)
         try {
-            val values = page.getJSONArray("value")
-            val messages = (0 until values.length()).map { index ->
-                val value = values.getJSONObject(index)
-                decodeMail(value, folder, value.getString("bodyPreview"))
-            }
+            val messages = page.getJSONArray("value").objects().map { decodeMail(it, folder, it.getString("bodyPreview")) }.toList()
             val next = if (page.isNull("@odata.nextLink")) null else page.getString("@odata.nextLink")
             if (next == url.toString()) throw MailProviderException(MailFailure.InvalidResponse)
             return messages to next
@@ -351,12 +345,10 @@ internal class GraphClient(
             .addQueryParameter("\$select", "displayName,scoredEmailAddresses").addQueryParameter("\$top", "10").build()
         val page = request("GET", url)
         try {
-            val people = page.getJSONArray("value")
-            return (0 until people.length()).map(people::getJSONObject).flatMap { person ->
+            return page.getJSONArray("value").objects().flatMap { person ->
                 val name = if (person.isNull("displayName")) "" else person.getString("displayName")
-                val addresses = person.optJSONArray("scoredEmailAddresses")
-                (0 until (addresses?.length() ?: 0)).map { Contact(name, addresses!!.getJSONObject(it).optString("address").trim()) }
-            }.filter { isValidRecipient(it.address) }
+                person.optJSONArray("scoredEmailAddresses")?.objects().orEmpty().map { Contact(name, it.optString("address").trim()) }
+            }.filter { isValidRecipient(it.address) }.toList()
         } catch (exception: JSONException) {
             throw MailProviderException(MailFailure.InvalidResponse, exception)
         }
@@ -390,9 +382,7 @@ internal class GraphClient(
             while (url != null) {
                 if (!visited.add(url.toString())) throw MailProviderException(MailFailure.InvalidResponse)
                 val page = request("GET", url)
-                val values = page.getJSONArray("value")
-                for (i in 0 until values.length()) {
-                    val value = values.getJSONObject(i)
+                for (value in page.getJSONArray("value").objects()) {
                     val type = value.getString("@odata.type")
                     val id = value.getString("id")
                     if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
@@ -431,26 +421,20 @@ internal class GraphClient(
         }
     }
 
-    suspend fun createInboxSubscription(
-        notificationUrl: String,
-        clientState: String,
-        expirationMinutes: Int = 4200,
-    ): GraphSubscription {
-        val expiration = java.time.Instant.now().plusSeconds(expirationMinutes.coerceIn(60, 4230) * 60L).toString()
+    suspend fun createInboxSubscription(notificationUrl: String, clientState: String): GraphSubscription {
         val body = JSONObject()
             .put("changeType", "created,updated")
             .put("notificationUrl", notificationUrl)
             .put("resource", "me/mailFolders('Inbox')/messages")
-            .put("expirationDateTime", expiration)
+            .put("expirationDateTime", subscriptionExpiration())
             .put("clientState", clientState)
         val response = request("POST", baseUrl.newBuilder().addPathSegment("subscriptions").build(), body)
         return decodeSubscription(response)
     }
 
-    suspend fun renewSubscription(subscriptionId: String, expirationMinutes: Int = 4200): GraphSubscription {
-        val expiration = java.time.Instant.now().plusSeconds(expirationMinutes.coerceIn(60, 4230) * 60L).toString()
+    suspend fun renewSubscription(subscriptionId: String): GraphSubscription {
         val url = baseUrl.newBuilder().addPathSegment("subscriptions").addPathSegment(subscriptionId).build()
-        val response = request("PATCH", url, JSONObject().put("expirationDateTime", expiration))
+        val response = request("PATCH", url, JSONObject().put("expirationDateTime", subscriptionExpiration()))
         return decodeSubscription(response)
     }
 
@@ -458,6 +442,8 @@ internal class GraphClient(
         val url = baseUrl.newBuilder().addPathSegment("subscriptions").addPathSegment(subscriptionId).build()
         request("DELETE", url)
     }
+
+    private fun subscriptionExpiration(): String = Instant.now().plusSeconds(SUBSCRIPTION_SECONDS).toString()
 
     private fun decodeSubscription(response: JSONObject): GraphSubscription = try {
         val id = response.getString("id")
@@ -513,8 +499,8 @@ internal fun decodeMail(value: JSONObject, folder: Folder, body: String): Mail {
         val id = value.getString("id")
         if (id.isBlank()) throw MailProviderException(MailFailure.InvalidResponse)
         val sender = value.optJSONObject("from")?.optJSONObject("emailAddress")
-        fun addresses(recipients: JSONArray?): String = (0 until (recipients?.length() ?: 0))
-            .joinToString(", ") { recipients!!.getJSONObject(it).getJSONObject("emailAddress").getString("address") }
+        fun addresses(recipients: JSONArray?): String = recipients?.objects().orEmpty()
+            .joinToString(", ") { it.getJSONObject("emailAddress").getString("address") }
         return Mail(
             id = id,
             sender = sender?.optString("name").orEmpty().ifBlank { sender?.optString("address").orEmpty() },

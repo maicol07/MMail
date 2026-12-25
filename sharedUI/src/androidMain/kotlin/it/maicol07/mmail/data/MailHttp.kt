@@ -9,10 +9,17 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
 internal class MailHttpException(val statusCode: Int, val reason: String?, val projectNumber: String?) : Exception("HTTP $statusCode")
+
+/** The HTTP status that caused this failure, if a server answered. */
+internal val MailProviderException.httpStatus: Int? get() = (cause as? MailHttpException)?.statusCode
+
+/** The array's elements, read one at a time; one that is not an object throws a [JSONException]. */
+internal fun JSONArray.objects(): Sequence<JSONObject> = (0 until length()).asSequence().map(::getJSONObject)
 
 private fun httpException(statusCode: Int, body: String): MailHttpException {
     val known = setOf("SERVICE_DISABLED", "accessNotConfigured", "insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT",

@@ -81,12 +81,11 @@ internal class GmailClient(
     suspend fun loadFolders(): List<AccountFolder> = json {
         val values = request("GET", listOf("labels")).getJSONArray("labels")
         val result = coroutineScope {
-            (0 until values.length()).mapNotNull { i ->
-                val value = values.getJSONObject(i)
+            values.objects().mapNotNull { value ->
                 val id = value.getString("id")
                 val folder = systemLabels.entries.find { it.value == id }?.key ?: if (value.getString("type") == "user") Folder(id) else return@mapNotNull null
                 async { AccountFolder(folder, value.getString("name"), unreadCount = json { request("GET", listOf("labels", id)).getInt("messagesUnread") }) }
-            }.awaitAll()
+            }.toList().awaitAll()
         }
         result + AccountFolder(Folder.Archive, "Archive")
     }
@@ -107,24 +106,20 @@ internal class GmailClient(
         try {
             do {
                 val page = request("GET", listOf("history"), mapOf("startHistoryId" to start, "maxResults" to "500") + listOfNotNull(cursor?.let { "pageToken" to it }))
-                val records = page.optJSONArray("history") ?: JSONArray()
-                for (i in 0 until records.length()) {
-                    val record = records.getJSONObject(i)
+                for (record in page.optJSONArray("history")?.objects().orEmpty()) {
                     for (key in listOf("messagesAdded", "labelsAdded", "labelsRemoved", "messagesDeleted")) {
                         val entries = record.optJSONArray(key) ?: continue
-                        for (j in 0 until entries.length()) {
-                            val id = entries.getJSONObject(j).getJSONObject("message").getString("id")
+                        for (entry in entries.objects()) {
+                            val id = entry.getJSONObject("message").getString("id")
                             if (key == "messagesDeleted") { deleted.add(id); changed.remove(id) } else if (id !in deleted) changed.add(id)
                         }
                     }
                 }
                 latest = page.getString("historyId")
-                val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
-                if (next != null && next == cursor) throw MailProviderException(MailFailure.InvalidResponse)
-                cursor = next
+                cursor = nextPageToken(page, cursor)
             } while (cursor != null && changed.size + deleted.size <= SYNC_CHANGE_LIMIT)
         } catch (exception: MailProviderException) {
-            if ((exception.cause as? MailHttpException)?.statusCode != 404) throw exception
+            if (exception.httpStatus != 404) throw exception
             return@json loadMailbox()
         }
         if (changed.size + deleted.size > SYNC_CHANGE_LIMIT) return@json loadMailbox()
@@ -134,7 +129,7 @@ internal class GmailClient(
                 // Gmail messages are immutable, so an attachment flag corrected by opening the message stays valid.
                 try { summary(id).let { mail -> known[id]?.let { mail.copy(hasAttachments = it.hasAttachments) } ?: mail } }
                 // Deleted after the change was recorded.
-                catch (exception: MailProviderException) { if ((exception.cause as? MailHttpException)?.statusCode == 404) null else throw exception }
+                catch (exception: MailProviderException) { if (exception.httpStatus == 404) null else throw exception }
             } }.awaitAll()
         }
         val gone = deleted + changed.filterIndexed { index, _ -> updates[index] == null }
@@ -165,16 +160,15 @@ internal class GmailClient(
         if (folder != Folder.Archive) query["labelIds"] = systemLabels[folder] ?: folder.id
         cursor?.let { query["pageToken"] = it }
         val page = request("GET", listOf("messages"), query)
-        val values = page.optJSONArray("messages") ?: JSONArray()
         val messages = coroutineScope {
-            (0 until values.length()).map { i -> async {
-                summary(values.getJSONObject(i).getString("id"))
-            } }.awaitAll()
+            page.optJSONArray("messages")?.objects().orEmpty().map { async { summary(it.getString("id")) } }.toList().awaitAll()
         }
-        val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
-        if (next != null && next == cursor) throw MailProviderException(MailFailure.InvalidResponse)
-        messages to next
+        messages to nextPageToken(page, cursor)
     }
+
+    /** The token of the page after [page], which was requested with [cursor]; a repeated one would never end. */
+    private fun nextPageToken(page: JSONObject, cursor: String?): String? = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+        ?.also { if (it == cursor) throw MailProviderException(MailFailure.InvalidResponse) }
 
     suspend fun loadMessage(mail: Mail): Mail = json {
         val value = metadata(mail.id)
@@ -310,14 +304,10 @@ internal class GmailClient(
         var cursor: String? = null
         do {
             val page = request("GET", listOf("drafts"), query + ("maxResults" to "500") + listOfNotNull(cursor?.let { "pageToken" to it }))
-            val drafts = page.optJSONArray("drafts") ?: JSONArray()
-            for (i in 0 until drafts.length()) {
-                val draft = drafts.getJSONObject(i)
+            for (draft in page.optJSONArray("drafts")?.objects().orEmpty()) {
                 if (draft.getJSONObject("message").getString("id") == mail.id) return@json draft.getString("id")
             }
-            val next = page.optString("nextPageToken").takeIf { it.isNotBlank() }
-            if (next != null && next == cursor) throw MailProviderException(MailFailure.InvalidResponse)
-            cursor = next
+            cursor = nextPageToken(page, cursor)
         } while (cursor != null)
         null
     }
@@ -380,7 +370,7 @@ internal class GmailClient(
                 if (type == "text/plain" && plain == null) plain = text
                 if (type == "text/html" && html == null) html = text
             }
-            part.optJSONArray("parts")?.let { parts -> for (i in 0 until parts.length()) body(parts.getJSONObject(i), depth + 1) }
+            part.optJSONArray("parts")?.objects()?.forEach { body(it, depth + 1) }
         }
         body(payload, 0)
         val memberships = labels.map { label -> systemLabels.entries.find { it.value == label }?.key ?: Folder(label) }.toSet() + folder +
@@ -414,11 +404,8 @@ internal class GmailClient(
     /** Unknown or malformed charsets fall back to UTF-8 so one message cannot fail a whole page. */
     private fun charset(name: String): Charset = try { Charset.forName(name) } catch (_: IllegalArgumentException) { Charsets.UTF_8 }
     private fun decodedHeader(value: String): String = try { MimeUtility.decodeText(value) } catch (_: UnsupportedEncodingException) { value }
-    private fun header(payload: JSONObject, name: String): String {
-        val headers = payload.optJSONArray("headers") ?: return ""
-        for (i in 0 until headers.length()) { val h = headers.getJSONObject(i); if (h.getString("name").equals(name, true)) return h.getString("value") }
-        return ""
-    }
+    private fun header(payload: JSONObject, name: String): String =
+        payload.optJSONArray("headers")?.objects()?.find { it.getString("name").equals(name, true) }?.getString("value").orEmpty()
     private inline fun <T> json(block: () -> T): T = try { block() }
     catch (exception: JSONException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
     catch (exception: IllegalArgumentException) { throw MailProviderException(MailFailure.InvalidResponse, exception) }
