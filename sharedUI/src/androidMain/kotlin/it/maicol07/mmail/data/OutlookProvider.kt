@@ -18,7 +18,6 @@ import com.microsoft.identity.client.exception.MsalClientException
 import com.microsoft.identity.client.exception.MsalException
 import java.io.File
 import java.io.IOException
-import java.net.SocketException
 import java.lang.ref.WeakReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -152,12 +151,6 @@ class OutlookProvider(
         preferences.edit().putString("outlook", id).apply()
     }
 
-    override suspend fun photo(address: String?): ByteArray? {
-        // Capture the account before suspension so an avatar can never use another account's token.
-        val current = account ?: throw MailProviderException(MailFailure.Authentication)
-        return photoOf(current.id, address)
-    }
-
     override suspend fun photoOf(accountId: String, address: String?): ByteArray? {
         val owner = knownAccounts.find { it.id == accountId } ?: throw MailProviderException(MailFailure.Authentication)
         return GraphClient(token = { accessToken(owner) }).photo(address)
@@ -186,16 +179,6 @@ class OutlookProvider(
         }
     }
 
-    override suspend fun loadMailbox(): MailboxState {
-        Log.d("MMail", "operation=loadMailbox state=started")
-        try {
-            return graph.loadMailbox().also { Log.d("MMail", "operation=loadMailbox state=completed") }
-        } catch (exception: MailProviderException) {
-            Log.w("MMail", "operation=loadMailbox failure=${exception.failure} cause=${exception.cause?.javaClass?.simpleName}")
-            (exception.cause as? SocketException)?.let { Log.w("MMail", "operation=loadMailbox socketError=${it.message}") }
-            throw exception
-        }
-    }
     override suspend fun sync(mailbox: MailboxState): MailboxState = try {
         graph.sync(mailbox)
     } catch (exception: MailProviderException) {

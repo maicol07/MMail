@@ -80,7 +80,6 @@ class CombinedMailProvider(
         saveSelection()
     }
 
-    override suspend fun loadMailbox(): MailboxState = current.loadMailbox()
     override suspend fun sync(mailbox: MailboxState): MailboxState = current.sync(mailbox)
     override suspend fun loadFolders(): List<AccountFolder> = current.loadFolders()
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = current.loadFolder(mailbox, folder)
@@ -101,7 +100,6 @@ class CombinedMailProvider(
     override suspend fun sendWithAttachments(draftId: String?, draft: Draft, attachments: List<OutgoingAttachment>) =
         current.sendWithAttachments(draftId, draft, attachments)
     override suspend fun deleteDraft(id: String) = current.deleteDraft(id)
-    override suspend fun photo(address: String?): ByteArray? = current.photo(address)
     override suspend fun photoOf(accountId: String, address: String?): ByteArray? {
         val account = accounts.find { it.id == accountId } ?: throw MailProviderException(MailFailure.Authentication)
         return registry.provider(account.provider)?.photoOf(accountId.substringAfter(':'), address)

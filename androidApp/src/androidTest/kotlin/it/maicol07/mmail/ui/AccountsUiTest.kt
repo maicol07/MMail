@@ -283,7 +283,7 @@ internal class MultipleAccountsProvider(private val delegate: TestMailProvider =
         activeAccount = accounts.firstOrNull()
     }
     override suspend fun selectAccount(id: String) { activeAccount = accounts.single { it.id == id } }
-    override suspend fun loadMailbox() = MailboxState(
+    private fun loadMailbox() = MailboxState(
         messages = listOf(delegate.message.copy(subject = "Message ${activeAccount!!.id}", unread = false)),
         loadedFolders = setOf(Folder.Inbox),
     )
@@ -293,7 +293,7 @@ internal class MultipleAccountsProvider(private val delegate: TestMailProvider =
         messages = mailbox.messages + delegate.message.copy(id = "project", folder = folder, subject = "Project message ${activeAccount!!.id}", unread = false),
         loadedFolders = mailbox.loadedFolders + folder,
     )
-    override suspend fun photo(address: String?): ByteArray {
+    override suspend fun photoOf(accountId: String, address: String?): ByteArray {
         photos++
         val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(if (activeAccount!!.id == "a") Color.RED else Color.BLUE)

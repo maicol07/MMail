@@ -248,7 +248,6 @@ class MailboxViewModelTest {
             val online = MailboxViewModel(AccountsProvider(), cache)
             advanceUntilIdle()
             val offline = object : AccountMailProvider by AccountsProvider() {
-                override suspend fun loadMailbox(): MailboxState = throw MailProviderException(MailFailure.Network)
                 override suspend fun sync(mailbox: MailboxState): MailboxState = throw MailProviderException(MailFailure.Network)
             }
             val restarted = MailboxViewModel(offline, cache)
@@ -547,7 +546,7 @@ class MailboxViewModelTest {
             activeAccount = accounts.firstOrNull()
         }
         override suspend fun selectAccount(id: String) { activeAccount = accounts.single { it.id == id } }
-        override suspend fun loadMailbox() = MailboxState(
+        private fun loadMailbox() = MailboxState(
             messages = listOf(Mail("same-id", activeAccount!!.id, activeAccount!!.address, "Subject", "Body", unread = true)),
             loadedFolders = setOf(Folder.Inbox),
         )
@@ -557,7 +556,6 @@ class MailboxViewModelTest {
             mailbox.withSearchResults(folder, query, listOf(Mail("hit-${cursor ?: 0}", "Hit", "hit@example.com", query, "Body", readOnly = cursor != null)),
                 if (cursor == null) "1" else null)
         override suspend fun loadMessage(mail: Mail) = mail
-        override suspend fun photo(address: String?): ByteArray? = null
         override suspend fun setRead(id: String, read: Boolean) = Unit
         override suspend fun setStarred(id: String, starred: Boolean) = Unit
         override suspend fun move(id: String, destination: Folder) = Unit

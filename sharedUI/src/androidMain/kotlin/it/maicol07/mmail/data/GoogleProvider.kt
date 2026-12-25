@@ -190,8 +190,6 @@ class GoogleProvider(context: Context) : NativeAttachmentProvider(context) {
         selected = remaining.firstOrNull()
         preferences.edit().putStringSet("accounts", remaining).putString("selected", selected).apply()
     }
-    override suspend fun photo(address: String?): ByteArray? = null
-    override suspend fun loadMailbox(): MailboxState = gmail { loadMailbox() }
     override suspend fun sync(mailbox: MailboxState): MailboxState = gmail { sync(mailbox) }
     override suspend fun loadFolders(): List<AccountFolder> = gmail { loadFolders() }
     override suspend fun loadFolder(mailbox: MailboxState, folder: Folder): MailboxState = gmail { loadFolder(mailbox, folder) }

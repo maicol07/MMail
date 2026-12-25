@@ -215,7 +215,7 @@ class AllAccountsTest {
         override suspend fun signIn(): String { activeAccount = accounts.last(); return activeAccount!!.address }
         override suspend fun signOut() { accounts = accounts - activeAccount!!; activeAccount = accounts.firstOrNull() }
         override suspend fun selectAccount(id: String) { activeAccount = accounts.single { it.id == id } }
-        override suspend fun loadMailbox() = MailboxState(
+        private fun loadMailbox() = MailboxState(
             listOf(Mail("same-id", kind.name, "sender@example.com", "Subject", "Body", unread = true)), loadedFolders = setOf(Folder.Inbox),
         )
         override suspend fun sync(mailbox: MailboxState): MailboxState {
@@ -227,7 +227,6 @@ class AllAccountsTest {
         override suspend fun search(mailbox: MailboxState, folder: Folder, query: String, cursor: String?) = mailbox
         override suspend fun searchContacts(query: String): List<Contact> { calls += "contacts"; return listOf(Contact("", "a2@example.com")) }
         override suspend fun loadMessage(mail: Mail) = mail
-        override suspend fun photo(address: String?): ByteArray? = null
         override suspend fun setRead(id: String, read: Boolean) { calls += "read" }
         override suspend fun setStarred(id: String, starred: Boolean) { calls += "star" }
         /** Failures of the next move of each message, by ID. */

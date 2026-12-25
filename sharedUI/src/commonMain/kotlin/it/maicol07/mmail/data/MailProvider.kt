@@ -5,7 +5,6 @@ interface MailProvider {
     suspend fun restoreAccount(): String?
     suspend fun signIn(): String
     suspend fun signOut()
-    suspend fun loadMailbox(): MailboxState
     /**
      * Applies server changes since [mailbox]'s sync cursors to its loaded folders; an empty mailbox loads from scratch.
      * Expired cursors resynchronize only the affected folder or mailbox.
@@ -136,9 +135,8 @@ interface AccountMailProvider : MailProvider {
     fun selectAllAccounts() {}
     /** The provider of account [id], for what does not depend on the selection, such as [savesDrafts]. */
     fun providerOf(id: String): MailProvider = this
-    suspend fun photo(address: String?): ByteArray?
-    /** Like [photo] for account [accountId], whatever the selection; pictures load while other operations change it. */
-    suspend fun photoOf(accountId: String, address: String?): ByteArray? = photo(address)
+    /** The picture of [address], or of the owner when null, as account [accountId] whatever the selection; pictures load while other operations change it. */
+    suspend fun photoOf(accountId: String, address: String?): ByteArray? = null
     suspend fun signIn(kind: ProviderKind, credentials: AccountCredentials?): String {
         if (kind != this.kind || credentials != null) throw MailProviderException(MailFailure.Authentication)
         return signIn()

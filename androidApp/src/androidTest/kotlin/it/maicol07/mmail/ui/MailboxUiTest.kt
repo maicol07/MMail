@@ -589,7 +589,7 @@ internal class TestMailProvider : MailProvider {
     override suspend fun restoreAccount(): String = "test@example.com"
     override suspend fun signIn(): String = "test@example.com"
     override suspend fun signOut() = Unit
-    override suspend fun loadMailbox(): MailboxState {
+    private fun loadMailbox(): MailboxState {
         mailboxLoads++
         return mailbox
     }
