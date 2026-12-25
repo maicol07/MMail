@@ -45,12 +45,15 @@ internal object MailServices {
         }.also { cache = it }
     }
 
-    /** Builds an independent provider set; [saveAccount] persists the selection, which only the UI does. */
-    fun provider(context: Context, saveAccount: (String?) -> Unit): CombinedMailProvider {
+    /**
+     * Builds an independent provider set that starts at [initialAccount], or at the saved selection.
+     * [saveAccount] persists the selection, which only the UI does.
+     */
+    fun provider(context: Context, initialAccount: String? = null, saveAccount: (String?) -> Unit): CombinedMailProvider {
         val app = context.applicationContext
         return CombinedMailProvider(
             ProviderRegistry(listOf(OutlookProvider(app, BuildConfig.OUTLOOK_CLIENT_ID, BuildConfig.OUTLOOK_SIGNATURE_HASH), GoogleProvider(app), EasProvider(app), ImapProvider(app))),
-            savedAccount = { preferences(app).getString("selected", null) }, saveAccount = saveAccount,
+            savedAccount = { initialAccount ?: preferences(app).getString("selected", null) }, saveAccount = saveAccount,
             beforeSignOut = { PushSubscriptions.releaseSignedOut(app, this, it) },
         )
     }

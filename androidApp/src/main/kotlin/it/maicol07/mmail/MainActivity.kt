@@ -23,7 +23,7 @@ import it.maicol07.mmail.data.MessageTarget
 import it.maicol07.mmail.data.NotificationPreferencesStore
 
 open class MainActivity : ComponentActivity() {
-    protected open val savesSelectedAccount = true
+    protected open val isBubble = false
     private lateinit var session: MailSession
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -31,7 +31,9 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         session = ViewModelProvider(this)[MailSession::class.java]
-        val provider = session.provider ?: MailServices.provider(this) { if (savesSelectedAccount) MailServices.saveSelectedAccount(this, it) }.also { session.provider = it }
+        val provider = session.provider ?: MailServices.provider(this, initialAccount = if (isBubble) MailNotifications.target(intent)?.accountId else null) {
+            if (!isBubble) MailServices.saveSelectedAccount(this, it)
+        }.also { session.provider = it }
         val cache = MailServices.cache(this)
         provider.registry.providers.forEach {
             when (it) {
@@ -42,6 +44,7 @@ open class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) session.openRequest = MailNotifications.target(intent)
         setContent {
             App(provider, cache, openRequest = session.openRequest, onOpenRequestHandled = { session.openRequest = null },
+                refreshOnStart = !isBubble,
                 onAccountsChanged = { accounts ->
                     if (accounts.isNotEmpty()) {
                         MailServices.scheduleSync(this)
@@ -75,9 +78,9 @@ open class MainActivity : ComponentActivity() {
     }
 }
 
-/** Hosts a message inside a notification bubble, with its own session so the main window keeps its selected account. */
+/** Hosts a message inside a notification bubble, with its own session at the message's account, so the main window keeps its selection. */
 class BubbleActivity : MainActivity() {
-    override val savesSelectedAccount = false
+    override val isBubble = true
 }
 
 class MailSession : ViewModel() {

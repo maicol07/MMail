@@ -54,6 +54,23 @@ class AllAccountsTest {
         assertEquals(listOf(null, ALL_ACCOUNTS), views.distinct())
     }
 
+    @Test fun aBubbleOpensItsMessageFromTheOfflineCopyWithoutRefreshing() = mainTest {
+        val cache = testMailboxCache()
+        viewModel(cache)
+        advanceUntilIdle()
+        outlook.calls.clear(); google.calls.clear()
+        saved = "Google:a"
+        val viewModel = MailboxViewModel(
+            CombinedMailProvider(ProviderRegistry(listOf(outlook, google)), { saved }, {}), cache, refreshOnStart = false,
+        )
+        var ready = false
+        viewModel.perform { viewModel.onAccount("Google:a") { viewModel.readMessage("same-id") { ready = true } } }
+        advanceUntilIdle()
+        assertEquals("Google:a", viewModel.uiState.value.viewId)
+        assertTrue(ready)
+        assertTrue(calls.isEmpty())
+    }
+
     @Test fun actionsChangeOnlyTheOwningAccountWhenIdsCollide() = mainTest {
         val cache = testMailboxCache()
         val viewModel = viewModel(cache)

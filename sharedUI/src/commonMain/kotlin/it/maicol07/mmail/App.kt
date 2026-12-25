@@ -35,12 +35,14 @@ fun App(
     /** A message to open, such as a tapped notification; consumed through [onOpenRequestHandled]. */
     openRequest: MessageTarget? = null,
     onOpenRequestHandled: () -> Unit = {},
+    /** False shows the offline copy without refreshing it, so [openRequest] does not wait for the whole mailbox. */
+    refreshOnStart: Boolean = true,
     /** Called with the restored or changed account list, never with the transient empty list during startup. */
     onAccountsChanged: (List<MailAccount>) -> Unit = {},
     onSignedOut: (accountId: String, remaining: List<MailAccount>) -> Unit = { _, _ -> },
     onNotificationSettingsChanged: () -> Unit = {},
 ) {
-    val container = remember(provider, cache) { koinApplication { modules(appModule(provider, cache)) } }
+    val container = remember(provider, cache) { koinApplication { modules(appModule(provider, cache, refreshOnStart)) } }
     DisposableEffect(container) { onDispose { container.close() } }
     KoinIsolatedContext(container) {
         val viewModel = koinViewModel<MailboxViewModel>(key = "mailbox:${provider.hashCode()}")

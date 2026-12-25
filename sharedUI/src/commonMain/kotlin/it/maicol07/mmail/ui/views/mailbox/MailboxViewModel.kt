@@ -71,7 +71,9 @@ enum class DraftStatus { Saving, Saved, Failed }
 /** A server draft and the content it last received, unknown after the process was recreated. */
 private data class ServerDraft(val accountId: String, val id: String, val saved: Draft?)
 
-class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCache) : StateViewModel<MailboxUiState>(MailboxUiState()) {
+class MailboxViewModel(
+    val provider: MailProvider, private val cache: MailboxCache, refreshOnStart: Boolean = true,
+) : StateViewModel<MailboxUiState>(MailboxUiState()) {
     private var pendingSave: Triple<String?, Mail, MailAttachment>? = null
     /** Accounts already shown in this session; the others are refreshed when shown. */
     private val shown = mutableSetOf<String>()
@@ -108,7 +110,9 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
             } finally {
                 update { copy(restored = true) }
             }
-            if (state.allAccounts) performOnEach(state.shownAccountIds) { refresh() } else if (address != null) refresh()
+            if (refreshOnStart) {
+                if (state.allAccounts) performOnEach(state.shownAccountIds) { refresh() } else if (address != null) refresh()
+            }
             (provider as? CombinedMailProvider)?.restoreFailure?.let { throw it }
         }
     }
