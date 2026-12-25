@@ -34,7 +34,6 @@ import it.maicol07.mmail.ui.views.mailbox.RenderingSwitch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun NotificationSettingsContent(
     preferences: NotificationPreferences,
@@ -44,7 +43,6 @@ fun NotificationSettingsContent(
 ) {
     val options = preferences.options
     val pushState by PushConnectionRegistry.state.collectAsState()
-    var ignoringBattery by remember { mutableStateOf(platformActions.isIgnoringBatteryOptimizations()) }
 
     fun applyUpdate(updated: NotificationOptions) {
         preferences.update(updated)
@@ -54,7 +52,19 @@ fun NotificationSettingsContent(
     if (options.enabled && options.instantEnabled) {
         PushStatusBanner(pushState)
     }
+    NotificationSwitches(options, ::applyUpdate)
+    SyncSection(options, ::applyUpdate)
+    QuickActionsSection(options, ::applyUpdate)
+    RelaySection(options, ::applyUpdate)
+    if (options.enabled && accounts.isNotEmpty()) {
+        AccountsSection(options, accounts, platformActions, ::applyUpdate)
+    }
+    SystemSection(platformActions)
+}
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun NotificationSwitches(options: NotificationOptions, onUpdate: (NotificationOptions) -> Unit) {
     SegmentedListLayout {
         RenderingSwitch(
             Res.string.notifications_enable,
@@ -63,7 +73,7 @@ fun NotificationSettingsContent(
             0,
             if (options.enabled) 3 else 1,
         ) { enabled ->
-            applyUpdate(options.copy(enabled = enabled))
+            onUpdate(options.copy(enabled = enabled))
         }
         if (options.enabled) {
             RenderingSwitch(
@@ -78,7 +88,7 @@ fun NotificationSettingsContent(
                     options.syncInterval == SyncInterval.Instant -> SyncInterval.Minutes15
                     else -> options.syncInterval
                 }
-                applyUpdate(options.copy(instantEnabled = instant, syncInterval = interval))
+                onUpdate(options.copy(instantEnabled = instant, syncInterval = interval))
             }
             RenderingSwitch(
                 Res.string.show_body_preview,
@@ -87,11 +97,15 @@ fun NotificationSettingsContent(
                 2,
                 3,
             ) { preview ->
-                applyUpdate(options.copy(showBodyPreview = preview))
+                onUpdate(options.copy(showBodyPreview = preview))
             }
         }
     }
+}
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SyncSection(options: NotificationOptions, onUpdate: (NotificationOptions) -> Unit) {
     Spacer(Modifier.height(4.dp))
     SettingsSectionHeader(Res.string.sync_section)
     SegmentedListLayout {
@@ -101,7 +115,7 @@ fun NotificationSettingsContent(
             ListItem(
                 selected = selected,
                 onClick = {
-                    applyUpdate(
+                    onUpdate(
                         options.copy(
                             syncInterval = interval,
                             instantEnabled = interval == SyncInterval.Instant,
@@ -123,10 +137,14 @@ fun NotificationSettingsContent(
             0,
             1,
         ) { wifiOnly ->
-            applyUpdate(options.copy(wifiOnly = wifiOnly))
+            onUpdate(options.copy(wifiOnly = wifiOnly))
         }
     }
+}
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun QuickActionsSection(options: NotificationOptions, onUpdate: (NotificationOptions) -> Unit) {
     AnimatedVisibility(
         visible = options.enabled,
         enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
@@ -148,7 +166,7 @@ fun NotificationSettingsContent(
                         enabled = selected || options.quickActions.size < MaxNotificationActions,
                         onClick = {
                             val updated = if (selected) options.quickActions - action else options.quickActions + action
-                            applyUpdate(options.copy(quickActions = updated))
+                            onUpdate(options.copy(quickActions = updated))
                         },
                         label = { Text(stringResource(action.labelRes)) },
                         leadingIcon = if (selected) {
@@ -158,11 +176,15 @@ fun NotificationSettingsContent(
                 }
             }
             if (options.quickActions.size > 1) {
-                QuickActionOrder(options.quickActions) { applyUpdate(options.copy(quickActions = it)) }
+                QuickActionOrder(options.quickActions) { onUpdate(options.copy(quickActions = it)) }
             }
         }
     }
+}
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun RelaySection(options: NotificationOptions, onUpdate: (NotificationOptions) -> Unit) {
     AnimatedVisibility(
         visible = options.enabled && options.instantEnabled,
         enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
@@ -203,7 +225,7 @@ fun NotificationSettingsContent(
             )
             Button(
                 onClick = {
-                    applyUpdate(
+                    onUpdate(
                         options.copy(
                             relayUrl = relayUrl.trim(),
                             relayToken = relayToken.trim(),
@@ -218,65 +240,78 @@ fun NotificationSettingsContent(
             }
         }
     }
+}
 
-    if (options.enabled && accounts.isNotEmpty()) {
-        Spacer(Modifier.height(4.dp))
-        SettingsSectionHeader(Res.string.notifications_accounts_section)
-        SegmentedListLayout {
-            accounts.forEachIndexed { index, account ->
-                val accountPrefs = options.forAccount(account.id)
-                ListItem(
-                    checked = accountPrefs.enabled,
-                    onCheckedChange = { applyUpdate(options.withAccount(account.id, accountPrefs.copy(enabled = it))) },
-                    modifier = Modifier.semantics { role = Role.Switch },
-                    leadingContent = {
-                        WithAccountAvatars(account.id) { SenderAvatar(account.address, index, address = account.address, owner = true) }
-                    },
-                    supportingContent = {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(stringResource(account.provider.label))
-                            if (accountPrefs.enabled) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    if (options.instantEnabled) {
-                                        FilterChip(
-                                            selected = accountPrefs.instantEnabled,
-                                            onClick = {
-                                                applyUpdate(
-                                                    options.withAccount(
-                                                        account.id,
-                                                        accountPrefs.copy(instantEnabled = !accountPrefs.instantEnabled),
-                                                    ),
-                                                )
-                                            },
-                                            label = { Text(stringResource(Res.string.account_instant_toggle)) },
-                                            leadingIcon = {
-                                                Icon(Icons.BoltW500Rounded, null, Modifier.size(FilterChipDefaults.IconSize))
-                                            },
-                                        )
-                                    }
-                                    AssistChip(
-                                        onClick = { platformActions.openAccountChannelSettings(account) },
-                                        label = { Text(stringResource(Res.string.account_channel_settings)) },
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun AccountsSection(
+    options: NotificationOptions,
+    accounts: List<MailAccount>,
+    platformActions: PlatformNotificationActions,
+    onUpdate: (NotificationOptions) -> Unit,
+) {
+    Spacer(Modifier.height(4.dp))
+    SettingsSectionHeader(Res.string.notifications_accounts_section)
+    SegmentedListLayout {
+        accounts.forEachIndexed { index, account ->
+            val accountPrefs = options.forAccount(account.id)
+            ListItem(
+                checked = accountPrefs.enabled,
+                onCheckedChange = { onUpdate(options.withAccount(account.id, accountPrefs.copy(enabled = it))) },
+                modifier = Modifier.semantics { role = Role.Switch },
+                leadingContent = {
+                    WithAccountAvatars(account.id) { SenderAvatar(account.address, index, address = account.address, owner = true) }
+                },
+                supportingContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(account.provider.label))
+                        if (accountPrefs.enabled) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (options.instantEnabled) {
+                                    FilterChip(
+                                        selected = accountPrefs.instantEnabled,
+                                        onClick = {
+                                            onUpdate(
+                                                options.withAccount(
+                                                    account.id,
+                                                    accountPrefs.copy(instantEnabled = !accountPrefs.instantEnabled),
+                                                ),
+                                            )
+                                        },
+                                        label = { Text(stringResource(Res.string.account_instant_toggle)) },
                                         leadingIcon = {
-                                            Icon(Icons.TuneW500Rounded, null, Modifier.size(AssistChipDefaults.IconSize))
+                                            Icon(Icons.BoltW500Rounded, null, Modifier.size(FilterChipDefaults.IconSize))
                                         },
                                     )
                                 }
+                                AssistChip(
+                                    onClick = { platformActions.openAccountChannelSettings(account) },
+                                    label = { Text(stringResource(Res.string.account_channel_settings)) },
+                                    leadingIcon = {
+                                        Icon(Icons.TuneW500Rounded, null, Modifier.size(AssistChipDefaults.IconSize))
+                                    },
+                                )
                             }
                         }
-                    },
-                    trailingContent = {
-                        Switch(checked = accountPrefs.enabled, onCheckedChange = null)
-                    },
-                    shapes = ListItemDefaults.expressiveSegmentedShapes(index, accounts.size),
-                    colors = ListItemDefaults.expressiveSegmentedColors(),
-                ) { Text(account.address) }
-            }
+                    }
+                },
+                trailingContent = {
+                    Switch(checked = accountPrefs.enabled, onCheckedChange = null)
+                },
+                shapes = ListItemDefaults.expressiveSegmentedShapes(index, accounts.size),
+                colors = ListItemDefaults.expressiveSegmentedColors(),
+            ) { Text(account.address) }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SystemSection(platformActions: PlatformNotificationActions) {
+    var ignoringBattery by remember { mutableStateOf(platformActions.isIgnoringBatteryOptimizations()) }
 
     Spacer(Modifier.height(4.dp))
     SettingsSectionHeader(Res.string.system_section)
