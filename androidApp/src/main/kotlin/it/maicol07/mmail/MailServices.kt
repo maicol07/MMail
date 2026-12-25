@@ -106,14 +106,14 @@ internal object MailServices {
 
     /**
      * Applies server changes to [account]'s cached mailbox and notifies about new Inbox mail.
-     * Accounts never shown in the UI have no baseline and are skipped. Selects [account] on [provider].
+     * Accounts never shown in the UI have no baseline and are skipped, like those signed out meanwhile. Selects [account] on [provider].
      */
     suspend fun syncAccount(context: Context, provider: CombinedMailProvider, account: MailAccount): MailboxState? = syncMutex.withLock {
         val cache = cache(context)
         val previous = cache.load(account.id) ?: return@withLock null
         provider.selectAccount(account.id)
         val synced = provider.sync(previous)
-        cache.save(account.id, synced)
+        if (!cache.saveExisting(account.id, synced)) return@withLock null
         val options = NotificationPreferencesStore.load(context)
         val notifications = notifications(context)
         if (Folder.Inbox in synced.loadedFolders) {
@@ -122,6 +122,8 @@ internal object MailServices {
             notifications.cancelHandled(account.id) { it !in present }
         }
         notifications.notify(provider, account, synced.newInboxMail(previous), Folder.Archive !in synced.unavailableFolders, options)
+        // Signing out while the notifications were being posted has already removed the others.
+        if (!cache.contains(account.id)) notifications.remove(account.id)
         synced
     }
 }

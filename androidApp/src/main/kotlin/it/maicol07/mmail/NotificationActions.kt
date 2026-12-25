@@ -63,7 +63,7 @@ class MailActionWorker(context: Context, parameters: WorkerParameters) : Corouti
                 }
                 else -> return Result.failure()
             }
-            MailServices.cache(applicationContext).save(account.id, changed)
+            MailServices.cache(applicationContext).saveExisting(account.id, changed)
             MailServices.notifications(applicationContext).cancel(target)
             return Result.success()
         } catch (exception: MailProviderException) {

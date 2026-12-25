@@ -61,4 +61,15 @@ class MailboxCacheTest {
         assertEquals(mailbox, cache.load("Outlook:A"))
         driver.close()
     }
+
+    @Test fun aBackgroundSaveDoesNotBringBackASignedOutAccount() = runTest {
+        val cache = testMailboxCache()
+        cache.save("Outlook:A", MailboxState())
+        assertTrue(cache.saveExisting("Outlook:A", mailbox))
+        assertEquals(mailbox, cache.load("Outlook:A"))
+        cache.delete("Outlook:A")
+        assertFalse(cache.saveExisting("Outlook:A", mailbox))
+        assertFalse(cache.contains("Outlook:A"))
+        assertNull(cache.load("Outlook:A"))
+    }
 }
