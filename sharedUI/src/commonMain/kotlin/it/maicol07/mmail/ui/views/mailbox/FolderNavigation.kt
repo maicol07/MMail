@@ -1,7 +1,6 @@
 package it.maicol07.mmail.ui.views.mailbox
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -16,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -69,72 +69,6 @@ fun FolderNavigationRail(
         containerColor = colors.surfaceContainerLow,
         modalContainerColor = colors.surfaceContainerLow,
     )
-    val header: @Composable () -> Unit = {
-        if (railExpanded) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = colors.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                ) {
-                    Surface(
-                        shape = MaterialShapes.Cookie9Sided.toShape(),
-                        color = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.MailW500RoundedFill, contentDescription = null, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            stringResource(Res.string.app_name),
-                            style = MaterialTheme.typography.titleLargeEmphasized,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (account.isNotBlank()) {
-                            Text(
-                                account,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    FilledTonalIconButton(
-                        onClick = { scope.launch { railState.collapse() } },
-                        shapes = IconButtonDefaults.shapes(),
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            if (hideOnCollapse) Icons.CloseW500Rounded else Icons.MenuW500Rounded,
-                            contentDescription = stringResource(Res.string.close_folders),
-                        )
-                    }
-                }
-            }
-        } else {
-            Box(Modifier.padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
-                FilledTonalIconButton(
-                    onClick = { scope.launch { railState.expand() } },
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(Icons.MenuW500Rounded, contentDescription = stringResource(Res.string.menu))
-                }
-            }
-        }
-    }
     val content: @Composable () -> Unit = {
         FolderNavigationContent(
             mailbox = mailbox,
@@ -143,15 +77,19 @@ fun FolderNavigationRail(
             onSettings = onSettings,
             railExpanded = railExpanded,
             onExpandRail = { scope.launch { railState.expand() } },
+            // A hidden rail closes with the scrim or back; the others need a button to become an icon rail.
+            onCollapseRail = { scope.launch { railState.collapse() }; Unit }.takeUnless { hideOnCollapse && !permanent },
+            account = account,
             accountId = accountId,
         )
     }
+    val contentPadding = PaddingValues(top = 8.dp)
     if (permanent) {
         WideNavigationRail(
             modifier = modifier,
             state = railState,
             colors = railColors,
-            header = header,
+            contentPadding = contentPadding,
             content = content,
         )
     } else {
@@ -161,14 +99,20 @@ fun FolderNavigationRail(
             hideOnCollapse = hideOnCollapse,
             expandedShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
             colors = railColors,
-            header = header,
+            contentPadding = contentPadding,
             content = content,
         )
     }
 }
 
+/** The rail measures its content 20 dp narrower than itself; expanded rows take that space back. */
+private fun Modifier.fillRailWidth(): Modifier = layout { measurable, constraints ->
+    val reserved = 20.dp.roundToPx()
+    val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + reserved))
+    layout(placeable.width - reserved, placeable.height) { placeable.place(0, 0) }
+}
+
 @Composable
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun FolderNavigationContent(
     mailbox: MailboxState,
     selected: Folder,
@@ -176,166 +120,154 @@ private fun FolderNavigationContent(
     onSettings: () -> Unit,
     railExpanded: Boolean,
     onExpandRail: () -> Unit,
+    onCollapseRail: (() -> Unit)?,
+    account: String,
     accountId: String?,
 ) {
-    val colors = MaterialTheme.colorScheme
     val otherFolders = mailbox.folders.map { it.folder }.filterNot { it in Folder.entries }
     val standardFolders = Folder.entries.filterNot { it in mailbox.unavailableFolders }
     var otherFoldersExpanded by rememberSaveable(accountId) { mutableStateOf(selected !in Folder.entries) }
 
-    Column(
-        modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 16.dp),
-    ) {
+    Column(if (railExpanded) Modifier.fillRailWidth() else Modifier) {
         if (railExpanded) {
-            Text(
-                stringResource(Res.string.personal_mail),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.primary,
-                modifier = Modifier.semantics { heading() }.padding(start = 24.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
-            )
+            ExpandedRailHeader(account, onCollapseRail)
+            HorizontalDivider(Modifier.padding(bottom = 8.dp))
+        } else {
+            IconButton(onClick = onExpandRail, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp).size(48.dp)) {
+                Icon(Icons.MenuW500Rounded, contentDescription = stringResource(Res.string.menu))
+            }
         }
-        standardFolders.forEach { folder ->
-            FolderRailItem(mailbox, folder, selected, onSelect, railExpanded)
-        }
-        if (otherFolders.isNotEmpty()) {
-            val stateLabel = stringResource(if (otherFoldersExpanded) Res.string.expanded else Res.string.collapsed)
-            val rotation by animateFloatAsState(
-                if (otherFoldersExpanded) 180f else 0f,
-                MaterialTheme.motionScheme.fastSpatialSpec(),
-            )
-            if (railExpanded) {
-                val groupContainerColor by animateColorAsState(
-                    if (otherFoldersExpanded) colors.surfaceContainer else colors.surfaceContainerLow,
-                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            standardFolders.forEach { folder ->
+                FolderRailItem(mailbox, folder, selected, onSelect, railExpanded)
+            }
+            val dividerPadding = if (railExpanded) PaddingValues(vertical = 8.dp) else PaddingValues(horizontal = 20.dp, vertical = 8.dp)
+            HorizontalDivider(Modifier.padding(dividerPadding))
+            if (otherFolders.isNotEmpty()) {
+                val stateLabel = stringResource(if (otherFoldersExpanded) Res.string.expanded else Res.string.collapsed)
+                val rotation by animateFloatAsState(
+                    if (otherFoldersExpanded) 180f else 0f,
+                    MaterialTheme.motionScheme.fastSpatialSpec(),
                 )
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = groupContainerColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                RailItem(
+                    label = stringResource(Res.string.other_folders),
+                    selected = false,
+                    onClick = {
+                        otherFoldersExpanded = !railExpanded || !otherFoldersExpanded
+                        if (!railExpanded) onExpandRail()
+                    },
+                    railExpanded = railExpanded,
+                    modifier = Modifier.semantics { stateDescription = stateLabel },
+                    icon = { Icon(Icons.FolderW500Rounded, contentDescription = null) },
+                    badge = { Icon(Icons.ExpandMoreW500Rounded, contentDescription = null, modifier = Modifier.rotate(rotation)) },
+                )
+                AnimatedVisibility(
+                    visible = railExpanded && otherFoldersExpanded,
+                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
                 ) {
-                    Column(Modifier.padding(vertical = 4.dp)) {
-                        WideNavigationRailItem(
-                            selected = false,
-                            onClick = { otherFoldersExpanded = !otherFoldersExpanded },
-                            railExpanded = true,
-                            colors = folderRailItemColors(),
-                            modifier = Modifier.semantics { stateDescription = stateLabel },
-                            icon = {
-                                Icon(
-                                    if (otherFoldersExpanded) Icons.FolderW500RoundedFill else Icons.FolderW500Rounded,
-                                    contentDescription = null,
-                                )
-                            },
-                            label = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        stringResource(Res.string.other_folders),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Icon(
-                                        Icons.ExpandMoreW500Rounded,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp).rotate(rotation),
-                                    )
-                                }
-                            },
-                        )
-                        AnimatedVisibility(
-                            visible = otherFoldersExpanded,
-                            enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                            exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                        ) {
-                            Column {
-                                otherFolders.forEach { folder ->
-                                    FolderRailItem(mailbox, folder, selected, onSelect, railExpanded = true)
-                                }
-                            }
+                    Column {
+                        otherFolders.forEach { folder ->
+                            FolderRailItem(mailbox, folder, selected, onSelect, railExpanded = true)
                         }
                     }
                 }
-            } else {
-                HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                WideNavigationRailItem(
-                    selected = false,
-                    onClick = {
-                        otherFoldersExpanded = true
-                        onExpandRail()
-                    },
-                    railExpanded = false,
-                    colors = folderRailItemColors(),
-                    modifier = Modifier.semantics { stateDescription = stateLabel },
-                    icon = { Icon(Icons.FolderW500Rounded, contentDescription = null) },
-                    label = {
-                        Text(
-                            stringResource(Res.string.other_folders),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
+                HorizontalDivider(Modifier.padding(dividerPadding))
             }
-        }
-        if (railExpanded) {
-            Spacer(Modifier.height(4.dp))
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = colors.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            ) {
-                WideNavigationRailItem(
-                    selected = false,
-                    onClick = onSettings,
-                    railExpanded = true,
-                    colors = folderRailItemColors(),
-                    icon = { Icon(Icons.SettingsW500Rounded, contentDescription = null) },
-                    label = {
-                        Text(
-                            stringResource(Res.string.settings),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    },
-                )
-            }
-        } else {
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            WideNavigationRailItem(
+            RailItem(
+                label = stringResource(Res.string.settings),
                 selected = false,
                 onClick = onSettings,
-                railExpanded = false,
-                colors = folderRailItemColors(),
+                railExpanded = railExpanded,
                 icon = { Icon(Icons.SettingsW500Rounded, contentDescription = null) },
-                label = { Text(stringResource(Res.string.settings), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
     }
 }
 
 @Composable
-private fun folderRailItemColors(): NavigationItemColors {
-    val colors = MaterialTheme.colorScheme
-    return WideNavigationRailItemDefaults.colors(
-        selectedIndicatorColor = colors.primaryContainer,
-        selectedIconColor = colors.onPrimaryContainer,
-        selectedTextColorStartIconPosition = colors.onPrimaryContainer,
-        selectedTextColorTopIconPosition = colors.primary,
-    )
+private fun ExpandedRailHeader(account: String, onCollapseRail: (() -> Unit)?) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onCollapseRail == null) 28.dp else 16.dp, end = 16.dp),
+    ) {
+        if (onCollapseRail != null) {
+            IconButton(onClick = onCollapseRail, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.MenuW500Rounded, contentDescription = stringResource(Res.string.close_folders))
+            }
+        }
+        Column {
+            Text(
+                stringResource(Res.string.app_name),
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (account.isNotBlank()) {
+                Text(
+                    account,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** A full-width drawer row in the expanded rail, an icon above its label in the collapsed one, where [badge] is not shown. */
+@Composable
+private fun RailItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    railExpanded: Boolean,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    if (railExpanded) {
+        NavigationDrawerItem(
+            selected = selected,
+            onClick = onClick,
+            modifier = modifier.padding(horizontal = 12.dp).height(48.dp),
+            colors = NavigationDrawerItemDefaults.colors(
+                selectedContainerColor = colors.primaryContainer,
+                selectedIconColor = colors.onPrimaryContainer,
+                selectedTextColor = colors.onPrimaryContainer,
+                selectedBadgeColor = colors.onPrimaryContainer,
+            ),
+            icon = icon,
+            badge = badge,
+            label = {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else null,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+        )
+    } else {
+        WideNavigationRailItem(
+            selected = selected,
+            onClick = onClick,
+            railExpanded = false,
+            modifier = modifier,
+            colors = WideNavigationRailItemDefaults.colors(
+                selectedIndicatorColor = colors.primaryContainer,
+                selectedIconColor = colors.onPrimaryContainer,
+                selectedTextColorTopIconPosition = colors.primary,
+            ),
+            icon = icon,
+            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        )
+    }
+}
+
 @Composable
 private fun FolderRailItem(
     mailbox: MailboxState,
@@ -349,18 +281,19 @@ private fun FolderRailItem(
     val isSelected = selected == folder
     val colors = MaterialTheme.colorScheme
     val iconVector = folderIcon(folder, isSelected)
+    val unreadSemantics = Modifier.clearAndSetSemantics { contentDescription = unreadLabel }
 
-    WideNavigationRailItem(
+    RailItem(
+        label = folderTitle(folder),
         selected = isSelected,
         onClick = { onSelect(folder) },
         railExpanded = railExpanded,
-        colors = folderRailItemColors(),
         icon = {
             if (!railExpanded && unread > 0) {
                 BadgedBox(
                     badge = {
                         Badge(
-                            Modifier.clearAndSetSemantics { contentDescription = unreadLabel },
+                            unreadSemantics,
                             containerColor = if (isSelected) colors.primary else colors.secondaryContainer,
                             contentColor = if (isSelected) colors.onPrimary else colors.onSecondaryContainer,
                         ) { Text(unread.toString()) }
@@ -370,41 +303,9 @@ private fun FolderRailItem(
                 Icon(iconVector, contentDescription = null)
             }
         },
-        label = {
-            if (railExpanded) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        folderTitle(folder),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (isSelected) FontWeight.Bold else null,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (unread > 0) {
-                        Badge(
-                            Modifier.clearAndSetSemantics { contentDescription = unreadLabel },
-                            containerColor = if (isSelected) colors.primary else colors.secondaryContainer,
-                            contentColor = if (isSelected) colors.onPrimary else colors.onSecondaryContainer,
-                        ) {
-                            Text(
-                                unread.toString(),
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                        }
-                    }
-                }
-            } else {
-                Text(
-                    folderTitle(folder),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        },
+        badge = if (unread > 0) {
+            { Text(unread.toString(), unreadSemantics, style = MaterialTheme.typography.labelMedium) }
+        } else null,
     )
 }
 

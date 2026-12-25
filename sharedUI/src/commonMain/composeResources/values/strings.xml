@@ -92,7 +92,6 @@
     <string name="discard_draft">Discard draft</string>
     <string name="discard_draft_confirm">This draft will be deleted, including the copy saved to your account.</string>
     <string name="draft_discarded">Draft discarded</string>
-    <string name="personal_mail">YOUR MAIL</string>
     <string name="working">Connecting to the mail server…</string>
     <string name="outlook_configuration_required">Outlook is not configured. Add the Microsoft app registration to local.properties and rebuild.</string>
     <string name="sign_in_outlook">Sign in with Microsoft</string>
