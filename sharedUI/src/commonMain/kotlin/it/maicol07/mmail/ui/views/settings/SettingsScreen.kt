@@ -108,12 +108,7 @@ fun SettingsScreen(
                     )
                 }
                 Destination.Content -> {
-                    Text(
-                        stringResource(Res.string.rendering_defaults),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
+                    SettingsDescription(stringResource(Res.string.rendering_defaults))
                     RenderingOptionsControls(preferences.options, preferences::update)
                     SettingsSectionHeader(Res.string.composing)
                     SegmentedListLayout {
@@ -198,12 +193,7 @@ fun SettingsScreen(
 @Composable
 private fun SignatureSettings(accountId: String, address: String, storage: ComposerStorage) {
     val editor = remember { HtmlEditorState() }
-    Text(
-        stringResource(Res.string.signature_notice, address),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 8.dp),
-    )
+    SettingsDescription(stringResource(Res.string.signature_notice, address))
     HtmlEditorToolbar(editor, enabled = true)
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         HtmlEditor(
@@ -241,12 +231,22 @@ private fun SwipeActionPicker(title: StringResource, current: SwipeAction, onSel
 }
 
 @Composable
-private fun SettingsSectionHeader(title: StringResource) {
+internal fun SettingsSectionHeader(title: StringResource) {
     Text(
         stringResource(title),
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.semantics { heading() }.padding(start = 8.dp),
+    )
+}
+
+@Composable
+internal fun SettingsDescription(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 8.dp),
     )
 }
 

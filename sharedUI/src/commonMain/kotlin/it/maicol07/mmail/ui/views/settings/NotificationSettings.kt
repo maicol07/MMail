@@ -15,7 +15,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LookaheadScope
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -94,7 +93,7 @@ fun NotificationSettingsContent(
     }
 
     Spacer(Modifier.height(4.dp))
-    NotificationSectionHeader(Res.string.sync_section)
+    SettingsSectionHeader(Res.string.sync_section)
     SegmentedListLayout {
         val intervals = SyncInterval.entries
         intervals.forEachIndexed { index, interval ->
@@ -135,13 +134,8 @@ fun NotificationSettingsContent(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Spacer(Modifier.height(4.dp))
-            NotificationSectionHeader(Res.string.notification_actions_section)
-            Text(
-                stringResource(Res.string.notification_actions_description, MaxNotificationActions),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+            SettingsSectionHeader(Res.string.notification_actions_section)
+            SettingsDescription(stringResource(Res.string.notification_actions_description, MaxNotificationActions))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -183,13 +177,8 @@ fun NotificationSettingsContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Spacer(Modifier.height(4.dp))
-            NotificationSectionHeader(Res.string.relay_section)
-            Text(
-                stringResource(Res.string.relay_description),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+            SettingsSectionHeader(Res.string.relay_section)
+            SettingsDescription(stringResource(Res.string.relay_description))
             OutlinedTextField(
                 value = relayUrl,
                 onValueChange = { relayUrl = it },
@@ -232,7 +221,7 @@ fun NotificationSettingsContent(
 
     if (options.enabled && accounts.isNotEmpty()) {
         Spacer(Modifier.height(4.dp))
-        NotificationSectionHeader(Res.string.notifications_accounts_section)
+        SettingsSectionHeader(Res.string.notifications_accounts_section)
         SegmentedListLayout {
             accounts.forEachIndexed { index, account ->
                 val accountPrefs = options.forAccount(account.id)
@@ -290,7 +279,7 @@ fun NotificationSettingsContent(
     }
 
     Spacer(Modifier.height(4.dp))
-    NotificationSectionHeader(Res.string.system_section)
+    SettingsSectionHeader(Res.string.system_section)
     SegmentedListLayout {
         ListItem(
             onClick = {
@@ -367,16 +356,6 @@ private fun PushStatusBanner(state: PushConnectionState) {
             Text(stringResource(textRes), style = MaterialTheme.typography.bodyMedium)
         }
     }
-}
-
-@Composable
-private fun NotificationSectionHeader(title: StringResource) {
-    Text(
-        stringResource(title),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.semantics { heading() }.padding(start = 8.dp),
-    )
 }
 
 private val SyncInterval.labelRes: StringResource
