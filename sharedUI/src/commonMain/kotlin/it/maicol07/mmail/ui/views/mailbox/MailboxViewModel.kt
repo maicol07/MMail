@@ -101,8 +101,9 @@ class MailboxViewModel(val provider: MailProvider, private val cache: MailboxCac
         perform {
             val address = try {
                 provider.restoreAccount().also { address ->
-                    activate(address, all = false)
-                    if ((provider as? AccountMailProvider)?.allAccountsSelected == true && state.accounts.size > 1) showAllAccounts()
+                    // Never publish the single account first: its short-lived screen would consume a request to open a message.
+                    activate(address, all = (provider as? AccountMailProvider)?.allAccountsSelected == true)
+                    if (state.allAccounts) showAllAccounts()
                 }
             } finally {
                 update { copy(restored = true) }

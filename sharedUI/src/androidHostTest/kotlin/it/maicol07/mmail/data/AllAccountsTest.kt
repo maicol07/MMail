@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,6 +44,14 @@ class AllAccountsTest {
         assertEquals(ALL_ACCOUNTS, viewModel.uiState.value.viewId)
         assertEquals(ALL_ACCOUNTS, saved)
         assertEquals(2, calls.size)
+    }
+
+    @Test fun startupNeverShowsASingleAccountFirst() = mainTest {
+        val viewModel = viewModel()
+        val views = mutableListOf<String?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect { views += it.viewId } }
+        advanceUntilIdle()
+        assertEquals(listOf(null, ALL_ACCOUNTS), views.distinct())
     }
 
     @Test fun actionsChangeOnlyTheOwningAccountWhenIdsCollide() = mainTest {
