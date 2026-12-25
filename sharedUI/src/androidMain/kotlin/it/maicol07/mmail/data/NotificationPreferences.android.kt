@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -26,7 +27,8 @@ object NotificationPreferencesStore {
     private const val KEY_LEGACY_ACTIONS = "quick_actions"
     private const val KEY_ACTIONS = "quick_actions_order"
     private const val KEY_RELAY_URL = "relay_url"
-    private const val KEY_RELAY_TOKEN = "relay_token"
+    /** Plain text written by earlier versions. */
+    private const val KEY_LEGACY_RELAY_TOKEN = "relay_token"
     private const val KEY_GMAIL_TOPIC = "gmail_pubsub_topic"
     private const val KEY_ACCOUNTS = "accounts_json"
 
@@ -51,7 +53,7 @@ object NotificationPreferencesStore {
             showBodyPreview = storage.getBoolean(KEY_SHOW_BODY, true),
             quickActions = actions,
             relayUrl = storage.getString(KEY_RELAY_URL, "").orEmpty(),
-            relayToken = storage.getString(KEY_RELAY_TOKEN, "").orEmpty(),
+            relayToken = loadRelayToken(context),
             gmailPubSubTopic = storage.getString(KEY_GMAIL_TOPIC, "").orEmpty(),
             accounts = accounts,
         )
@@ -67,10 +69,38 @@ object NotificationPreferencesStore {
             .putString(KEY_ACTIONS, encodeActions(options.quickActions))
             .remove(KEY_LEGACY_ACTIONS)
             .putString(KEY_RELAY_URL, options.relayUrl.trim())
-            .putString(KEY_RELAY_TOKEN, options.relayToken.trim())
             .putString(KEY_GMAIL_TOPIC, options.gmailPubSubTopic.trim())
             .putString(KEY_ACCOUNTS, encodeAccounts(options.accounts))
             .apply()
+        val token = options.relayToken.trim()
+        if (token != loadRelayToken(context)) saveRelayToken(context, token)
+    }
+
+    private fun relayCredentials(context: Context) = EncryptedAccounts(context.applicationContext, "relay_credentials", "mmail_relay_credentials")
+
+    private fun loadRelayToken(context: Context): String {
+        val legacy = prefs(context).getString(KEY_LEGACY_RELAY_TOKEN, null)
+        if (!legacy.isNullOrEmpty()) {
+            saveRelayToken(context, legacy)
+            return legacy
+        }
+        return try {
+            relayCredentials(context).read { it.getString("token") }.firstOrNull().orEmpty()
+        } catch (exception: MailProviderException) {
+            // An unreadable token must be typed again; the other settings remain usable.
+            Log.w("MMail", "operation=relayToken state=unreadable failure=${exception.failure}")
+            ""
+        }
+    }
+
+    /** Keeps the plain-text copy of an earlier version until the encrypted one is written. */
+    private fun saveRelayToken(context: Context, token: String) {
+        try {
+            relayCredentials(context).write(listOf(JSONObject().put("token", token)))
+            prefs(context).edit().remove(KEY_LEGACY_RELAY_TOKEN).apply()
+        } catch (exception: MailProviderException) {
+            Log.w("MMail", "operation=relayToken state=notSaved failure=${exception.failure}")
+        }
     }
 
     fun removeAccount(context: Context, accountId: String) {
