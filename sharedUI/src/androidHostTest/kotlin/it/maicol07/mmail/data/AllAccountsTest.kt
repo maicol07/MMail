@@ -244,4 +244,16 @@ class AllAccountsTest {
         override suspend fun saveAttachment(mail: Mail, attachment: MailAttachment, destination: String, onProgress: (Long) -> Unit) = Unit
         override suspend fun shareAttachment(mail: Mail, attachment: MailAttachment, onProgress: (Long) -> Unit) = Unit
     }
+
+    @Test fun signingOutReleasesThePushSubscriptionWhileTheAccountIsStillAvailable() = runTest {
+        val released = mutableListOf<Pair<String, Boolean>>()
+        val combined = CombinedMailProvider(ProviderRegistry(listOf(outlook, google)), { null }, {}) { account ->
+            released += account.id to accounts.any { it.id == account.id }
+        }
+        combined.restoreAccount()
+        val id = combined.activeAccount!!.id
+        combined.signOut()
+        assertEquals(listOf(id to true), released)
+        assertTrue(combined.accounts.none { it.id == id })
+    }
 }

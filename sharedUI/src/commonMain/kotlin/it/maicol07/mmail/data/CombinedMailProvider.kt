@@ -6,6 +6,8 @@ class CombinedMailProvider(
     /** The last selected account ID, or [ALL_ACCOUNTS]. */
     private val savedAccount: () -> String?,
     private val saveAccount: (String?) -> Unit,
+    /** Cleans up what needs the credentials of the selected account, which is about to be signed out. */
+    private val beforeSignOut: suspend CombinedMailProvider.(MailAccount) -> Unit = {},
 ) : AccountMailProvider {
     override val kind: ProviderKind get() = selected?.kind ?: ProviderKind.Outlook
     private var selected: AccountMailProvider? = null
@@ -75,6 +77,7 @@ class CombinedMailProvider(
     }
 
     override suspend fun signOut() {
+        activeAccount?.let { beforeSignOut(this, it) }
         current.signOut()
         selected = selected?.takeIf { it.activeAccount != null } ?: registry.providers.firstOrNull { it.activeAccount != null }
         saveSelection()

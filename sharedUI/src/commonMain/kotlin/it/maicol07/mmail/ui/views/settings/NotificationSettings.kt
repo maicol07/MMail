@@ -42,7 +42,8 @@ fun NotificationSettingsContent(
     onSettingsChanged: () -> Unit,
 ) {
     val options = preferences.options
-    val pushState by PushConnectionRegistry.state.collectAsState()
+    val pushStates by PushConnectionRegistry.states.collectAsState()
+    val pushState = pushStates.combined()
 
     fun applyUpdate(updated: NotificationOptions) {
         preferences.update(updated)

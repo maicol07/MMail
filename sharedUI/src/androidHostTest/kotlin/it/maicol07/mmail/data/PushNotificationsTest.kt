@@ -200,4 +200,36 @@ class PushNotificationsTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun relayEventsOnlyReachTheAccountTheyBelongTo() {
+        val outlook = MailAccount("Outlook:a", "a@example.com", ProviderKind.Outlook)
+        val google = MailAccount("Google:b", "b@example.com", ProviderKind.Google)
+        val accounts = RelayAccounts(mapOf("sub-1" to outlook), mapOf("b@example.com" to google))
+        assertEquals(outlook, accounts.find(RelayPushEvent(ProviderKind.Outlook, subscriptionId = "sub-1")))
+        assertEquals(google, accounts.find(RelayPushEvent(ProviderKind.Google, emailAddress = "B@Example.com")))
+        assertNull(accounts.find(RelayPushEvent(ProviderKind.Outlook, subscriptionId = "unknown")))
+        assertNull(accounts.find(RelayPushEvent(ProviderKind.Outlook)))
+        assertNull(accounts.find(RelayPushEvent(ProviderKind.Google, emailAddress = "other@example.com")))
+        assertEquals(RelayRegistration(setOf("sub-1"), setOf("b@example.com")), accounts.registration)
+    }
+
+    @Test
+    fun aConnectionThatIsDownIsNotHiddenByTheOthers() {
+        assertEquals(PushConnectionState.Disabled, emptyMap<String, PushConnectionState>().combined())
+        assertEquals(PushConnectionState.Connected, mapOf("a" to PushConnectionState.Connected).combined())
+        assertEquals(PushConnectionState.Connecting, mapOf("a" to PushConnectionState.Connected, "relay" to PushConnectionState.Connecting).combined())
+        assertEquals(PushConnectionState.Fallback, mapOf("a" to PushConnectionState.Fallback, "relay" to PushConnectionState.Connected).combined())
+    }
+
+    @Test
+    fun pingErrorsAreRetriedAtOnceOnlyWithADifferentHeartbeat() {
+        assertTrue(EasPingResult(1).succeeded)
+        assertTrue(EasPingResult(2).succeeded)
+        assertFalse(EasPingResult(7).succeeded)
+        assertFalse(EasPingResult(8).succeeded)
+        assertEquals(300, EasPingResult(5, suggestedHeartbeatSeconds = 300).adjustedHeartbeat(480))
+        assertNull(EasPingResult(5, suggestedHeartbeatSeconds = 300).adjustedHeartbeat(300))
+        assertNull(EasPingResult(5, suggestedHeartbeatSeconds = 10).adjustedHeartbeat(60))
+    }
 }

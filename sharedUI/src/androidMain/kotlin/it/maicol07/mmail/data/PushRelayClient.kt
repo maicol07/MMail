@@ -24,6 +24,21 @@ data class RelayRegistration(
     val isEmpty: Boolean get() = subscriptionIds.isEmpty() && gmailAddresses.isEmpty()
 }
 
+/** Accounts with an active subscription, by Graph subscription ID and by lowercase Gmail address. */
+data class RelayAccounts(
+    val subscriptions: Map<String, MailAccount> = emptyMap(),
+    val gmailAddresses: Map<String, MailAccount> = emptyMap(),
+) {
+    val registration: RelayRegistration get() = RelayRegistration(subscriptions.keys, gmailAddresses.keys)
+
+    /** The account an event belongs to, or null when it is not one of these. */
+    fun find(event: RelayPushEvent): MailAccount? = when (event.provider) {
+        ProviderKind.Outlook -> subscriptions[event.subscriptionId]
+        ProviderKind.Google -> gmailAddresses[event.emailAddress?.lowercase()]
+        ProviderKind.ExchangeActiveSync, ProviderKind.Imap -> null
+    }
+}
+
 /** Normalizes a self-hosted relay base URL (https://...) into its WebSocket endpoint (wss://.../ws). */
 fun relayWebSocketUrl(baseUrl: String): String? {
     val trimmed = baseUrl.trim().trimEnd('/')
@@ -107,14 +122,14 @@ class PushRelayClient(
     @Volatile
     private var intentionallyClosed: Boolean = false
 
-    fun connect(relayUrl: String, token: String, registration: RelayRegistration): Boolean {
+    /** Registers what was last passed to [updateRegistration]. */
+    fun connect(relayUrl: String, token: String): Boolean {
         disconnect()
         val wsUrl = relayWebSocketUrl(relayUrl) ?: run {
             onStateChange(PushConnectionState.Fallback)
             return false
         }
         intentionallyClosed = false
-        currentRegistration = registration
         onStateChange(PushConnectionState.Connecting)
         val request = Request.Builder().url(wsUrl).apply {
             if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}")

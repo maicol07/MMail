@@ -14,22 +14,17 @@ import android.util.Log
 import androidx.core.app.ServiceCompat
 import it.maicol07.mmail.data.CombinedMailProvider
 import it.maicol07.mmail.data.EasProvider
-import it.maicol07.mmail.data.GoogleProvider
 import it.maicol07.mmail.data.ImapProvider
 import it.maicol07.mmail.data.MailAccount
 import it.maicol07.mmail.data.MailProviderException
 import it.maicol07.mmail.data.NotificationOptions
 import it.maicol07.mmail.data.NotificationPreferencesStore
-import it.maicol07.mmail.data.OutlookProvider
 import it.maicol07.mmail.data.ProviderKind
 import it.maicol07.mmail.data.PushConnectionRegistry
 import it.maicol07.mmail.data.PushConnectionState
 import it.maicol07.mmail.data.PushRelayClient
-import it.maicol07.mmail.data.RelayPushEvent
-import it.maicol07.mmail.data.RelayRegistration
-import it.maicol07.mmail.data.relayWebhookUrl
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import it.maicol07.mmail.data.combined
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -56,8 +52,6 @@ class RealtimeMailService : Service() {
     private var runnerJob: Job? = null
     private val syncMutex = Mutex()
     private var relayClient: PushRelayClient? = null
-    private val subscriptionToAccount = ConcurrentHashMap<String, MailAccount>()
-    private val gmailToAccount = ConcurrentHashMap<String, MailAccount>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -65,7 +59,7 @@ class RealtimeMailService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val options = NotificationPreferencesStore.load(this)
         if (!options.enabled || !options.instantEnabled) {
-            PushConnectionRegistry.update(PushConnectionState.Disabled)
+            PushConnectionRegistry.clear()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -80,12 +74,10 @@ class RealtimeMailService : Service() {
         relayClient?.disconnect()
         relayClient = null
         scope.cancel()
-        if (PushConnectionRegistry.state.value != PushConnectionState.Disabled) {
-            val options = NotificationPreferencesStore.load(this)
-            PushConnectionRegistry.update(
-                if (options.enabled && options.instantEnabled) PushConnectionState.Fallback else PushConnectionState.Disabled,
-            )
-        }
+        val wasConnected = PushConnectionRegistry.states.value.isNotEmpty()
+        PushConnectionRegistry.clear()
+        val options = NotificationPreferencesStore.load(this)
+        if (wasConnected && options.enabled && options.instantEnabled) PushConnectionRegistry.update(NETWORK_SOURCE, PushConnectionState.Fallback)
         super.onDestroy()
     }
 
@@ -104,12 +96,11 @@ class RealtimeMailService : Service() {
         runnerJob?.cancel()
         relayClient?.disconnect()
         relayClient = null
-        subscriptionToAccount.clear()
-        gmailToAccount.clear()
+        PushConnectionRegistry.clear()
 
         runnerJob = scope.launch {
             if (!isNetworkAllowed(options.wifiOnly)) {
-                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                PushConnectionRegistry.update(NETWORK_SOURCE, PushConnectionState.Fallback)
                 return@launch
             }
             val provider = MailServices.provider(applicationContext) {}
@@ -120,7 +111,7 @@ class RealtimeMailService : Service() {
             }
             val instantAccounts = provider.accounts.filter { options.isAccountInstantEnabled(it.id) }
             if (instantAccounts.isEmpty()) {
-                PushConnectionRegistry.update(PushConnectionState.Disabled)
+                PushConnectionRegistry.clear()
                 stopSelf()
                 return@launch
             }
@@ -138,8 +129,6 @@ class RealtimeMailService : Service() {
 
             if (relayAccounts.isNotEmpty()) {
                 launch { runRelayLoop(provider, relayAccounts, options) }
-            } else if (easAccounts.isNotEmpty()) {
-                PushConnectionRegistry.update(PushConnectionState.Connected)
             }
         }
     }
@@ -149,26 +138,32 @@ class RealtimeMailService : Service() {
         var backoffMs = 5_000L
         while (scope.isActive) {
             if (!isNetworkAllowed(options.wifiOnly)) {
-                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                PushConnectionRegistry.update(account.id, PushConnectionState.Fallback)
                 delay(15_000L)
                 continue
             }
-            try {
+            val healthy = try {
                 val easProvider = EasProvider(applicationContext)
                 easProvider.restoreAccount()
                 easProvider.selectAccount(account.id.substringAfter(':'))
-                PushConnectionRegistry.update(PushConnectionState.Connected)
+                PushConnectionRegistry.update(account.id, PushConnectionState.Connected)
                 val result = easProvider.pingInbox(heartbeat)
-                backoffMs = 5_000L
-                result.suggestedHeartbeatSeconds?.let { heartbeat = it.coerceIn(60, 3540) }
-                if (result.hasChanges) {
-                    syncAccountSafely(account)
-                }
+                val adjusted = result.adjustedHeartbeat(heartbeat)?.also { heartbeat = it }
+                if (!result.succeeded) Log.w("MMail", "operation=easPing state=refused status=${result.status}")
+                // The server reports the same changes at once until a sync collects them.
+                if (result.hasChanges) syncAccountSafely(account) else result.succeeded || adjusted != null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (exception: Exception) {
+                // A request interrupted by a restart must not overwrite the state of the new connection.
+                currentCoroutineContext().ensureActive()
                 Log.w("MMail", "operation=easPing state=failed cause=${exception.javaClass.simpleName}")
-                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                false
+            }
+            if (healthy) {
+                backoffMs = 5_000L
+            } else {
+                PushConnectionRegistry.update(account.id, PushConnectionState.Fallback)
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
             }
@@ -180,7 +175,7 @@ class RealtimeMailService : Service() {
         var backoffMs = 5_000L
         while (scope.isActive) {
             if (!isNetworkAllowed(options.wifiOnly)) {
-                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                PushConnectionRegistry.update(account.id, PushConnectionState.Fallback)
                 delay(15_000L)
                 continue
             }
@@ -189,18 +184,19 @@ class RealtimeMailService : Service() {
                 imapProvider.restoreAccount()
                 imapProvider.selectAccount(account.id.substringAfter(':'))
                 val supported = imapProvider.watchInbox {
-                    PushConnectionRegistry.update(PushConnectionState.Connected)
+                    PushConnectionRegistry.update(account.id, PushConnectionState.Connected)
                     backoffMs = 5_000L
                     syncAccountSafely(account)
                 }
                 if (!supported) {
                     Log.w("MMail", "operation=imapIdle state=unsupported")
-                    PushConnectionRegistry.update(PushConnectionState.Fallback)
+                    PushConnectionRegistry.update(account.id, PushConnectionState.Fallback)
                     return
                 }
             } catch (exception: MailProviderException) {
+                currentCoroutineContext().ensureActive()
                 Log.w("MMail", "operation=imapIdle failure=${exception.failure}")
-                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                PushConnectionRegistry.update(account.id, PushConnectionState.Fallback)
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
             }
@@ -214,133 +210,48 @@ class RealtimeMailService : Service() {
     ) {
         val relayUrl = options.relayUrl.trim()
         if (relayUrl.isEmpty()) {
-            PushConnectionRegistry.update(PushConnectionState.Fallback)
+            PushConnectionRegistry.update(RELAY_SOURCE, PushConnectionState.Fallback)
             return
         }
 
-        val graphWebhookUrl = relayWebhookUrl(relayUrl, "webhooks/graph")
-        val subPrefs = applicationContext.getSharedPreferences(SUBSCRIPTION_PREFS, Context.MODE_PRIVATE)
-        val subscriptionIds = mutableSetOf<String>()
-        val gmailAddresses = mutableSetOf<String>()
-
-        suspend fun ensureSubscriptions() {
-            subscriptionIds.clear()
-            gmailAddresses.clear()
-            subscriptionToAccount.clear()
-            gmailToAccount.clear()
-
-            for (account in accounts) {
-                when (account.provider) {
-                    ProviderKind.Outlook -> {
-                        if (graphWebhookUrl == null) continue
-                        val outlook = provider.registry.provider(ProviderKind.Outlook) as? OutlookProvider ?: continue
-                        try {
-                            outlook.selectAccount(account.id.substringAfter(':'))
-                            val savedId = subPrefs.getString("graph_id:${account.id}", null)
-                            // A subscription keeps notifying the relay it was created for, so replace it when the relay changes.
-                            val existingId = savedId?.takeIf { subPrefs.getString("graph_url:${account.id}", null) == graphWebhookUrl }
-                            if (savedId != null && existingId == null) {
-                                try {
-                                    outlook.deleteSubscription(savedId)
-                                } catch (exception: MailProviderException) {
-                                    Log.w("MMail", "operation=graphUnsubscribe failure=${exception.failure}")
-                                }
-                            }
-                            val existingExpiry = subPrefs.getLong("graph_exp:${account.id}", 0L)
-                            val now = System.currentTimeMillis()
-                            val sub = when {
-                                existingId != null && existingExpiry - now > RENEW_THRESHOLD_MS ->
-                                    existingId to existingExpiry
-                                existingId != null -> try {
-                                    val renewed = outlook.renewSubscription(existingId)
-                                    renewed.id to renewed.expirationEpochMs
-                                } catch (_: MailProviderException) {
-                                    val clientState = UUID.randomUUID().toString()
-                                    val created = outlook.createInboxSubscription(graphWebhookUrl, clientState)
-                                    created.id to created.expirationEpochMs
-                                }
-                                else -> {
-                                    val clientState = UUID.randomUUID().toString()
-                                    val created = outlook.createInboxSubscription(graphWebhookUrl, clientState)
-                                    created.id to created.expirationEpochMs
-                                }
-                            }
-                            subPrefs.edit()
-                                .putString("graph_id:${account.id}", sub.first)
-                                .putLong("graph_exp:${account.id}", sub.second)
-                                .putString("graph_url:${account.id}", graphWebhookUrl)
-                                .apply()
-                            subscriptionIds.add(sub.first)
-                            subscriptionToAccount[sub.first] = account
-                        } catch (exception: MailProviderException) {
-                            Log.w("MMail", "operation=graphSubscription failure=${exception.failure}")
-                        }
-                    }
-
-                    ProviderKind.Google -> {
-                        val topic = options.gmailPubSubTopic.trim()
-                        if (topic.isEmpty()) continue
-                        val google = provider.registry.provider(ProviderKind.Google) as? GoogleProvider ?: continue
-                        try {
-                            google.selectAccount(account.id.substringAfter(':'))
-                            val existingExpiry = subPrefs.getLong("gmail_exp:${account.id}", 0L)
-                            val topicChanged = subPrefs.getString("gmail_topic:${account.id}", null) != topic
-                            if (topicChanged || existingExpiry - System.currentTimeMillis() <= RENEW_THRESHOLD_MS) {
-                                // Gmail allows one watched topic at a time.
-                                if (topicChanged && existingExpiry > 0L) google.stopWatch()
-                                val watch = google.watchInbox(topic)
-                                subPrefs.edit()
-                                    .putLong("gmail_exp:${account.id}", watch.expirationEpochMs)
-                                    .putString("gmail_topic:${account.id}", topic)
-                                    .apply()
-                            }
-                            gmailAddresses.add(account.address.lowercase())
-                            gmailToAccount[account.address.lowercase()] = account
-                        } catch (exception: MailProviderException) {
-                            Log.w("MMail", "operation=gmailWatch failure=${exception.failure}")
-                        }
-                    }
-
-                    ProviderKind.ExchangeActiveSync, ProviderKind.Imap -> Unit
-                }
-            }
-        }
-
-        ensureSubscriptions()
-        val registration = RelayRegistration(subscriptionIds = subscriptionIds, gmailAddresses = gmailAddresses)
+        PushConnectionRegistry.update(RELAY_SOURCE, PushConnectionState.Connecting)
+        // Replaced as a whole on renewal, because events arrive on other threads.
+        val active = AtomicReference(PushSubscriptions.ensure(applicationContext, provider, accounts, options))
+        currentCoroutineContext().ensureActive()
 
         var backoffMs = 5_000L
         val reconnectSignal = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
         val client = PushRelayClient(
-            onEvent = { event -> handleRelayEvent(event) },
+            onEvent = { event -> active.get().find(event)?.let { scope.launch { syncAccountSafely(it) } } },
             onStateChange = { state ->
                 if (state == PushConnectionState.Connected) backoffMs = 5_000L
-                PushConnectionRegistry.update(state)
+                PushConnectionRegistry.update(RELAY_SOURCE, state)
             },
             onClosedOrFailed = { reconnectSignal.trySend(Unit) },
         )
+        client.updateRegistration(active.get().registration)
         relayClient = client
 
         // Renewal coroutine for Graph subscriptions & Gmail watches; a child of this loop, so it stops when the relay changes.
         CoroutineScope(currentCoroutineContext()).launch {
             while (isActive) {
                 delay(RENEW_CHECK_INTERVAL_MS)
-                ensureSubscriptions()
-                client.updateRegistration(RelayRegistration(subscriptionIds.toSet(), gmailAddresses.toSet()))
+                active.set(PushSubscriptions.ensure(applicationContext, provider, accounts, options))
+                client.updateRegistration(active.get().registration)
             }
         }
 
         while (scope.isActive) {
             if (!isNetworkAllowed(options.wifiOnly)) {
                 client.disconnect()
-                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                PushConnectionRegistry.update(RELAY_SOURCE, PushConnectionState.Fallback)
                 delay(15_000L)
                 continue
             }
-            val started = client.connect(relayUrl, options.relayToken, registration)
+            val started = client.connect(relayUrl, options.relayToken)
             if (!started) {
-                PushConnectionRegistry.update(PushConnectionState.Fallback)
+                PushConnectionRegistry.update(RELAY_SOURCE, PushConnectionState.Fallback)
                 return
             }
             reconnectSignal.receive()
@@ -349,28 +260,18 @@ class RealtimeMailService : Service() {
         }
     }
 
-    private fun handleRelayEvent(event: RelayPushEvent) {
-        val account = when (event.provider) {
-            ProviderKind.Outlook -> event.subscriptionId?.let { subscriptionToAccount[it] }
-                ?: subscriptionToAccount.values.firstOrNull()
-            ProviderKind.Google -> event.emailAddress?.lowercase()?.let { gmailToAccount[it] }
-                ?: gmailToAccount.values.firstOrNull()
-            ProviderKind.ExchangeActiveSync, ProviderKind.Imap -> null
-        } ?: return
-        scope.launch { syncAccountSafely(account) }
-    }
-
-    private suspend fun syncAccountSafely(account: MailAccount) {
+    /** Returns whether the changes were collected. */
+    private suspend fun syncAccountSafely(account: MailAccount): Boolean =
         syncMutex.withLock {
             val provider = MailServices.provider(applicationContext) {}
             try {
                 provider.restoreAccount()
-                MailServices.syncAccount(applicationContext, provider, account)
+                MailServices.syncAccount(applicationContext, provider, account) != null
             } catch (exception: MailProviderException) {
                 Log.w("MMail", "operation=realtimeSync provider=${account.provider} failure=${exception.failure}")
+                false
             }
         }
-    }
 
     private fun isNetworkAllowed(wifiOnly: Boolean): Boolean {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
@@ -386,7 +287,7 @@ class RealtimeMailService : Service() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 val options = NotificationPreferencesStore.load(this@RealtimeMailService)
-                if (options.enabled && options.instantEnabled && PushConnectionRegistry.state.value == PushConnectionState.Fallback) {
+                if (options.enabled && options.instantEnabled && PushConnectionRegistry.states.value.combined() == PushConnectionState.Fallback) {
                     restartLoops(options)
                 }
             }
@@ -394,7 +295,7 @@ class RealtimeMailService : Service() {
             override fun onLost(network: Network) {
                 val options = NotificationPreferencesStore.load(this@RealtimeMailService)
                 if (!isNetworkAllowed(options.wifiOnly)) {
-                    PushConnectionRegistry.update(PushConnectionState.Fallback)
+                    PushConnectionRegistry.update(NETWORK_SOURCE, PushConnectionState.Fallback)
                 }
             }
         }
@@ -411,8 +312,8 @@ class RealtimeMailService : Service() {
 
     companion object {
         private const val FOREGROUND_NOTIFICATION_ID = 4001
-        private const val SUBSCRIPTION_PREFS = "push_subscriptions"
-        private const val RENEW_THRESHOLD_MS = 12 * 60 * 60 * 1000L
+        private const val NETWORK_SOURCE = "network"
+        private const val RELAY_SOURCE = "relay"
         private const val RENEW_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
 
         fun start(context: Context) {
@@ -422,7 +323,7 @@ class RealtimeMailService : Service() {
 
         fun stop(context: Context) {
             context.applicationContext.stopService(Intent(context.applicationContext, RealtimeMailService::class.java))
-            PushConnectionRegistry.update(PushConnectionState.Disabled)
+            PushConnectionRegistry.clear()
         }
     }
 }

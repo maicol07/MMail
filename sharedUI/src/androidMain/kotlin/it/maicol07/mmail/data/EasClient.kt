@@ -348,6 +348,12 @@ data class EasPingResult(
 ) {
     /** EAS Ping Status 2 means changes were detected in one or more monitored folders. */
     val hasChanges: Boolean get() = status == 2
+
+    /** Status 1 means that the heartbeat expired without changes; any status above 2 is an error. */
+    val succeeded: Boolean get() = status == 1 || status == 2
+
+    /** The interval the server asks for, or null when repeating the request with it would change nothing. */
+    fun adjustedHeartbeat(current: Int): Int? = suggestedHeartbeatSeconds?.coerceIn(60, 3540)?.takeIf { it != current }
 }
 
 /** Sync Status 3: the server no longer accepts the SyncKey. */

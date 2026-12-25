@@ -51,6 +51,7 @@ internal object MailServices {
         return CombinedMailProvider(
             ProviderRegistry(listOf(OutlookProvider(app, BuildConfig.OUTLOOK_CLIENT_ID, BuildConfig.OUTLOOK_SIGNATURE_HASH), GoogleProvider(app), EasProvider(app), ImapProvider(app))),
             savedAccount = { preferences(app).getString("selected", null) }, saveAccount = saveAccount,
+            beforeSignOut = { PushSubscriptions.releaseSignedOut(app, this, it) },
         )
     }
 
@@ -92,6 +93,7 @@ internal object MailServices {
         } else {
             RealtimeMailService.stop(context)
         }
+        PushSubscriptions.scheduleRelease(context)
     }
 
     /** Keeps an existing schedule so restarts do not postpone the next run. */

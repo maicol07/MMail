@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Periodic sync cadence (also used as fallback when instant push drops). */
 enum class SyncInterval(val minutes: Long?) {
@@ -81,15 +82,22 @@ data class NotificationOptions(
     }
 }
 
-/** Process-wide live state of the realtime push connection, observed by UI status indicators. */
+/** Process-wide live state of each realtime push connection (an account or the relay), observed by UI status indicators. */
 object PushConnectionRegistry {
-    private val _state = MutableStateFlow(PushConnectionState.Disabled)
-    val state: StateFlow<PushConnectionState> = _state.asStateFlow()
+    private val _states = MutableStateFlow(emptyMap<String, PushConnectionState>())
+    val states: StateFlow<Map<String, PushConnectionState>> = _states.asStateFlow()
 
-    fun update(newState: PushConnectionState) {
-        _state.value = newState
+    fun update(source: String, newState: PushConnectionState) = _states.update { it + (source to newState) }
+
+    fun clear() {
+        _states.value = emptyMap()
     }
 }
+
+/** The state to show for all connections together: one that is down is never hidden by the others. */
+fun Map<String, PushConnectionState>.combined(): PushConnectionState =
+    listOf(PushConnectionState.Fallback, PushConnectionState.Connecting, PushConnectionState.Connected)
+        .firstOrNull { it in values } ?: PushConnectionState.Disabled
 
 class NotificationPreferences(
     initial: NotificationOptions,

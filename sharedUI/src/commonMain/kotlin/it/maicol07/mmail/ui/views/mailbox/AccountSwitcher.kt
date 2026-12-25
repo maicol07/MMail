@@ -31,6 +31,7 @@ import it.maicol07.mmail.data.MailAccount
 import it.maicol07.mmail.data.ProviderKind
 import it.maicol07.mmail.data.PushConnectionRegistry
 import it.maicol07.mmail.data.PushConnectionState
+import it.maicol07.mmail.data.combined
 import it.maicol07.mmail.resources.*
 import it.maicol07.mmail.ui.components.SenderAvatar
 import it.maicol07.mmail.ui.components.WithAccountAvatars
@@ -61,7 +62,8 @@ fun AccountSwitcherButton(
     onQuickSwitch: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pushState by PushConnectionRegistry.state.collectAsState()
+    val pushStates by PushConnectionRegistry.states.collectAsState()
+    val pushState = pushStates.combined()
     val showFallbackDot = pushState == PushConnectionState.Fallback
     val fallbackLabel = stringResource(Res.string.push_status_fallback_short)
     val label = if (showFallbackDot) "${stringResource(Res.string.account_switcher, account)} · $fallbackLabel"
