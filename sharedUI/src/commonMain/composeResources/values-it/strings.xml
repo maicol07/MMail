@@ -20,9 +20,7 @@
     <string name="gravatar_description">Cerca foto tramite hash dell’indirizzo mittente.</string>
     <string name="favicons">Icone domini</string>
     <string name="favicons_description">Cerca l’icona del sito tramite Google se manca una foto.</string>
-    <string name="loading_mail">Caricamento della posta…</string>
     <string name="load_more">Carica altri messaggi</string>
-    <string name="loaded_messages_hint">Conteggi e ricerca riguardano i messaggi caricati e le loro anteprime.</string>
     <string name="app_name">MMail</string>
     <string name="inbox">Posta in arrivo</string>
     <string name="starred">Preferiti</string>
@@ -37,11 +35,8 @@
     <string name="close_folders">Chiudi cartelle</string>
     <string name="account_switcher">Account: %1$s</string>
     <string name="all_accounts">Tutti gli account</string>
-    <string name="active_account">Account attivo</string>
     <string name="filters">Filtri</string>
     <string name="filters_active">Filtri: %1$s</string>
-    <string name="filter_description">Scegli quali messaggi mostrare nella cartella corrente.</string>
-    <string name="show_messages">Mostra messaggi</string>
     <string name="all">Tutte</string>
     <string name="unread">Da leggere</string>
     <string name="attachments">Con allegati</string>
@@ -92,7 +87,6 @@
     <string name="discard_draft">Elimina bozza</string>
     <string name="discard_draft_confirm">La bozza verrà eliminata, inclusa la copia salvata nell’account.</string>
     <string name="draft_discarded">Bozza eliminata</string>
-    <string name="working">Connessione al server di posta…</string>
     <string name="outlook_configuration_required">Outlook non è configurato. Aggiungi la registrazione Microsoft a local.properties e ricompila.</string>
     <string name="sign_in_outlook">Accedi con Microsoft</string>
     <string name="sign_out">Disconnetti</string>

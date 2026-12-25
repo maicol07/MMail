@@ -20,9 +20,7 @@
     <string name="gravatar_description">Look up photos using a hashed sender address.</string>
     <string name="favicons">Domain icons</string>
     <string name="favicons_description">Fetch website icons via Google when no photo is found.</string>
-    <string name="loading_mail">Loading mail…</string>
     <string name="load_more">Load more messages</string>
-    <string name="loaded_messages_hint">Counts and search cover loaded messages and previews.</string>
     <string name="app_name">MMail</string>
     <string name="inbox">Inbox</string>
     <string name="starred">Starred</string>
@@ -37,11 +35,8 @@
     <string name="close_folders">Close folders</string>
     <string name="account_switcher">Account: %1$s</string>
     <string name="all_accounts">All accounts</string>
-    <string name="active_account">Active account</string>
     <string name="filters">Filters</string>
     <string name="filters_active">Filters: %1$s</string>
-    <string name="filter_description">Choose which messages to show in the current folder.</string>
-    <string name="show_messages">Show messages</string>
     <string name="all">All</string>
     <string name="unread">Unread</string>
     <string name="attachments">With attachments</string>
@@ -92,7 +87,6 @@
     <string name="discard_draft">Discard draft</string>
     <string name="discard_draft_confirm">This draft will be deleted, including the copy saved to your account.</string>
     <string name="draft_discarded">Draft discarded</string>
-    <string name="working">Connecting to the mail server…</string>
     <string name="outlook_configuration_required">Outlook is not configured. Add the Microsoft app registration to local.properties and rebuild.</string>
     <string name="sign_in_outlook">Sign in with Microsoft</string>
     <string name="sign_out">Sign out</string>

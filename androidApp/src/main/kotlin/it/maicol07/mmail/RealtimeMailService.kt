@@ -410,7 +410,6 @@ class RealtimeMailService : Service() {
     }
 
     companion object {
-        private const val STATUS_CHANNEL_ID = "mail_realtime_status"
         private const val FOREGROUND_NOTIFICATION_ID = 4001
         private const val SUBSCRIPTION_PREFS = "push_subscriptions"
         private const val RENEW_THRESHOLD_MS = 12 * 60 * 60 * 1000L
@@ -418,11 +417,7 @@ class RealtimeMailService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context.applicationContext, RealtimeMailService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.applicationContext.startForegroundService(intent)
-            } else {
-                context.applicationContext.startService(intent)
-            }
+            context.applicationContext.startForegroundService(intent)
         }
 
         fun stop(context: Context) {

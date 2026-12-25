@@ -1,6 +1,5 @@
 package it.maicol07.mmail.ui.components
 
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SharedTransitionScope
