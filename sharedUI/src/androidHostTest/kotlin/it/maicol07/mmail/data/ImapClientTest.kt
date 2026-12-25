@@ -20,6 +20,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val PASSWORD = "changeit"
 
@@ -244,8 +245,8 @@ class ImapClientTest {
         val watching = launch { client.watchInbox { changes.send(Unit) } }
         withTimeout(20_000) {
             changes.receive()
-            deliver("a")
-            changes.receive()
+            // GreenMail does not report a message delivered just before IDLE starts, so another one follows.
+            do { deliver("a") } while (withTimeoutOrNull(2_000) { changes.receive() } == null)
             watching.cancel()
             watching.join()
         }
